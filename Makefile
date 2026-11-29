@@ -40,7 +40,8 @@ define HELP_TEXT
 用法：make <target>
 
 开发
-run                 go run .：落 %APPDATA%\ALIVE Dev，不碰正式版的数据
+dev                 go run .：落 %APPDATA%\ALIVE Dev，不碰正式版的数据
+                   引擎自己找仓库里的 libmpv；DLL 不在就先自动取
 mock                ALIVE_MOCK=danmu：在播、有弹幕、画面停在封面
 mock-offline        ALIVE_MOCK=offline：未开播的空态
 mock-blocked        ALIVE_MOCK=blocked：取流/弹幕返 ErrBlocked
@@ -50,7 +51,7 @@ e2e                 带 automation 插件的真窗口，socket 在 .tmp/e2e/aliv
 
 构建
 deps                取 libmpv 的 7z、验两道 sha256、只抽出 libmpv-2.dll
-check-mpv           build 的前置：确认 libmpv-2.dll 在，缺了指向 deps
+                   dev / e2e / build 缺 DLL 时会自己跑它，不用先记一条命令
 build               go tool mygo build -platform windows/amd64，出到 build/
 clean               删 build/（字面量，没有变量可拼错）
 
@@ -72,8 +73,8 @@ install-skills      更新 .agents/skills/，跟着 CLI 版本走
 migrate-ui          旧元素 API 迁移预览，不改文件
 endef
 
-.PHONY: help run mock mock-offline mock-blocked mock-timeout e2e \
-        deps check-mpv build clean \
+.PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
+        deps build clean \
         check fmt-check fmt vet lint test race agents-check hooks \
         doctor i18n-check install-skills migrate-ui
 
@@ -86,10 +87,17 @@ help:
 	@$$null = $$null
 # ---------------------------------------------------------------- 开发
 
-# 用 go run 而不是 mygo 的开发者子命令：这一层跑的是仓库里的 main.go，不建
-# .mygo 下的开发包，也不重启进程。想要带图标/清单的开发构建就用 go tool mygo
-# dev，那是另一件事，不进这个 Makefile。
-run:
+# 用 go run 而不是带图标/清单的开发构建：这一层跑的是仓库里的 main.go，不建
+# .mygo 下的开发包，也不重启进程。带图标/清单的那种是 `go tool mygo dev`，
+# 那是另一件事，不进这个 Makefile（写进 recipe 会被 agents-check 拦下）。
+#
+# 这里不设 ALIVE_MPV_LIB，也不需要设：go run 的 exe 在 Go 的构建目录里，引擎
+# 找不到 exe 旁边的 DLL 之后会自己往上找仓库里的 third_party/mpv/bin
+# （internal/playback/engine.go 的 libraryPath，第三条搜索路径）。环境变量留给排障。
+#
+# 前置是**文件**规则（见下面的 $(MPV_DLL)），不是一条要人记住的命令：DLL 不在
+# 就先自动取，取完再起。引擎那边照样会报 ErrBackend，两条路说的是同一件事。
+dev: $(MPV_DLL)
 	@go run .
 
 # mock 是一个构建标签（internal/live/mock.go 只在 -tags mock 下存在），
@@ -112,7 +120,7 @@ mock-timeout:
 # 上一次中断留下的 socket 不用清：插件自己会接管（listen.go:13「A socket left
 # there by an app that ended without closing it is removed」）。实测：杀掉进程后
 # 留下 0 字节的 alive.sock，下一次起进程直接接管，mtime 跟着新进程走。
-e2e:
+e2e: $(MPV_DLL)
 	@New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$(E2E_SOCKET)') | Out-Null
 	@$$env:MYGO_AUTOMATION = '$(E2E_SOCKET)'; Write-Output ('MYGO_AUTOMATION=$(E2E_SOCKET)'); go run -tags e2e .
 
@@ -123,12 +131,14 @@ e2e:
 deps:
 	@pwsh -NoProfile -NonInteractive -File tools/deps/fetch-mpv.ps1 -Url '$(MPV_URL)' -ArchiveSha '$(MPV_7Z_SHA)' -DllSha '$(MPV_SHA)' -Dll '$(MPV_DLL)' -Cache '$(MPV_CACHE)'
 
-check-mpv:
-	@if (-not (Test-Path -LiteralPath '$(MPV_DLL)' -PathType Leaf)) { throw "$(MPV_DLL) is missing: run make deps" }
+# dev / e2e / build 的共同前置：文件不在才取。写成文件规则而不是"记得先跑
+# deps"——裸克隆下来第一条 make dev 就该把 mpv 一起准备好。
+$(MPV_DLL):
+	@$(MAKE) --no-print-directory deps
 
 # 只发 Windows：界面是 D3D11，播放走 libmpv 的 DLL，别的平台没有意义。
 # mygo.json 的 resources 里有 libmpv-2.dll，缺了它打包会报缺哪个资源。
-build: check-mpv
+build: $(MPV_DLL)
 	@go tool mygo build -platform windows/amd64
 
 # 删的是字面量，没有变量可拼错、可覆盖；两次跑一样的退出码。
