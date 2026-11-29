@@ -16,9 +16,7 @@ ALIVE 是 Windows 上的直播桌面客户端。界面是 MyGo 的原生 UI（D3
   **明明有对应组件却留着自绘**，以及三条踩过的机制约束（换面只能走 `Material`、按钮的
   hover 在构造期定稿、尺寸锚在主题上）。**动 `internal/ui` 里任何 Onevra 控件之前先读它。**
 - `third_party/mygo/docs/ui/views.md` —— 构建生命周期、事件、Key、跨 goroutine。
-- [doc/reference/build.md](doc/reference/build.md) —— 构建判据：CI 与本地 `make check` 的等价表、
-  每道门的失败注入实测、沙箱判据。**改 `Makefile` 或 `check.yml` 前先读它。**
-- `third_party/mygo/docs/ui/migration.md` —— Element 值、Handle、FocusBind。
+- `third_party/mygo/docs/ui/migration.md` —— 只在升级 MyGo 时读，`0.x` 的 minor bump 也算升级。
 - `third_party/mygo/docs/ui/testing.md` —— Tester。真窗口 e2e 看 `third_party/mygo/docs/plugins/automation.md`。
 - 某个 API 在钉住的版本（v0.10.0，见 `go.mod`）里存不存在、签名是什么：读 `third_party/mygo/ui/` 源码或 `go doc`。
 
@@ -34,20 +32,19 @@ GPU 帧回读、mpv 播放引擎、安装器文案）。逐文件的原因和升
 全在 `Makefile` 里，`make help` 列全。天天用的是这些：
 
 ```sh
-make run        # 从源码跑，沙箱在 .mygo\dev-home，真实 %APPDATA% 一个字节不写
-make dev        # 同上，改文件自动重建
+make run        # go run .，数据在 %APPDATA%\ALIVE Dev，不碰正式版
 make mock       # 假数据层（直播 + 弹幕），不联网
 make mock-blocked  # 风控失败态：取流/弹幕都返 ErrBlocked
 make mock-timeout  # 超时态：取流/弹幕都返 DeadlineExceeded
 make build      # mygo build 打包到 build\
 make deps       # 下 30MB 的 mpv 7z，按 sha256 验包、解出 116MB 的 DLL（都不入库）
 
-make test       # go test -tags mock，跑前清 .mygo\test-home
+make test       # go test -tags mock；要隔离的测试自己 t.Setenv(t.TempDir())
 make race       # 同上再加 -race（要 cgo + gcc）
 make lint       # golangci-lint run --build-tags mock，版本必须与 CI 钉的一致
 make vet        # build + vet 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
 make check      # fmt-check + vet + lint + test + race + agents-check
-make e2e        # 真构建（-tags e2e），automation 插件跟着进去
+make e2e        # go run -tags e2e：真窗口等 mygo-automation 连 .tmp/e2e/alive.sock
 ```
 
 判据不是各写一份。gofmt 的检查域只在 `tools/gofmtcheck` 里；Makefile、
@@ -62,6 +59,8 @@ make e2e        # 真构建（-tags e2e），automation 插件跟着进去
 
 ## 目录
 
+新代码进对应的域：
+
 | 放什么 | 在哪 |
 |---|---|
 | 入口、窗口、生命周期 | `main.go` |
@@ -70,12 +69,46 @@ make e2e        # 真构建（-tags e2e），automation 插件跟着进去
 | 视图（全部界面） | `internal/ui` |
 | 视觉令牌（颜色、字号、圆角、间距、动效） | `internal/theme` |
 | 图片加载与缓存（`MyGo ui/netimage` 薄封装） | `internal/images` |
-| 日志、指标、脱敏导出、主线程卡死观察 | `internal/applog`、`internal/metrics`、`internal/support`、`internal/hang` |
-| 生成物 | `build/`（不入库） |
-| 沙箱：`APPDATA`/`LOCALAPPDATA` 被指到这里 | `.mygo/`（不入库） |
-| 探针（要真网络/真流的实验）、e2e 证据 | `.tmp/probes/`、`.tmp/e2e/`（不入库） |
+| 落盘根目录（唯一算 `%APPDATA%` / `%LOCALAPPDATA%` 的地方） | `internal/appdir` |
+| 构建信息（链接期写进二进制的 commit 与时间） | `internal/buildinfo` |
+| 「悲鸣观测」的纯逻辑：房间上限、布局、会话调度 | `internal/watch` |
+| 诊断事件的语言（字段名、事件名、关联标识、脱敏） | `internal/diag` |
+| 日志落盘、指标、脱敏导出、主线程卡死观察 | `internal/applog`、`internal/metrics`、`internal/support`、`internal/hang` |
 
-新代码进对应的域。`internal/ui` 只依赖 `internal/theme` 和 `mygo/ui`，不依赖协议。
+依赖只朝一个方向：`main.go` → `internal/ui` → 其余的 `internal/*` 与 `mygo/*`。
+反过来一个都不许——`grep -rl "alive/internal/ui" internal/` 必须为空。
+这句是规矩能被执行的样子：它不靠人记，跑一条命令就能证伪。
+
+## 产物
+
+产物只有四个根，每个只有一处。**没有第五处。**
+
+| 产物 | 唯一位置 | 谁产生 | 怎么清 |
+|---|---|---|---|
+| 打包产物（`ALIVE.exe`、安装器、`SHA256SUMS`） | `build/` | `make build` | `make clean` |
+| e2e 的 socket 与截图证据 | `.tmp/e2e/` | `make e2e`、`mygo-automation screenshot` | 手动删 |
+| 探针输出（要真网络/真流的实验） | `.tmp/probes/<包名>/` | 探针程序 | 手动删 |
+| 用户数据：`state.json`、登录态 | `%APPDATA%\ALIVE`，开发版 `%APPDATA%\ALIVE Dev` | 运行时 | 卸载 |
+| 日志、崩溃现场、缓存 | `%LOCALAPPDATA%\ALIVE\logs` | 运行时 | 卸载 |
+
+打包产物只落 `build/`：`mygo.json` 的 `out` 定了这个名字，框架再按 `<os>-<arch>/` 分。
+别在别的目录另建一份、别手动把 exe 拷出来验——要验就验 `build/` 里那个。
+
+e2e 没有构建产物：`make e2e` 跑的是 `go run`，二进制进 Go 自己的缓存，
+仓库里什么都不留。证据靠 `mygo-automation screenshot <路径>` 显式写进 `.tmp/e2e/`，
+不写就什么都没有。上一次中断留下的 socket 不用清，插件自己会接管——
+实测杀进程留下的 0 字节 `alive.sock`，下一次起进程直接换掉，mtime 跟着新进程走。
+
+`mygo build` 会往主包写一个 `mygo_windows_<arch>.syso`（图标、清单、版本），
+构建结束时自己删——`go build -overlay` 管不到 `.syso`，只能落进包里再收走。
+只有构建被打断才留得下，`.gitignore` 兜的就是那一条。
+
+两个 Windows 目录的名字由 `mygo.App.Name()` 决定，`internal/appdir` 是唯一算它的地方。
+`go run` 拿到的名字是 `alive`，和 `ALIVE` 在 Windows 上是同一个文件夹——所以开发版
+在启动最早期被改成 `ALIVE Dev`。**别在别处拼这两个路径**，走 `appdir.User()` / `appdir.Logs()`。
+
+`.gitignore` 的判据：每一条 ignore 都必须能指出一个"唯一位置"。指不出来的，
+说明东西放错了地方，该搬，不该藏。
 
 ## 怎么写代码
 
@@ -83,20 +116,25 @@ make e2e        # 真构建（-tags e2e），automation 插件跟着进去
 
 - **构建值是临时的。** 视图在主线程上按状态建帧，一帧可能构建多次。`ui.Element`、`ui.Context`、
   各控件的 `*Parts` 只能当参数或返回值——不许进结构体字段、包变量、goroutine。元素不存在用
-  `ui.Element{}` 加 `Valid()` 判，不要用 `recover` 盖过期元素的 panic。持久的只有三样：
-  应用自己的数据、`ui.Handle`（控件身份）、`ui.Services`（跨构建回调）。
-- **身份用 Key 给，不用位置。** 有状态的控件在建之前给：`ui.Column(c.Key("feed"))`、
-  `ui.TextInput(c.Key("q"), &q)`；容器的 Key 必须在 children 之前。列表用 `ItemKey`；
-  行内样式读 `ListRow` 的 `Selected`/`Hovered`，别在行内子元素上读 `Hovered()`——点击会被行吃掉。
-- **输入先写回，再决定。** 绑指针的控件在构造函数返回前就把编辑写进指针，下一句就能读到新值；
-  `Changed`/`Submitted` 报告这一趟变了。`Clicked()` 用于内联控制流；会改正在构建的那个集合时，
-  用 `OnClick`/`OnChange`/`OnSubmit` 推迟到本帧构建之后。框架已保证一次输入只触发一次——
-  别再用时钟窗口自己给输入去重，那只会吞掉真实的第二次按键。
+  `ui.Element{}`，可选元素用 `Valid()` 读；但那是读取处的检查，不是遮羞布：过期元素是所有权问题，
+  修所有权，别用 `Valid()` 或 `recover` 盖过去。持久的只有三样：应用自己的数据、
+  `ui.Handle`（控件身份）、`ui.Services`（跨构建回调）。
+- **身份用 Key 给，不用位置。** Key 在构造前给，兄弟间唯一：`ui.Column(c.Key("feed"))`、
+  `ui.TextInput(c.Key("q"), &q)`；容器的 Key 要在 children 之前，集合变了状态还跟着那个 item。
+  有状态的控件在建之前给 `c.Key`，它只留给下一个控件，连写两次只有后一个生效。列表用 `ItemKey`，
+  流式配置在 `.Rows` 之前做完；行内样式读 `ListRow` 的 `Selected`/`Hovered`，
+  别在行内子元素上读 `Hovered()`——那会抢走行的点击。
+- **输入先写回，再决定。** 控件在构造函数返回前把编辑写进指针，下一句读到的就是新值；
+  `Changed` 报告这一趟变了，`Submitted` 报告单行输入里按了回车。`Clicked()` 用于内联控制流。
+  改正在构建的那个集合时用 `OnClick`——它在构建完成、绑定输入应用之后才跑；`OnChange`/`OnSubmit`
+  在构造和绑定输入之后、**重建之前**跑，和 `OnClick` 不是同一个时机。处理过的输入在重建前就被消费，
+  一次输入只触发一次；别再用时钟窗口自己去重，那会吞掉真实的第二次按键。
 - **跨 goroutine 只走 `Window.Update`。** 只想重绘用 `Invalidate`；轮询少变数据用 `mygo.RunOnMain`
   在主线程比较，变了才 `Invalidate`。慢 I/O 一律离开 UI 线程：构建路径里不放 `time.Sleep`、网络、文件。
   窗口关掉以后不要再往它 `Update`。
-- **谁起的活谁收。** ticker、订阅、流式请求用 `ui.Local`（值实现 `io.Closer` 就自动关）或
-  `OnUnmount` 绑在元素上。只跑一次的函数交给 `OnUnmount`。绘制回调只画，不做副作用——它会被反复调用。
+- **谁起的活谁收。** ticker、订阅、流式请求用 `ui.Local`——值实现 `io.Closer` 就在元素不再被建时关；
+  只跑一次的函数交给 `OnUnmount`，在元素建着的时候、`Key` 之后调，每调一次换掉上一个，给 nil 撤掉。
+  绘制回调只画，不做副作用——它会被反复调用。
 - **线程模型是框架的，不是可选的。** 主 goroutine 锁在主线程，`App.Run` 必须从它调；后端方法和
   事件回调都在主线程跑；公开方法必须能从任意 goroutine 安全调用；绝不让主线程等一个需要它自己的活。
 - **purego 回调建一次。** 每种签名启动时建一次，用 user data 路由，不按窗口/请求/调用新建——
@@ -112,21 +150,21 @@ make e2e        # 真构建（-tags e2e），automation 插件跟着进去
 
 ## 怎么写测试
 
-测试在 `internal/ui`、`internal/diag`、`internal/theme` 里，`make test` 跑它们（`-tags mock`）。新写的按这里来。
+测试在 `internal/ui`、`internal/diag`、`internal/theme`、`internal/images` 里，`make test` 跑它们（`-tags mock`）。新写的按这里来。
 
 - 视图测试用 `ui.NewTester(view, w, h)`；要初始偏好或深色，用 `ui.NewTesterWith(view, w, h, ui.TesterOptions{...})`。
 - 按用户看得见的东西断言：`tt.Click`、`tt.Find`、`tt.HasText`，元素按文本或 `Label` 找。
 - **时间只走 `tt.Advance`**：不 sleep、不按挂钟判过不过。外部改了状态先 `tt.Frame()` 再 `Advance`。
 - 无障碍是断言面，不是附加项：`tt.AccessByRole`、`tt.AccessAll`、`tt.Announcements`。
   所以按钮必须有可读名字，角色和状态要真的发出去。
-- 真窗口 e2e：`make e2e` 出的构建里带着 automation 插件（只在 `automation_e2e.go` 的
-  `//go:build e2e` 里 import），用 `MYGO_AUTOMATION=<socket 路径>` 起它，再用
-  `mygo-automation open` → `snapshot -i` → `press '@eN'` / `fill` → `screenshot` → `close` 驱动。
+- 真窗口 e2e：`make e2e` 起一个带 automation 插件的进程（只在 `automation_e2e.go` 的
+  `//go:build e2e` 里 import），`MYGO_AUTOMATION=<socket 路径>` 由它设成 `.tmp/e2e/alive.sock`。
+  用 `mygo-automation open` → `snapshot -i` → `press '@eN'` / `fill` → `screenshot` → `close` 驱动。
   直播页每帧人气和弹幕都在变，`--settle` 永远等不到——给 `--timeout`，关键断言改用
   `wait --text` 或反复 `snapshot`。PowerShell 里 ref 要写 `'@e4'`，不加引号会被当 splatting 吃掉。
 
 ```sh
-go test -tags mock ./... -count=1       # 单测；`make test` 还会先清空 .mygo\test-home
+go test -tags mock ./... -count=1       # 单测
 CGO_ENABLED=1 go test ./... -race       # -race 自身要 cgo，不能同时 CGO_ENABLED=0
 ```
 
@@ -160,12 +198,12 @@ CGO_ENABLED=1 go test ./... -race       # -race 自身要 cgo，不能同时 CGO
 | 构建值是临时的 | `third_party/mygo/docs/ui/views.md:12「Each ui.Element value belongs to one build pass.」` |
 | 不许进结构体字段、包变量、goroutine | `third_party/mygo/docs/ui/views.md:18「Keep build values out of app state and background work.」` |
 | 元素不存在用 ui.Element{} | `third_party/mygo/docs/ui/migration.md:38「Use ui.Element{} instead of assigning or returning nil.」` |
-| 不要用 `recover` 盖过期元素的 panic | `.agents/skills/mygo-maintenance/SKILL.md:15「Constructors return checked ui.Element values.」` |
+| 别用 `Valid()` 或 `recover` 盖过去 | `.agents/skills/mygo-maintenance/SKILL.md:15「Constructors return checked ui.Element values.」` |
 | 身份用 Key 给 | `third_party/mygo/docs/ui/views.md:152「Give a control its key before construction」` |
 | 有状态的控件在建之前给 | `third_party/mygo/docs/ui/migration.md:57-58「Use Context.Key for stateful widgets, including custom base controls.」` |
 | 持久的只有三样 | `third_party/mygo/docs/ui/migration.md:99「Store ui.Handle instead of an element」` |
 | 行内样式读 ListRow | `third_party/mygo/docs/ui/migration.md:176-177「ListRow supplies the shared Context, index, selection, list focus」` |
-| 用 OnClick/OnChange/OnSubmit 推迟 | `third_party/mygo/docs/ui/views.md:81-82「Use callbacks for actions that modify the collection being built」` |
+| 改正在构建的那个集合时用 `OnClick` | `third_party/mygo/docs/ui/views.md:81-82「Use callbacks for actions that modify the collection being built」` |
 | 跨 goroutine 只走 Window.Update | `third_party/mygo/docs/ui/views.md:185-186「Change it from other goroutines with Window.Update」` |
 | 只想重绘用 Invalidate | `third_party/mygo/docs/ui/views.md:197「Window.Invalidate only draws a new frame」` |
 | 慢 I/O 一律离开 UI 线程 | `.agents/skills/mygo-maintenance/SKILL.md:30「Keep slow I/O and expensive computation off the UI thread.」` |
@@ -192,6 +230,10 @@ CGO_ENABLED=1 go test ./... -race       # -race 自身要 cgo，不能同时 CGO
 | 无障碍是断言面 | `third_party/mygo/docs/ui/testing.md:139「tt.AccessByRole(role, name) returns what screen readers get」` |
 | automation 插件 | `third_party/mygo/docs/plugins/automation.md:23-24「Keep it out of the app's release with a build tag」` |
 | MYGO_AUTOMATION=<socket 路径> | `third_party/mygo/docs/plugins/automation.md:39「It listens only when MYGO_AUTOMATION names the path of the socket」` |
+| 打包产物只落 `build/` | `third_party/mygo/docs/distribution.md:21「packages it for each platform in」` |
+| `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:607-608「go build -overlay does not apply to .syso files」` |
+| e2e 没有构建产物 | `Makefile:117「go run -tags e2e」` |
+| 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |
 
 
 

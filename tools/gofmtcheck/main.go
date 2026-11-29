@@ -9,15 +9,20 @@
 //
 //	third_party/  独立 module，上游代码，格式由上游决定（见 doc/reference/mygo.md）
 //	.tmp/         探针与 e2e 证据，手工维护的草稿
-//	.mygo/        沙箱（APPDATA 被指到这里）
+//	.mygo/        本机私有状态（mygo dev 时代的残渣）
 //	build/        生成物
 //
 // 用法：
 //
 //	go run ./tools/gofmtcheck            # 扫仓库根
 //	go run ./tools/gofmtcheck a.go b.go  # 只查这几个（钩子给暂存文件用，排除规则照旧）
+//	go run ./tools/gofmtcheck -w         # 扫仓库根并改写（make fmt）
 //
 // 非零退出表示需要 gofmt，或文件解析不了。
+//
+// 为什么改写在同一个命令里而不是 `make fmt` 自己拼一遍 gofmt：排除规则只有一份。
+// 让 make fmt 另写一遍 `gofmt -w internal tools`，它和检查用的那份迟早分叉，
+// 分叉的表现是「make fmt 跑过了，make fmt-check 还是红」。
 package main
 
 import (
@@ -34,7 +39,7 @@ import (
 var skipDirs = map[string]string{
 	"third_party": "独立 module，上游代码",
 	".tmp":        "探针与证据草稿",
-	".mygo":       "沙箱",
+	".mygo":       "本机私有状态",
 	"build":       "生成物",
 	".git":        "不是源码",
 }
@@ -46,7 +51,13 @@ func main() {
 		os.Exit(2)
 	}
 
-	files, skipped, err := collect(root, os.Args[1:])
+	write, args, err := splitFlags(os.Args[1:])
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(2)
+	}
+
+	files, skipped, err := collect(root, args)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(2)
@@ -68,6 +79,39 @@ func main() {
 		if string(out) != string(src) {
 			bad = append(bad, rel)
 		}
+	}
+
+	if write {
+		// 写模式：能改的都改，改不了的（语法错）照样报出来。
+		for _, rel := range bad {
+			abs := filepath.Join(root, filepath.FromSlash(rel))
+			src, err := os.ReadFile(abs)
+			if err != nil {
+				broken = append(broken, rel+": "+err.Error())
+				continue
+			}
+			out, err := format.Source(src)
+			if err != nil {
+				broken = append(broken, rel+": "+err.Error())
+				continue
+			}
+			if err := os.WriteFile(abs, out, 0o644); err != nil {
+				broken = append(broken, rel+": "+err.Error())
+			}
+		}
+		fmt.Printf("gofmt -w：改了 %d 个文件", len(bad))
+		if skipped > 0 {
+			fmt.Printf("，跳过 %d 个（%s）", skipped, skipList())
+		}
+		fmt.Println()
+		if len(broken) > 0 {
+			fmt.Println("解析不了（先修语法）：")
+			for _, b := range broken {
+				fmt.Println("  " + b)
+			}
+			os.Exit(1)
+		}
+		return
 	}
 
 	if len(broken) > 0 {
@@ -137,7 +181,23 @@ func collect(root string, args []string) (files []string, skipped int, err error
 	return files, skipped, err
 }
 
-// skipReason 只看路径第一段：第三方 module 和沙箱都是整棵子树不归这里管。
+// splitFlags 剥出 -w，其余当作文件参数。
+func splitFlags(args []string) (write bool, files []string, err error) {
+	for _, a := range args {
+		switch a {
+		case "-w":
+			write = true
+		default:
+			if strings.HasPrefix(a, "-") && a != "--" {
+				return false, nil, fmt.Errorf("不认识的参数：%s（只有 -w）", a)
+			}
+			files = append(files, a)
+		}
+	}
+	return write, files, nil
+}
+
+// skipReason 只看路径第一段：第三方 module 和本机私有目录都是整棵子树不归这里管。
 func skipReason(rel string) (string, bool) {
 	if rel == "." || rel == "" {
 		return "", false

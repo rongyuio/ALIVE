@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"alive/internal/appdir"
 	"alive/internal/diag"
 	"alive/internal/theme"
 )
@@ -29,7 +30,8 @@ type danmuPrefs struct {
 
 func colorBytes(c ui.Color) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
 
-// persisted 是落地到 %APPDATA%/alive/state.json 的 UI 状态。
+// persisted 是落地到 appdir.User()/state.json 的 UI 状态。
+// （目录名由 mygo.App.Name() 定：正式版 %APPDATA%\ALIVE，go run 是 %APPDATA%\ALIVE Dev。）
 //
 // 键名就是下面这些 json tag，全部是 alive 自己的形状。改 tag 等于改文件
 // 格式，要连带迁移旧 state.json 和数据同步文件。
@@ -64,11 +66,11 @@ type persisted struct {
 
 // statePath 是状态文件的位置；拿不到用户配置目录时返回空串，调用方跳过落盘。
 func statePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil || dir == "" {
+	dir := appdir.User()
+	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "alive", "state.json")
+	return filepath.Join(dir, "state.json")
 }
 
 func loadState() (persisted, bool) {
