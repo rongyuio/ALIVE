@@ -746,19 +746,22 @@ func (a *App) current() Streamer {
 	return Streamer{Name: "未选择直播间", Title: "", Category: ""}
 }
 
-// playerTopbar 是播放页自己的顶栏：返回、这一间是谁、关注。
+// playerTopbar 是播放页自己的顶栏：只剩一颗「收起」。
 //
-// 这三件事以前都归灵动岛。现在岛在播放页回时钟（HIG：App 打开时它自己的
-// Live Activity 不该占着岛），所以它们必须有一个自己的位置——照 iPhone，
-// 那个位置就是 App 自己的顶栏。
+// 这一间是谁、关注、结束这一路都不在这里了：岛在播放页上也显示这一路
+// （见 islandFormOf），头像、标题、关注和那颗 X 全在岛上，顶栏再排一遍
+// 就是同一份信息隔着 40px 说两遍。
+//
+// 留下的这颗是收起，不是关闭：岛上的 X 才是结束这一路（closeFocus），
+// 这里和 Esc 一样只离开画面，声音、取流、弹幕都留着，点岛就回来。
 //
 // 它和其余浮层一样随 chrome 淡出，窗口模式也不例外：以前这边常驻、控制条
-// 自己计时，同一屏画面里两套规矩。退出直播间的入口还在——动一下指针它就
-// 回来，Esc 也一直有效（shell_keys.go），不必为它留一块常驻的浮层。
+// 自己计时，同一屏画面里两套规矩。收起的入口还在——动一下指针它就回来，
+// Esc 也一直有效（shell_keys.go），不必为它留一块常驻的浮层。
 //
 // 这条 Row 只是布局容器，自己不该吃指针：它整条压在画面顶部，不让穿透的话，
-// 返回钮与胶囊之间那段空白会吃掉「双击画面切全屏」的点击（全屏时还会连
-// 拖窗条一起挡死）。按钮与胶囊是子元素，照常命中。
+// 按钮旁边那段空白会吃掉「双击画面切全屏」的点击（全屏时还会连拖窗条
+// 一起挡死）。按钮是子元素，照常命中。
 func (a *App) playerTopbar(c *ui.Context) {
 	// Key 不是装饰，见 chromeFade 的说明：窗口全屏时排在它前面的拖窗区是
 	// 条件建的，让位那一帧正好消失，身份一挪这条顶栏就一帧到位。
@@ -766,97 +769,22 @@ func (a *App) playerTopbar(c *ui.Context) {
 	// 淡出的同时整条往上让 10px，和控制条往下让 10px 对称。
 	row.Translate(0, -(1-a.chromeFade(row))*10)
 	row.Children(func() {
-		// ------------------------------ 返回：44 圆钮
+		// ------------------------------ 收起：44 圆钮
 		//
 		// 胶囊底走 hoverSurfaceRest 传常态色：先 Background(MediaCapsuleBg)
 		// 再 Background(hoverSurface(...)) 会让常态变成透明，画面亮的时候
 		// 这颗键就只剩一根白描边。
 		back := ui.Box(c).Size(44, 44).Radius(999).
 			Border(1, theme.MediaTrack).
-			Center().Cursor(ui.CursorPointer).Label("退出直播间")
+			Center().Cursor(ui.CursorPointer).Label("收起播放页")
 		back.Background(hoverSurfaceRest(back, "back-bg", back.Hovered(),
 			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).
 			BorderColor(hoverInk(back, "back-border", back.Hovered(), theme.MediaTrack, theme.MediaHairStrong))
 		if back.Clicked() {
-			// 叉是明确退出：结束焦点、断弹幕，不留后台声音。别的离开方式
-			// （顶栏 tab、Esc、搜索跳转）只进后台收听。
-			a.closeFocus()
+			a.collapsePlayer()
 		}
 		back.Children(func() {
-			// 关闭用 X，不是返回箭头
-			components.Icon(c, iconPlayerBack).FontSize(19).TextColor(theme.MediaText)
-		})
-
-		a.playerIdentity(c)
-	})
-}
-
-// playerIdentity 是顶栏里「这一间是谁」的那一枚胶囊：头像 + 标题 + 平台·ID + 关注。
-//
-// 和岛上那一条（playerIsland）是同一份信息、同一套墨底语言，但排版更宽：
-// 这里不需要为 38 高的胶囊省像素。
-func (a *App) playerIdentity(c *ui.Context) {
-	s := a.current()
-	if s.Platform == "" {
-		return
-	}
-	const avatarD float32 = 28
-
-	pill := ui.Row(c).Height(44).Padding(0, 8, 0, 8).Gap(9).Radius(999).
-		AlignItems(ui.Center).Label("正在看 " + s.Name)
-	pill.Background(hoverSurfaceRest(pill, "identity-bg", pill.Hovered(),
-		theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).
-		Border(1, theme.MediaTrack)
-	pill.Children(func() {
-		// 头像：和岛上是同一套（真图，没有就色块首字）。
-		box := ui.Box(c).Size(avatarD, avatarD).Shrink(0)
-		box.Children(func() {
-			if src := images.Avatar(c, s.AvatarURL); src != nil {
-				components.Image(c, src).Size(avatarD, avatarD).Radius(avatarD / 2).Fit(ui.Cover)
-			} else {
-				ui.Box(c).Size(avatarD, avatarD).Radius(avatarD / 2).
-					Background(ui.Oklch(0.42, 0.10, s.Hue+180)).Center().Children(func() {
-					components.Text(c, initial(s.Name)).FontSize(avatarD * 0.4).FontWeight(600).
-						TextColor(theme.MediaTextBody)
-				})
-			}
-		})
-
-		ui.Column(c).Gap(1).Justify(ui.Center).Children(func() {
-			components.Text(c, s.Title).FontSize(theme.TextXS).FontWeight(600).
-				SingleLine().TextColor(theme.MediaText)
-			components.Text(c, islandPlayerMeta(s)).FontSize(theme.Text2XS).
-				SingleLine().TextColor(theme.MediaTextDim)
-		})
-
-		// 关注：和岛上那颗星同一个动作、同一个语言。
-		followed := a.isFollowed(s)
-		label := "关注"
-		if followed {
-			label = "取消关注"
-		}
-		star := ui.Box(c).Size(26, 26).Radius(theme.RadiusFull).
-			Center().Cursor(ui.CursorPointer).Label(label)
-		col := theme.MediaText
-		if followed {
-			star.Background(theme.StatusOnline.Alpha(0.16)).
-				Border(1, theme.StatusOnline.Alpha(0.34))
-			col = theme.StatusOnlineInk
-		} else {
-			star.Background(hoverSurface(star, "identity-follow-bg", star.Hovered(), theme.MediaHair)).
-				Border(1, hoverInk(star, "identity-follow-border", star.Hovered(),
-					theme.MediaRowLine, theme.MediaHairStrong))
-		}
-		if star.Clicked() {
-			a.toggleFollow(s)
-		}
-		star.Children(func() {
-			ico := iconStar
-			if followed {
-				ico = iconStarFilled
-			}
-			components.Icon(c, ico).FontSize(14).TextColor(col)
-			pressDim(c, star.Pressed(), theme.RadiusFull)
+			components.Icon(c, iconPlayerCollapse).FontSize(19).TextColor(theme.MediaText)
 		})
 	})
 }

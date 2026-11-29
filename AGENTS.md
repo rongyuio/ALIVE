@@ -32,12 +32,13 @@ GPU 帧回读、mpv 播放引擎、安装器文案）。逐文件的原因和升
 全在 `Makefile` 里，`make help` 列全。天天用的是这些：
 
 ```sh
-make run        # go run .，数据在 %APPDATA%\ALIVE Dev，不碰正式版
+make dev        # go run .，数据在 %APPDATA%\ALIVE Dev，不碰正式版；带上 libmpv
 make mock       # 假数据层（直播 + 弹幕），不联网
 make mock-blocked  # 风控失败态：取流/弹幕都返 ErrBlocked
 make mock-timeout  # 超时态：取流/弹幕都返 DeadlineExceeded
 make build      # mygo build 打包到 build\
 make deps       # 下 30MB 的 mpv 7z，按 sha256 验包、解出 116MB 的 DLL（都不入库）
+                # dev / e2e / build 缺它时会自己跑，不用先记一条命令
 
 make test       # go test -tags mock；要隔离的测试自己 t.Setenv(t.TempDir())
 make race       # 同上再加 -race（要 cgo + gcc）
@@ -232,7 +233,7 @@ CGO_ENABLED=1 go test ./... -race       # -race 自身要 cgo，不能同时 CGO
 | MYGO_AUTOMATION=<socket 路径> | `third_party/mygo/docs/plugins/automation.md:39「It listens only when MYGO_AUTOMATION names the path of the socket」` |
 | 打包产物只落 `build/` | `third_party/mygo/docs/distribution.md:21「packages it for each platform in」` |
 | `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:607-608「go build -overlay does not apply to .syso files」` |
-| e2e 没有构建产物 | `Makefile:117「go run -tags e2e」` |
+| e2e 没有构建产物 | `Makefile:125「go run -tags e2e」` |
 | 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |
 
 

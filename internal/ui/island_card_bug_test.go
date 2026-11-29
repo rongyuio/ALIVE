@@ -18,8 +18,8 @@ import (
 // 现在这条路上只有一个动作：Router.Transition = TransitionNone，然后换路由。
 // 这组判据守的就是「一点动画都没有」。
 
-// 岛的呈现会按设计改宽度（播放页上回时钟），但它的元素身上永远不带
-// ElementTransition —— 它每一帧都在构建，不是「正在出现的元素」。
+// 岛的呈现会按设计改宽度（有活动时从时钟宽长成主播宽），但它的元素身上永远
+// 不带 ElementTransition —— 它每一帧都在构建，不是「正在出现的元素」。
 func TestIslandNeverCarriesTransition(t *testing.T) {
 	room := Streamer{Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题", Live: true}
 	key := watchKey(room)
@@ -62,11 +62,11 @@ func assertIslandHasNoTransition(t *testing.T, tt *ui.Tester, when string) {
 	}
 }
 
-// 岛在播放页上是时钟（HIG：App 打开时它自己的 Live Activity 不该占着岛）。
+// 播放页上岛也是这一路：切了个表面不会把同一条 Live Activity 变回时钟。
 //
-// 退出钮与房间名跟着搬进播放页自己的顶栏（见 playerTopbar）。连带消失的是
-// 「点岛收起」——iPhone 上根本没有这条手势，收起是 App 自己的返回。
-func TestIslandIsClockOnPlayerPage(t *testing.T) {
+// 岛只有 38 高、宽度还得避开顶栏两端的固定组，所以「退出」和「这一间是谁」
+// 在画面上另有播放页自己的顶栏（见 playerTopbar），两处读同一个 current()。
+func TestIslandShowsActivityOnPlayerPage(t *testing.T) {
 	room := Streamer{Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题", Live: true}
 	key := watchKey(room)
 
@@ -83,18 +83,54 @@ func TestIslandIsClockOnPlayerPage(t *testing.T) {
 
 	a.playerReturnRoute, a.playerReturnSection = routeHome, 0
 	a.Router.Push(routePlayer)
-	if got := a.islandFormOf(); got != islandIdle {
-		t.Errorf("播放页上岛是 %v，应当回时钟", got)
+	if got := a.islandFormOf(); got != islandOpen {
+		t.Errorf("播放页上岛是 %v，应当仍是这一路", got)
 	}
 
-	// 屏幕上：岛是时钟，它里面不该有任何可点的热区。
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
 	tt.Frame()
-	for _, name := range []string{"打开直播间", "关闭直播间", "停止观测"} {
-		if _, ok := tt.AccessByRole(ui.RoleButton, name); ok {
-			t.Errorf("播放页上岛上还有 %q 热区", name)
-		}
+	island, ok := tt.Find("灵动岛")
+	if !ok {
+		t.Fatal("播放页上找不到岛")
+	}
+	// 岛上的 X 叫「关闭直播间」；顶栏那颗是「收起播放页」，两者不重名。
+	x, ok := tt.Find("关闭直播间")
+	if !ok {
+		t.Fatal("播放页上岛上没有 X：这一路没有结束的入口")
+	}
+	if x.X < island.X || x.X+x.W > island.X+island.W {
+		t.Errorf("X（%.0f..%.0f）跑到岛（%.0f..%.0f）外面了",
+			x.X, x.X+x.W, island.X, island.X+island.W)
+	}
+	if _, ok := tt.Find("收起到后台"); !ok {
+		t.Error("播放页上岛的热区不是「收起到后台」")
+	}
+	if _, ok := tt.Find("打开直播间"); ok {
+		t.Error("播放页上岛还挂着「打开直播间」：它已经打开了")
+	}
+}
+
+// 点播放页上的岛：收起这一路，声音留着——和 Esc 同一档。
+func TestIslandTapCollapsesOnPlayerPage(t *testing.T) {
+	room := Streamer{Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题", Live: true}
+	key := watchKey(room)
+
+	a := newApp()
+	a.Platform = room.Platform
+	a.Streamers = []Streamer{room}
+	a.focus = &roomSession{key: key, room: room, loading: true}
+	a.Router = ui.NewRouter(routeHome)
+	a.playerReturnRoute, a.playerReturnSection = routeHome, 0
+	a.Router.Push(routePlayer)
+
+	a.islandTap()
+
+	if a.Router.Path() == routePlayer {
+		t.Fatal("点岛没有收起到后台：还停在播放页")
+	}
+	if a.focus == nil {
+		t.Error("点岛把焦点清了：那是结束这一路，收起不该停声音")
 	}
 }
 

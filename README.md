@@ -38,7 +38,7 @@
 git clone https://github.com/rongyuio/ALIVE.git
 cd ALIVE
 
-make deps      # 取 libmpv，它不入库
+make dev       # 真数据起客户端；libmpv 不在会自动取（它不入库）
 make mock      # 假数据看界面，不联网
 make build     # 打包到 build/windows-amd64/
 make check     # 提交前跑

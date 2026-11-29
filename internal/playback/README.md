@@ -39,16 +39,20 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error)
 ## 库文件
 
 `libmpv-2.dll` 在 `third_party/mpv/bin/`，由 `mygo.json` 的 `resources` 打进包。
-找不到可执行文件旁边的库时，`ALIVE_MPV_LIB` 可指定绝对路径（测试用）。
+
+`libraryPath` 的搜索顺序是：`ALIVE_MPV_LIB` → 可执行文件旁边 → **仓库里的
+`third_party/mpv/bin`**（从工作目录往上最多 4 层）。第三条是开发态的那条：`go run`
+的 exe 在 Go 的构建目录里，仓库永远不可能在它旁边，少了它 `make dev` 点进直播间
+只会得到「找不到 libmpv-2.dll」。
 
 ## 测试
 
 ```sh
-make test    # recipe 里带 ALIVE_MPV_LIB
+make test    # 不需要 ALIVE_MPV_LIB：libraryPath 自己找得到仓库里那份
 ```
 
-本项目自有的 `_test.go` 目前在瘦身中整体移除，包里没有测试。要补纯逻辑测试（音频门控、
-CPU 采样）就写 `_test.go`，不需要网络也不需要真实流。
+`engine_path_test.go` 钉住上面那条搜索顺序（DLL 没下过就跳过，不把它变成 CI 的前置）。
+要补纯逻辑测试（音频门控、CPU 采样）就写 `_test.go`，不需要网络也不需要真实流。
 
 手动的真实流 / 基准测量不进仓库——真实流端到端（首帧、音频连续、**CPU 转换必须有内容
 且 alpha 全 255**）、跨平台矩阵、同一份签名地址跑 ffmpeg 命令行（判断慢是上游还是我们）

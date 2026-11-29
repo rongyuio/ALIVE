@@ -95,7 +95,7 @@ func (a *App) onWatchWall() bool {
 //	有活动            Live Activity：主播信息、关注键、结束键
 //
 // 它就是 iPhone 的 Live Activity，判据只有 activityKey 一条（见 surface.go）：
-// App（播放页）打开着的时候它也在，收起之后它还在——那是同一个活动换了个
+// 播放页打开着的时候它也在，收起之后它还在——那是同一个活动换了个
 // 呈现位置，不是两件事。
 //
 // 它不参与任何共享元素过渡。岛每一帧都在构建，不是「正在出现的元素」，
@@ -173,11 +173,15 @@ func (a *App) Island(c *ui.Context) {
 
 // islandTap 是点岛这一下：照 iPhone，点 Live Activity 就是打开对应的 App。
 //
-// 播放页上不会走到这里：那时岛是时钟（见 islandFormOf），没有热区。
-// 「点岛收起」这条手势本来就不该有——收起是 App 自己的返回，走 Esc 或
-// 播放页顶栏的返回钮。
+// 已经在播放页上时它反过来：收起这一路、回到上一页，声音与取流都留着
+// （collapsePlayer）。和 Esc 是同一档动作，以前就这么写着（见
+// surface_motion.go），只是岛在播放页上回时钟那段时间走不到。
 func (a *App) islandTap() {
 	if a.focus == nil {
+		return
+	}
+	if a.Router != nil && a.Router.Path() == routePlayer {
+		a.collapsePlayer()
 		return
 	}
 	a.openRoom(a.focus.room)
@@ -190,7 +194,8 @@ func (a *App) islandTap() {
 //	在观测墙上    停止观测    收声，格子留在墙上做静音预览
 //	别处          关闭直播间  结束这一路，岛回时钟
 //
-// 播放页上没有这颗 X（那时岛是时钟）：退出走播放页顶栏的返回钮。
+// 播放页上岛也带这颗 X，和顶栏那颗是同一个动作（closeFocus：停声音、断
+// 弹幕、退回上一页）。
 func (a *App) islandClose() {
 	a.closeFocus()
 }

@@ -47,7 +47,7 @@ func TestIslandContentFollowsAnimatedWidth(t *testing.T) {
 		// 找右侧那颗 X（三种文案随表面变）
 		var x ui.Rect
 		var found bool
-		for _, label := range []string{"退出直播间", "关闭直播间", "取消观测发声"} {
+		for _, label := range []string{"关闭直播间", "停止观测"} {
 			if r, ok := tt.Find(label); ok {
 				x, found = r, true
 				break

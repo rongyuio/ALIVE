@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -708,10 +709,16 @@ func (a *App) watchOpenSession(s *roomSession) {
 		// 引擎不挂取流 ctx：同一路可能被交接给播放页 / 墙上的另一格。
 		e, err := openNative(context.Background(), v.URL, wallPlaybackOptions(v, s.key, fmt.Sprintf("watch#%d", seq)))
 		if err != nil {
+			// 后端起不来（libmpv 缺 / 载不进）和「这条流不行」分开说：
+			// 前者的重试与换线路都不会好，文案要指到真正缺的东西上。
+			msg := "播放组件打不开这个流"
+			if errors.Is(err, playback.ErrBackend) {
+				msg = "播放组件缺失或损坏（libmpv 加载失败）"
+			}
 			if ctx.Err() == nil {
 				runOnMain(win, func() {
 					if a.watch.sessions[s.key] == s && s.seq == seq {
-						a.watchFail(s, "native", "播放组件打不开这个流", err)
+						a.watchFail(s, "native", msg, err)
 					}
 				})
 			}
