@@ -29,7 +29,7 @@ import (
 
 func main() {
 	agents := flag.String("agents", "AGENTS.md", "工程契约")
-	docs := flag.String("docs", "doc/reference/mygo.md,doc/reference/build.md,doc/reference/onevra.md", "跟着一起验的文档")
+	docs := flag.String("docs", "doc/reference/mygo.md,doc/reference/onevra.md", "跟着一起验的文档")
 	root := flag.String("root", ".", "仓库根")
 	mygo := flag.String("mygo", "third_party/mygo", "钉住的 MyGo 源码（相对 root）")
 	flag.Parse()
@@ -47,6 +47,7 @@ func main() {
 	problems = append(problems, c.checkMakeTargets()...)
 	problems = append(problems, c.checkPathsAndSymbols(text)...)
 	problems = append(problems, c.checkAppendix(text)...)
+	problems = append(problems, c.checkNoRedirect()...)
 
 	for _, d := range strings.Split(*docs, ",") {
 		if d = strings.TrimSpace(d); d == "" {
@@ -68,8 +69,8 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("agents-check ok：%d 条规矩有出处、%d 个引用立得住、%d 个路径/符号存在、"+
-		"%d 个 make 目标真实、%d 个目标与 help 对得上\n",
-		c.rules, c.cites, c.paths, c.makes, c.targets)
+		"%d 个 make 目标真实、%d 个目标与 help 对得上、%d 行没有重定向系统路径\n",
+		c.rules, c.cites, c.paths, c.makes, c.targets, c.clean)
 }
 
 type checker struct {
@@ -81,6 +82,7 @@ type checker struct {
 	paths   int
 	makes   int
 	targets int
+	clean   int                        // Makefile 里过了重定向检查的行数
 	syms    map[string]map[string]bool // 包名 → 导出的名字
 }
 
@@ -104,12 +106,20 @@ var (
 var runtimeDirs = []string{".tmp/", ".mygo/", "build/", "third_party/mpv/bin/"}
 
 // checkCommands：正文提到的 make 目标都得在 Makefile 里。
+//
+// 判据是 Makefile 的**目标行**，不是全文出现过的词。上一版用 `\b<name>\b`
+// 全文匹配，结果 Makefile 注释里那句 "mygo dev" 让 AGENTS.md 的 `make dev`
+// 蒙混过关——目标早就删了，检查还是绿的。机器检查自己漏了，比没有更糟。
 func (c *checker) checkCommands(text string) []string {
 	raw, err := os.ReadFile(filepath.Join(c.root, "Makefile"))
 	if err != nil {
 		return []string{"读不到 Makefile：" + err.Error()}
 	}
 	mk := string(raw)
+	targets := map[string]bool{}
+	for _, m := range targetLineRe.FindAllStringSubmatch(mk, -1) {
+		targets[m[1]] = true
+	}
 	var problems []string
 	seen := map[string]bool{}
 	for _, m := range makeRe.FindAllStringSubmatch(text, -1) {
@@ -119,8 +129,54 @@ func (c *checker) checkCommands(text string) []string {
 		}
 		seen[t] = true
 		c.makes++
-		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(t) + `:|\b` + regexp.QuoteMeta(t) + `\b`).MatchString(mk) {
+		if !targets[t] {
 			problems = append(problems, "make 目标不存在："+t)
+		}
+	}
+	return problems
+}
+
+// noRedirect 是 recipe 和变量定义里不许出现的东西。每一条都对应一次真实事故。
+var noRedirect = []struct {
+	re  *regexp.Regexp
+	why string
+}{
+	{regexp.MustCompile(`\$env:(?:APPDATA|LOCALAPPDATA|USERPROFILE|HOME)\s*=`),
+		"重定向了系统默认路径；把它留在默认位置"},
+	{regexp.MustCompile(`\$HOME\b|\$\{HOME\}|\$\(\s*HOME\s*\)`),
+		"引用了 HOME——$HOME / ${HOME} / $(HOME) 三种写法都指向 %USERPROFILE%，手误一次就是静默的"},
+	{regexp.MustCompile(`\b[A-Z][A-Z0-9]*_HOME\s*[:?]?=`),
+		"变量名带 _HOME；拼错成 $(HOME) 就是 %USERPROFILE%，而且静默"},
+	{regexp.MustCompile(`\bmygo dev\b|\$\(MYGO\)\s+dev\b`),
+		"mygo dev 会建 .mygo/dev 再启动；运行一律 go run"},
+}
+
+// checkNoRedirect：Makefile 里不许再出现"把系统路径挪进项目"这件事。
+//
+// 两次删用户目录的事故都是这么来的：为了让开发和测试不写真实 %APPDATA%，
+// 每条 recipe 前面拼 `$env:APPDATA='$(DEV_HOME)/Roaming'`；为了让这句成立，
+// 又发明 DEV_HOME/TEST_HOME 变量和 dev-home/test-home 目录。而 pwsh 里
+// $home 和 $HOME 是同一个**只读**变量——赋值抛的是非终止 WriteError，
+// 脚本继续、退出码 0，下一句 Remove-Item 就打在真主目录上。
+//
+// 判据只落在代码行上（recipe 行和变量定义行），注释行跳过：
+// 注释里写"为什么删掉"是有价值的教材，不算违规。
+func (c *checker) checkNoRedirect() []string {
+	raw, err := os.ReadFile(filepath.Join(c.root, "Makefile"))
+	if err != nil {
+		return []string{"读不到 Makefile：" + err.Error()}
+	}
+	var problems []string
+	for i, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		c.clean++
+		for _, r := range noRedirect {
+			if r.re.MatchString(line) {
+				problems = append(problems, fmt.Sprintf("Makefile:%d %s（这一行：%s）", i+1, r.why, trimmed))
+			}
 		}
 	}
 	return problems

@@ -28,7 +28,7 @@
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
-配置和登录态在 `%APPDATA%\alive`，日志与缓存在 `%LOCALAPPDATA%\alive`。
+配置和登录态在 `%APPDATA%\ALIVE`，日志与缓存在 `%LOCALAPPDATA%\ALIVE`。
 
 ## 开发
 
@@ -40,19 +40,16 @@ cd ALIVE
 
 make deps      # 取 libmpv，它不入库
 make mock      # 假数据看界面，不联网
-make dev       # 改 .go 自动重建
 make build     # 打包到 build/windows-amd64/
 make check     # 提交前跑
 ```
-
-`make run` 和 `make dev` 跑在 `.mygo\dev-home` 沙箱里，不碰真实的 `%APPDATA%\alive`。
 
 发版：打 `v*` tag，CI 建草稿 release 并上传签名产物；本地 `make build` 需要
 `MYGO_UPDATER_PRIVATE_KEY` 才会产出更新文件。
 
 ## 排障
 
-日志与崩溃现场都在 `%LOCALAPPDATA%\alive\logs`：
+日志与崩溃现场都在 `%LOCALAPPDATA%\ALIVE\logs`：
 
 - `alive-<run>.log`：一次运行的完整结构化事件日志（`event` 键见 `internal/diag`）。
 - `crash-<run>.log`：崩溃时的完整 goroutine 栈，这类不在普通日志里。

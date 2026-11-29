@@ -1,186 +1,196 @@
-# alive —— MyGo 原生直播客户端
+# ALIVE 的构建入口。所有门都在这里，`make help` 是菜单。
 #
-# 一张命令别名表。每条 recipe 就一条命令：判断、循环、容错不往这里塞，
-# 该失败就让它失败，别把真错误包成一句自己发明的提示。
+# 为什么 SHELL 是 pwsh.exe：这个项目只在 Windows 上跑，机器上 pwsh 7 一定有；而
+# `cmd` 没有 Get-FileHash / Test-Path 这些不需要额外依赖就能验 sha256、判存在
+# 的东西。每行 recipe 是各自一个 pwsh 进程，所以状态不跨行——需要跨行状态的
+# 事情写成 tools/ 下的脚本（见 deps）。
 #
-# 平台只 Windows。make 在 Windows 上会去 PATH 里找 sh.exe，找得到就用它，
-# 所以默认 shell 随机器漂移；钉死 pwsh 才能让 recipe 和手敲的命令是同一句话。
-# recipe 里 pwsh 的 `$` 要写两个：$$env:FOO、$$(...)。
+# .exe 不能省：写成 `SHELL := pwsh` 时 mingw 的 make 不认，静默用 /usr/bin/sh
+# 跑 recipe（实测：报 `-N: invalid option`，因为 .SHELLFLAGS 进了 sh）。
 #
-# 判据只有一份：gofmt 的检查域写在 tools/gofmtcheck，Makefile、CI、
-# .githooks/pre-commit 三处都调它，不各写一遍排除列表。三处各写一遍，
-# 迟早分叉成「本地绿、CI 红」——而两边都没错，只是问的不是同一个问题。
+# 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，AGENTS.md 的出处与
+# make help 的自洽在 tools/agentscheck，lint 版本钉在下面的 LINT_VERSION。
+# check 与 .github/workflows/check.yml 逐 step 对应，改一边就同步另一边。
 
 SHELL := pwsh.exe
 .SHELLFLAGS := -NoProfile -NonInteractive -Command
-
-GO    := go
-MYGO  := $(GO) tool mygo
-BUILD := build
-
-# libmpv 的真实来源是 shinchiro 的 Windows 日构建（third_party/mpv/README.md 里记了
-# 包名，这里记完整地址）。上游只发 7z，不单发 DLL；包 30MB，解出来 116MB。
-#
-# 为什么不用「某个仓库的 release 里丢一个 libmpv-2.dll」那种地址：那种地址不存在，
-# 或者存在过又被删了。写在这里的地址要能被人当场 curl 验通——否则 make deps
-# 只在「机器上已经有 DLL」的那些人那里看起来是好的。
-MPV        := third_party/mpv/bin/libmpv-2.dll
-MPV_7Z     := mpv-dev-x86_64-20261111-git-bcde6b93cc.7z
-MPV_URL    := https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/$(MPV_7Z)
-MPV_7Z_SHA := 273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452
-MPV_SHA    := 88504ee5560942a955405e99dfb5971368e4cf851321f36565bf2a667271db1b
-MPV_CACHE  := third_party/mpv/.cache
-
-# golangci-lint 的版本必须和 CI 钉的那一个一致（check.yml 里 version:）。
-# 版本不同，同一份代码会得出不同的结论——那就是「本地绿、CI 红」的另一种来源。
-LINT_VERSION := v2.15.0
-
-# 沙箱：真实 %APPDATA%\alive 一个字节不写。
-DEV_HOME  := $(CURDIR)/.mygo/dev-home
-TEST_HOME := $(CURDIR)/.mygo/test-home
-DEV_ENV   := $$env:APPDATA='$(DEV_HOME)/Roaming'; $$env:LOCALAPPDATA='$(DEV_HOME)/Local'; $$env:ALIVE_MPV_LIB='$(CURDIR)/$(MPV)';
-TEST_ENV  := $$env:APPDATA='$(TEST_HOME)/Roaming'; $$env:LOCALAPPDATA='$(TEST_HOME)/Local'; $$env:ALIVE_MPV_LIB='$(CURDIR)/$(MPV)';
-
-# 每次从干净的用户目录起跑：上一轮写下的 state.json 会让断言读到上机的状态。
-# test 和 race 都要这一句，所以只有一份。写成一行是因为 recipe 跨行会在
-# 第二行丢掉 tab——单行 pwsh 用 `;` 串起来反而不会。
-RESET_TEST_HOME := @if (Test-Path '$(TEST_HOME)') { Remove-Item -Recurse -Force '$(TEST_HOME)' }; New-Item -ItemType Directory -Force -Path '$(TEST_HOME)/Roaming/alive', '$(TEST_HOME)/Local/alive' | Out-Null
-
-# 不做用户入口的目标：只当别的前置，help 里不列。agents-check 照这份名单放行。
-# INTERNAL: check-mpv
-
 .DEFAULT_GOAL := help
-.PHONY: help build run dev dev-reset fmt fmt-check vet lint test race check \
-        agents-check mock mock-offline mock-blocked mock-timeout mock-partial \
-        e2e deps check-mpv sandbox-check clean hooks tools
+
+# libmpv：地址与两道哈希。改任一个都要同时改 third_party/mpv/README.md。
+MPV_DLL      := third_party/mpv/bin/libmpv-2.dll
+MPV_CACHE    := third_party/mpv/.cache
+MPV_URL      ?= https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-dev-x86_64-20261111-git-bcde6b93cc.7z
+MPV_7Z_SHA   ?= 273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452
+MPV_SHA      ?= 88504ee5560942a955405e99dfb5971368e4cf851321f36565bf2a667271db1b
+
+# 与 .github/workflows/check.yml 的 `version:` 是同一个值。
+LINT_VERSION ?= v2.15.0
+
+E2E_SOCKET := .tmp/e2e/alive.sock
+
+# recipe 里的输出一律英文，说明与注释一律中文。不是风格问题：make 往 pwsh 传参
+# 要过一次 ANSI 代码页（这台机器 936），recipe 里的中文到了 pwsh 已经是乱的，
+# 有的写法甚至静默失败（实测：`'中'.Length` 直接 exit 1，什么都没有）。中文留在
+# 注释和 HELP_TEXT 里是安全的——注释不进 shell，HELP_TEXT 由 make 自己用 $(info) 写。
+# 真需要中文输出（比如失败原因），走 tools/ 下的 .ps1：那里 pwsh 按 UTF-8 读文件。
+
+# INTERNAL: （暂无：本文件的每个目标都进了 help）
 
 define HELP_TEXT
-build           $(MYGO) build, into $(BUILD)/
-run             go run . in the dev sandbox
-dev             rebuild on save, same sandbox
-dev-reset       wipe the dev sandbox
-fmt             go fmt ./...
-fmt-check       fail if a Go file needs gofmt (same domain as CI, via tools/gofmtcheck)
-vet             build + vet, one line per build tag: none, mock, e2e
-test            go test -tags mock, sandboxed under .mygo/test-home
-race            same as test with the race detector (needs cgo + gcc)
-lint            golangci-lint run --build-tags mock
-check           fmt-check + vet + lint + test + race + agents-check
-agents-check    AGENTS.md 的命令、路径、API、出处，以及 make help 与目标集都对得上
-mock            mock data layer: live + danmaku
-mock-offline    mock data layer: offline state
-mock-blocked    mock data layer: ErrBlocked on stream and danmaku (风控失败态)
-mock-timeout    mock data layer: DeadlineExceeded on stream and danmaku (超时态)
-mock-partial    mock feed: a half-filled chunk at cursor 40
-e2e             build with the automation plugin into $(BUILD)/e2e
-deps            fetch the mpv 7z (30 MB), verify it, extract libmpv-2.dll (116 MB)
-sandbox-check   print the real state dir mtime; run it before and after `make run`
-hooks           install .githooks
-tools           install the mygo-automation CLI
-clean           remove $(BUILD)/ and .mygo/
+用法：make <target>
+
+开发
+run                 go run .：落 %APPDATA%\ALIVE Dev，不碰正式版的数据
+mock                ALIVE_MOCK=danmu：在播、有弹幕、画面停在封面
+mock-offline        ALIVE_MOCK=offline：未开播的空态
+mock-blocked        ALIVE_MOCK=blocked：取流/弹幕返 ErrBlocked
+mock-timeout        ALIVE_MOCK=timeout：取流/弹幕返 DeadlineExceeded
+e2e                 带 automation 插件的真窗口，socket 在 .tmp/e2e/alive.sock
+                   没有构建产物：跑的是 go run，截图证据写进 .tmp/e2e/
+
+构建
+deps                取 libmpv 的 7z、验两道 sha256、只抽出 libmpv-2.dll
+check-mpv           build 的前置：确认 libmpv-2.dll 在，缺了指向 deps
+build               go tool mygo build -platform windows/amd64，出到 build/
+clean               删 build/（字面量，没有变量可拼错）
+
+检查：与 .github/workflows/check.yml 逐 step 对应
+check               全部：fmt-check vet lint agents-check test race
+fmt-check           只查不改
+fmt                 gofmt -w，判据与 fmt-check 同一份
+vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
+lint                golangci-lint，版本必须与 CI 钉的一致
+test                go test -tags mock ./... -count=1
+race                go test -tags mock -race（要 gcc：-race 要 cgo）
+agents-check        AGENTS.md 的规矩、路径、出处，以及 make help 与目标集
+hooks               把 core.hooksPath 指到 .githooks
+
+工具
+doctor              go tool mygo doctor：这台机器缺什么
+i18n-check          go tool mygo i18n check：目录里的 zh-Hans.json
+install-skills      更新 .agents/skills/，跟着 CLI 版本走
+migrate-ui          旧元素 API 迁移预览，不改文件
 endef
 
+.PHONY: help run mock mock-offline mock-blocked mock-timeout e2e \
+        deps check-mpv build clean \
+        check fmt-check fmt vet lint test race agents-check hooks \
+        doctor i18n-check install-skills migrate-ui
+
+# 用 $(info) 而不是 Write-Output：define 里的多行文本当 shell 参数会被拆开、
+# 引号被吃掉（实测：换行变成两条语句）。$(info) 由 make 自己写 stdout，不经过 shell。
+# 第二行只为让目标有东西可执行——全是空行的目标会让 make 打一句 Nothing to be done。
+# 注意：recipe 里的 PowerShell 变量要写 $$——单个 $ 会被 make 当成自己的变量吃掉。
 help:
-	$(info $(HELP_TEXT))
-	@$$x = 0
+	@$(info $(HELP_TEXT))
+	@$$null = $$null
+# ---------------------------------------------------------------- 开发
 
-build:
-	$(MYGO) build
+# 用 go run 而不是 mygo 的开发者子命令：这一层跑的是仓库里的 main.go，不建
+# .mygo 下的开发包，也不重启进程。想要带图标/清单的开发构建就用 go tool mygo
+# dev，那是另一件事，不进这个 Makefile。
+run:
+	@go run .
 
-run: check-mpv
-	$(DEV_ENV) $(GO) run .
+# mock 是一个构建标签（internal/live/mock.go 只在 -tags mock 下存在），
+# 场景由 ALIVE_MOCK 选。不给标签就没有这条链路，给了标签不设变量就是 danmu。
+mock:
+	@$$env:ALIVE_MOCK = 'danmu'; go run -tags mock .
 
-dev: check-mpv
-	$(DEV_ENV) $(MYGO) dev
+mock-offline:
+	@$$env:ALIVE_MOCK = 'offline'; go run -tags mock .
 
-dev-reset:
-	@if (Test-Path '$(DEV_HOME)') { Remove-Item -Recurse -Force '$(DEV_HOME)' }
+mock-blocked:
+	@$$env:ALIVE_MOCK = 'blocked'; go run -tags mock .
+
+mock-timeout:
+	@$$env:ALIVE_MOCK = 'timeout'; go run -tags mock .
+
+# automation 插件只在 e2e 标签下 import（automation_e2e.go）。它只认准
+# MYGO_AUTOMATION 这个变量，socket 的父目录得先存在。
+#
+# 上一次中断留下的 socket 不用清：插件自己会接管（listen.go:13「A socket left
+# there by an app that ended without closing it is removed」）。实测：杀掉进程后
+# 留下 0 字节的 alive.sock，下一次起进程直接接管，mtime 跟着新进程走。
+e2e:
+	@New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$(E2E_SOCKET)') | Out-Null
+	@$$env:MYGO_AUTOMATION = '$(E2E_SOCKET)'; Write-Output ('MYGO_AUTOMATION=$(E2E_SOCKET)'); go run -tags e2e .
+
+# ---------------------------------------------------------------- 构建
+
+# 跨行状态全在脚本里：make 的每行是独立进程，「在就别下、不在就下、验包、
+# 抽单文件、验 DLL」这条链没法拆成行。哈希留在本文件，脚本只收参数。
+deps:
+	@pwsh -NoProfile -NonInteractive -File tools/deps/fetch-mpv.ps1 -Url '$(MPV_URL)' -ArchiveSha '$(MPV_7Z_SHA)' -DllSha '$(MPV_SHA)' -Dll '$(MPV_DLL)' -Cache '$(MPV_CACHE)'
 
 check-mpv:
-	@if (-not (Test-Path '$(MPV)')) { Write-Output 'missing $(MPV); run "make deps"'; exit 1 }
+	@if (-not (Test-Path -LiteralPath '$(MPV_DLL)' -PathType Leaf)) { throw "$(MPV_DLL) is missing: run make deps" }
 
-fmt:
-	$(GO) fmt ./...
+# 只发 Windows：界面是 D3D11，播放走 libmpv 的 DLL，别的平台没有意义。
+# mygo.json 的 resources 里有 libmpv-2.dll，缺了它打包会报缺哪个资源。
+build: check-mpv
+	@go tool mygo build -platform windows/amd64
 
-# 判据在 tools/gofmtcheck：排除规则只写在那里，CI 调的是同一条命令。
+# 删的是字面量，没有变量可拼错、可覆盖；两次跑一样的退出码。
+clean:
+	@if (Test-Path -LiteralPath 'build') { Remove-Item -Recurse -Force -LiteralPath 'build' }
+
+# ---------------------------------------------------------------- 检查
+
+check: fmt-check vet lint agents-check test race
+
 fmt-check:
-	$(GO) run ./tools/gofmtcheck
+	@go run ./tools/gofmtcheck
 
-# 每个构建面各自一行，红了就知道是哪一面。go.mod 里只有 mock 和 e2e 两个 tag
-# （automation_e2e.go / internal/live/mock.go），无 tag 那一面也照样 vet 一遍。
+# 写模式和检查模式是同一个程序的两种模式：排除规则只有一份，分叉的表现是
+# 「make fmt 跑过了，make fmt-check 还是红」。
+fmt:
+	@go run ./tools/gofmtcheck -w
+
+# 三个构建面：不带 tag 是全量代码，mock 面只有假数据层，e2e 面只有 automation
+# 的 import。少一个面，那个文件就是零静态检查的。
 vet:
-	$(GO) build ./...
-	$(GO) vet ./...
-	$(GO) vet -tags mock ./...
-	$(GO) build -tags e2e ./...
-	$(GO) vet -tags e2e ./...
-	$(MYGO) vet .
+	@go build ./...
+	@go vet ./...
+	@go vet -tags mock ./...
+	@go build -tags e2e ./...
+	@go vet -tags e2e ./...
+	@go tool mygo vet .
 
+# 版本不符就不往下跑：不同版本给不同结论，比「红了」更误导。
 lint:
-	@$$out = golangci-lint --version; if ($$out -notmatch 'version (\S+)') { Write-Output "cannot parse golangci-lint version: $$out"; exit 1 }; if ($$Matches[1].TrimStart('v') -ne '$(LINT_VERSION)'.TrimStart('v')) { Write-Output ("golangci-lint " + $$Matches[1] + " != CI's $(LINT_VERSION) (see .github/workflows/check.yml); upgrade locally or bump both"); exit 1 }
-	golangci-lint run --build-tags mock ./...
+	@if (-not (Get-Command golangci-lint -ErrorAction SilentlyContinue)) { throw "golangci-lint not in PATH: install the official $(LINT_VERSION) release, not go install" }
+	@$$v = (& golangci-lint --version 2>&1) -join ' '; $$want = '$(LINT_VERSION)'.TrimStart('v'); if ($$v -notmatch [regex]::Escape($$want)) { throw "golangci-lint version mismatch: $$v / want $(LINT_VERSION)" }
+	@golangci-lint run --build-tags mock ./...
 
-test: check-mpv
-	$(RESET_TEST_HOME)
-	@$(TEST_ENV) $(GO) test -tags mock ./... -count=1
+test:
+	@go test -tags mock ./... -count=1
 
-# -race 是唯一能把「我觉得安全」换成「检测器没报」的东西，所以它进 check。
-# -race 要 cgo，cgo 要 gcc；缺了就说清楚缺什么，别让人对着 `exec: gcc: not found` 猜。
-race: check-mpv
-	@if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) { Write-Output 'race needs gcc on PATH: -race requires cgo (CGO_ENABLED=1). Install mingw-w64 or drop -race.'; exit 1 }
-	$(RESET_TEST_HOME)
-	@$(TEST_ENV) $$env:CGO_ENABLED='1'; $(GO) test -tags mock ./... -race -count=1
+# -race 要 cgo，cgo 要 C 编译器。缺了就说缺什么，不让人对着
+# `exec: gcc: not found` 猜。
+race:
+	@if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) { throw 'race needs cgo, cgo needs gcc: no gcc in PATH' }
+	@go test -tags mock ./... -race -count=1
 
 agents-check:
-	$(GO) run ./tools/agentscheck
+	@go run ./tools/agentscheck
 
-check: fmt-check vet lint test race agents-check
-
-mock: check-mpv
-	$(DEV_ENV) $$env:ALIVE_MOCK='danmu'; $(GO) run -tags mock .
-
-mock-offline: check-mpv
-	$(DEV_ENV) $$env:ALIVE_MOCK='offline'; $(GO) run -tags mock .
-
-# 风控失败态：取流和弹幕都返回 ErrBlocked。界面上的失败是状态，所以要能看见。
-mock-blocked: check-mpv
-	$(DEV_ENV) $$env:ALIVE_MOCK='blocked'; $(GO) run -tags mock .
-
-# 超时态：取流和弹幕都返回 DeadlineExceeded。
-mock-timeout: check-mpv
-	$(DEV_ENV) $$env:ALIVE_MOCK='timeout'; $(GO) run -tags mock .
-
-mock-partial: check-mpv
-	$(DEV_ENV) $$env:ALIVE_MOCK='danmu'; $$env:ALIVE_MOCK_FEED='partial'; $(GO) run -tags mock .
-
-e2e: check-mpv
-	@New-Item -ItemType Directory -Force -Path '$(BUILD)/e2e' | Out-Null
-	$(GO) build -tags e2e -ldflags "-H windowsgui" -o '$(BUILD)/e2e/alive-e2e.exe' .
-	@Copy-Item -Force '$(MPV)' '$(BUILD)/e2e/'
-
-# 四种失败说四句不同的话：断网「下载失败」、包不对「包校验失败」、
-# 解不出来「解压失败」、解出来的不是那个文件「DLL 校验失败」。别把前者报成后者。
-#
-# 整条只有一行，不是图省事：make 的每一行 recipe 是一个独立 shell，
-# 拆成多行的话第一行的 `exit 0` 只能结束那一行，target 会接着跑下去。
-# 要「已经有了就一声不吡地退出」且「连跑两次结果一样」，就只能是一个进程。
-#
-# 解压用 Windows 自带的 tar.exe（bsdtar / libarchive 读得了 7z），不装 7-Zip。
-deps:
-	@if ((Test-Path '$(MPV)') -and ((Get-FileHash '$(MPV)' -Algorithm SHA256).Hash.ToLower() -eq '$(MPV_SHA)')) { Write-Output 'libmpv ok (already present)'; exit 0 }; New-Item -ItemType Directory -Force -Path '$(MPV_CACHE)', 'third_party/mpv/bin' | Out-Null; if (-not (Test-Path '$(MPV_CACHE)/$(MPV_7Z)')) { curl.exe -fL --retry 3 -o '$(MPV_CACHE)/$(MPV_7Z)' '$(MPV_URL)'; if ($$LASTEXITCODE -ne 0) { Remove-Item -Force -ErrorAction SilentlyContinue '$(MPV_CACHE)/$(MPV_7Z)'; throw "libmpv download failed: curl exit $$LASTEXITCODE ($(MPV_URL))" } }; $$ah = (Get-FileHash '$(MPV_CACHE)/$(MPV_7Z)' -Algorithm SHA256).Hash.ToLower(); if ($$ah -ne '$(MPV_7Z_SHA)') { Remove-Item -Force '$(MPV_CACHE)/$(MPV_7Z)'; throw "archive sha256 mismatch: got '$$ah', want '$(MPV_7Z_SHA)'; deleted, run make deps again" }; & "$$env:SystemRoot\System32\tar.exe" -xf '$(MPV_CACHE)/$(MPV_7Z)' -C 'third_party/mpv/bin' 'libmpv-2.dll'; if ($$LASTEXITCODE -ne 0) { throw "extract failed: tar exit $$LASTEXITCODE ($(MPV_7Z))" }; $$h = (Get-FileHash '$(MPV)' -Algorithm SHA256).Hash.ToLower(); if ($$h -ne '$(MPV_SHA)') { Remove-Item -Force '$(MPV)'; throw "libmpv sha256 mismatch: got '$$h', want '$(MPV_SHA)'; deleted, run make deps again" }; Write-Output 'libmpv ok'
-
-# 沙箱判据（人工）：先跑一次，`make run` 之后再跑一次，真实目录的 mtime 必须没变。
-# 不放进 check：check 里没有会写盘的长时间进程，硬造一个只会是假证据。
-sandbox-check:
-	@$$real = Join-Path $$env:APPDATA 'alive'; if (Test-Path $$real) { Write-Output ("real  " + $$real + "  mtime " + (Get-Item $$real).LastWriteTime) } else { Write-Output ("real  " + $$real + "  absent") }
-	@Write-Output ('dev   $(DEV_HOME)')
-	@Write-Output ('test  $(TEST_HOME)')
-
-clean:
-	@foreach ($$p in '$(BUILD)', '.mygo') { if (Test-Path $$p) { Remove-Item -Recurse -Force $$p } }
-
+# 钩子进仓库，判据进 tools/gofmtcheck；钩子自己写一份排除列表就会和 CI 分叉。
 hooks:
-	git config core.hooksPath .githooks
+	@git config core.hooksPath .githooks
+	@Write-Output 'hooks: core.hooksPath -> .githooks'
 
-tools:
-	$(GO) install github.com/egoist/mygo/plugins/automation/cmd/mygo-automation
+# ---------------------------------------------------------------- 工具
+
+doctor:
+	@go tool mygo doctor
+
+i18n-check:
+	@go tool mygo i18n check .
+
+install-skills:
+	@go tool mygo install-skills .
+
+# 只预览。加 -write 才改文件，那是另一次决定。
+migrate-ui:
+	@go tool mygo migrate-ui .
