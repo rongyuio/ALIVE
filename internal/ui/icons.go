@@ -213,7 +213,10 @@ var (
 			`<path fill="currentColor" stroke="none" d="M12.5 12.7 H21.9 L18.6 17.2 V21.5 H16.4 V17.2 Z"/>` +
 			`</svg>`))
 	iconPlayerBack = iconSVG(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
-	iconQRCode     = iconSVG(`<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>`)
+	// 播放页顶栏那颗是「收起」，不是「关闭」，所以是左箭头：归一到 chrome 那一排
+	// 的墨迹高度，和全屏、小窗、音量同一档粗细。关闭（结束这一路）是岛上的 X。
+	iconPlayerCollapse = fitIcon(`<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>`, 19)
+	iconQRCode         = iconSVG(`<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>`)
 	// VolumeX / Volume1 / Volume2：v1.72 的喇叭是带圆角的一体路径，
 	// 早先版本那种「梯形 + 短线」在 19px 下转角是硬的。
 	iconVolumeMute = fitIcon(`<path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/>`, 18)

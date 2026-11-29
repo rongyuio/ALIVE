@@ -177,20 +177,16 @@ func (f islandForm) String() string {
 
 // islandFormOf 是岛形态的唯一求值点。
 //
-// 播放页上回时钟，这是照 HIG 来的：*"Don't add elements to your app that
-// draw attention to the Dynamic Island. Your Live Activity appears in the
-// Dynamic Island while your app isn't in use, and other items can appear in
-// the Dynamic Island when your app is open."*
+// 播放页上**不再回时钟**：这一路在哪个表面上都是同一条活动，岛不因为
+// 用户切了个表面就换成时钟。以前这里按 HIG 那句「App 打开时它自己的 Live
+// Activity 不该占着岛」回时钟，代价是同一件事在两种表面上两套呈现——进
+// 播放页岛突然变时钟，退出来又变回主播信息，读起来像两份状态。
 //
-// 所以 App 打开的时候，它自己的 Live Activity 不该占着岛。退出钮与房间名
-// 跟着搬进播放页自己的顶栏（见 playerTopbar），岛不再承担这两个职责。
+// 播放页自己的顶栏（见 playerTopbar）仍然保留返回、身份与关注：岛只有 38
+// 高、宽度要避开顶栏两端的固定组，它承担不了「这一间是谁」的全部排版。
 //
-// 连带消失的是「点岛收起」这条手势——iPhone 上根本没有它：收起是 App 自己
-// 的返回（Esc / 左上返回钮）。
+// 判据因此只剩 activityKey 一条，和墙上、后台收听同一个来源。
 func (a *App) islandFormOf() islandForm {
-	if a.Router != nil && a.Router.Path() == routePlayer {
-		return islandIdle
-	}
 	if a.activityKey() == "" {
 		return islandIdle
 	}

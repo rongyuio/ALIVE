@@ -13,7 +13,7 @@ import (
 //
 // 这条规则以前有三份不同的实现：窗口模式下顶栏常驻、控制条自己按舞台坐标
 // 计时、四个面板写死在「开着就不许隐藏」里。所以这里断言的是「一起」——
-// 拿顶栏的返回钮和控制条上的按钮各取一颗，一帧里它们必须在同一档。
+// 拿顶栏那颗收起键和控制条上的按钮各取一颗，一帧里它们必须在同一档。
 
 // endlessDecoder 一直在出帧：播放页的伪装，不联网也不需要真窗口。
 //
@@ -59,7 +59,7 @@ func newPlayingPlayerApp(t *testing.T, playing bool) *App {
 // 按无障碍名找，不按角色：这些自绘 Box 是可点但不可聚焦的，
 // MyGo 给这种元素的角色是分组而不是按钮（third_party/mygo/ui/access.go
 // 的 accessRole：RoleButton 要求 clickable && focusable）。
-var chromeProbes = []string{"退出直播间", "重新加载"}
+var chromeProbes = []string{"收起播放页", "重新加载"}
 
 func assertChromeShown(t *testing.T, tt *ui.Tester, when string) {
 	t.Helper()
@@ -77,13 +77,13 @@ func assertChromeGone(t *testing.T, tt *ui.Tester, a *App, when string) {
 			t.Errorf("%s：%q 还在无障碍树里，浮层没让位", when, name)
 		}
 	}
-	// 让位之后控件不该再吃点击：看不见的返回钮要是还接得住一下，
-	// 人就会在「点画面」的时候莫名其妙退出直播间。
+	// 让位之后控件不该再吃点击：看不见的收起键要是还接得住一下，
+	// 人就会在「点画面」的时候被莫名其妙踢回桌面。
 	if err := tt.Click(chromeProbes[0]); err == nil {
 		t.Errorf("%s：看不见的顶栏还在吃点击", when)
 	}
 	if a.Router.Path() != routePlayer {
-		t.Fatalf("%s：点了看不见的返回钮之后离开了播放页", when)
+		t.Fatalf("%s：点了看不见的收起键之后离开了播放页", when)
 	}
 }
 
@@ -174,7 +174,7 @@ func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	back0, okB := tt.Find("退出直播间")
+	back0, okB := tt.Find("收起播放页")
 	play0, okP := tt.Find("暂停")
 	if !okB || !okP {
 		t.Fatal("前提不成立：顶栏或控制条不在画面上")
@@ -205,13 +205,13 @@ func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 	}
 }
 
-// chromeTravel 逐帧量顶栏返回钮和控制条播放键的 y，各 20ms 一帧。
+// chromeTravel 逐帧量顶栏收起键和控制条播放键的 y，各 20ms 一帧。
 func chromeTravel(t *testing.T, tt *ui.Tester, frames int) (back, play []float32) {
 	t.Helper()
 	for i := 0; i < frames; i++ {
 		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
-		b, okB := tt.Find("退出直播间")
+		b, okB := tt.Find("收起播放页")
 		p, okP := tt.Find("暂停")
 		if !okB || !okP {
 			t.Fatalf("第 %d 帧找不到顶栏或控制条", i)

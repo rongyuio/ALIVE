@@ -81,7 +81,7 @@ func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 	}
 }
 
-// 全屏的「退出直播间」44 圆钮：常态 MediaCapsuleBg，画面亮的时候
+// 播放页顶栏那颗「收起播放页」44 圆钮：常态 MediaCapsuleBg，画面亮的时候
 // 没有底色就只剩一根一像素白线。
 //
 // 这一族的底色带 alpha（RGBA(10,10,12,.62)），要按合成后的结果比：
