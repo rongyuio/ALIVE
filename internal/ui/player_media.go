@@ -894,10 +894,18 @@ func (a *App) startNativePlayback(sess playbackSession, upstream live.Variant) b
 			if sess.expired() {
 				return
 			}
+			msg := "播放组件打不开这个流，请重试或切换线路"
+			if errors.Is(err, playback.ErrBackend) {
+				// 后端起不来和「这条流不行」是两件事：重试、换线路都不会好，
+				// 缺的是 libmpv 的 DLL。文案要说清这一条，否则用户点一辈子重试。
+				// 开发态尤其常见——go run 的 exe 不在仓库里，引擎靠往上找
+				// third_party/mpv/bin（见 playback.libraryPath）。
+				msg = "播放组件缺失或损坏（libmpv 加载失败），重试无效；开发态先跑 make deps"
+			}
 			runOnMain(win, func() {
 				a.applyMedia(sess, func() {
 					a.media.setLoading(false)
-					a.media.setErr("播放组件打不开这个流，请重试或切换线路")
+					a.media.setErr(msg)
 					a.media.lastFail = time.Now()
 				}, nil)
 			})
