@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"alive/internal/appdir"
 	"alive/internal/live"
 )
 
@@ -103,10 +104,10 @@ func TestRestoreClampsDanmuParams(t *testing.T) {
 	t.Setenv("AppData", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	// os.UserConfigDir 在 Windows 上读 AppData；把这个目录指到临时目录。
-	if cfg, err := os.UserConfigDir(); err != nil || cfg == "" {
-		t.Skip("拿不到配置目录，跳过")
+	if err := appdir.Init(); err != nil {
+		t.Skipf("拿不到配置目录，跳过：%v", err)
 	} else {
-		full := filepath.Join(cfg, "alive")
+		full := appdir.User()
 		if err := os.MkdirAll(full, 0o755); err != nil {
 			t.Skipf("建不了目录：%v", err)
 		}

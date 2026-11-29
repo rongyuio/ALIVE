@@ -5,11 +5,13 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"runtime/trace"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/rs/zerolog"
 
+	"alive/internal/appdir"
 	"alive/internal/applog"
 	"alive/internal/buildinfo"
 	"alive/internal/diag"
@@ -34,7 +37,18 @@ import (
 func main() {
 	started := time.Now()
 
-	// 日志落盘：%LOCALAPPDATA%\alive\logs\alive-<run>.log。
+	// go run 的名字是可执行文件名（alive），会直接落进正式版目录——Windows 下
+	// %APPDATA%\alive 和 %APPDATA%\ALIVE 是同一个文件夹，所以 go run 也要
+	// 换名字。mygo dev 的构建框架已命名为 "<Name> Dev"，不要覆盖它：
+	// docs/app.md 说再调 SetName 会把两者拴回去。必须在拿锁、写日志之前。
+	if mygo.IsDev() && !strings.HasSuffix(mygo.App.Name(), " Dev") {
+		mygo.App.SetName("ALIVE Dev")
+	}
+	if err := appdir.Init(); err != nil {
+		fmt.Fprintf(os.Stderr, "appdir: %v\n", err)
+	}
+
+	// 日志落盘：%LOCALAPPDATA%\<name>\logs\alive-<run>.log。
 	//
 	// 必须排在所有 slog 调用之前。双击 exe 的进程没有 stderr，不落盘就等于
 	// 不留日志——之前排「直播卡」时正因为这一点，拿不到 mpv 自己说的话。
@@ -94,7 +108,7 @@ func main() {
 	// 这里只装好它的 HTTP 出口（桌面 UA + 按图床的 Referer）。
 	images.Init()
 
-	// 单实例锁：两个进程同时跑会共写 %APPDATA%\alive\state.json，后收尾的那份
+	// 单实例锁：两个进程同时跑会共写 appdir.User() 下的 state.json，后收尾的那份
 	// 把先写的整份覆盖掉——用户在另一个窗口里改的设置就这么没了。
 	//
 	// 第二个实例把命令行交给已经跑着的那个（OnSecondInstance），自己退出。

@@ -11,12 +11,14 @@
 //   - 最近 512 行常驻内存并定期写 recent-<run>.log，崩溃/卡死时仍有上下文；
 //   - 未捕获的 panic 由 debug.SetCrashOutput 写到 crash-<run>.log。
 //
-// 落点仍是 %LOCALAPPDATA%\alive\logs。缓存和日志放同一层，丢了不丢配置。
+// 落点由 internal/appdir 定：dev 构建写 <name> Dev 那一套，和正式版分开。
+// 缓存和日志放同一层，丢了不丢配置。
 package applog
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -34,6 +36,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"alive/internal/appdir"
 	"alive/internal/diag"
 	"alive/internal/metrics"
 )
@@ -119,11 +122,10 @@ func shortSource(file string, line int) string {
 }
 
 func Setup() (string, error) {
-	base, err := os.UserCacheDir()
-	if err != nil || base == "" {
-		return "", fmt.Errorf("拿不到缓存目录: %w", err)
+	dir := appdir.Logs()
+	if dir == "" {
+		return "", errors.New("拿不到日志目录：appdir 没初始化")
 	}
-	dir := filepath.Join(base, "alive", "logs")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("建日志目录: %w", err)
 	}

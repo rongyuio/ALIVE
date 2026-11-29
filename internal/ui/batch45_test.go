@@ -2,11 +2,12 @@ package ui
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"alive/internal/appdir"
 )
 
 // 弹幕时长为 0 时不许算出 NaN。
@@ -64,9 +65,8 @@ func TestWriteStateNeverGoesBackwards(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("AppData", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	cfg, err := os.UserConfigDir()
-	if err != nil || cfg == "" {
-		t.Skip("拿不到配置目录")
+	if err := appdir.Init(); err != nil {
+		t.Skipf("拿不到配置目录：%v", err)
 	}
 	a := newApp()
 
@@ -77,7 +77,7 @@ func TestWriteStateNeverGoesBackwards(t *testing.T) {
 	a.writeState(2, newer)
 	a.writeState(1, older)
 
-	got, err := os.ReadFile(filepath.Join(cfg, "alive", "state.json"))
+	got, err := os.ReadFile(statePath())
 	if err != nil {
 		t.Fatalf("读回 state.json 失败：%v", err)
 	}

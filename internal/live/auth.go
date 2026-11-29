@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"alive/internal/appdir"
 	"alive/internal/diag"
 )
 
@@ -601,11 +602,11 @@ type authSession struct {
 }
 
 func authSessionPath(p Platform) string {
-	dir, err := os.UserConfigDir()
-	if err != nil || dir == "" {
+	dir := appdir.User()
+	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "alive", string(p)+".json")
+	return filepath.Join(dir, string(p)+".json")
 }
 
 func loadAuthSession(p Platform) (authSession, bool) {
