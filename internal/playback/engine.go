@@ -405,11 +405,19 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error) {
 
 // libraryPath 找 libmpv 的库文件。
 //
-// 默认放在可执行文件旁边，和 mygo 分发 resources 的方式一致。走的是运行时
-// dlopen 而不是链接期依赖，所以缺了它进程照样起得来，只是这一路报错、界面
-// 给可重试的终态。没有兜底路径——那正是我们想要的失败方式。
+// 搜索顺序就是「谁最该赢」：
 //
-// ALIVE_MPV_LIB 可以指定绝对路径，排障和测试用。
+//  1. ALIVE_MPV_LIB —— 显式指定，排障和测试用。
+//  2. 可执行文件旁边 —— 正式形态：mygo 把 resources 拷到这里，和 exe 一起分发。
+//  3. 仓库里的 third_party/mpv/bin —— 开发形态。
+//
+// 第三条不是方便，是必须：`go run .` 的 exe 在 Go 的构建目录里
+// （%TEMP%\go-build\...\b001\exe），仓库永远不可能在它旁边。少了这一条，开发态
+// 要么每次手设一个环境变量，要么点进直播间只看到「找不到 libmpv-2.dll」——
+// 这正是它以前的样子。
+//
+// 走运行时 dlopen 而不是链接期依赖，所以缺了它进程照样起得来，只是这一路报
+// ErrBackend、界面给可重试的终态。没有兜底到系统目录——那正是我们想要的失败方式。
 func libraryPath() (string, error) {
 	if v := os.Getenv("ALIVE_MPV_LIB"); v != "" {
 		return v, nil
@@ -425,11 +433,45 @@ func libraryPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(filepath.Dir(exe), name)
-	if _, err := os.Stat(path); err != nil {
-		return "", fmt.Errorf("找不到 %s（设 ALIVE_MPV_LIB 可指定其他位置）", path)
+	besideExe := filepath.Join(filepath.Dir(exe), name)
+	if exists(besideExe) {
+		return besideExe, nil
 	}
-	return path, nil
+	if p, ok := repoLibrary(name); ok {
+		return p, nil
+	}
+	return "", fmt.Errorf("找不到 %s（找过 %s 和开发态仓库的 third_party/mpv/bin；"+
+		"设 ALIVE_MPV_LIB 可指定其他位置）", name, besideExe)
+}
+
+// repoLibrary 在开发态找仓库里的 libmpv：从当前工作目录往上最多 4 层，
+// 命中 third_party/mpv/bin/<name> 就算。
+//
+// 为什么按工作目录而不是源码路径：`go run` 下 runtime.Caller 给的是磁盘路径，
+// 但 -trimpath 之后只剩模块路径，两种形态各写一条就多一个会漂的分支。make dev
+// 在仓库根启动，往上四层也够覆盖「在子目录里 go run」。
+func repoLibrary(name string) (string, bool) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", false
+	}
+	for range 4 {
+		p := filepath.Join(dir, "third_party", "mpv", "bin", name)
+		if exists(p) {
+			return p, true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "", false
+}
+
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // SetWake 注册「有新画面或状态变了」的回调，通常是让窗口重绘。
