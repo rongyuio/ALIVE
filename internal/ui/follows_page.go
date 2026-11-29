@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 )
 
@@ -530,8 +530,8 @@ func (a *App) followsRow(c *ui.Context, key string, s Streamer) {
 	row.Children(func() {
 		wrap := ui.Box(c).Size(40, 40)
 		wrap.Children(func() {
-			if bmp := media.Default.Avatar(s.AvatarURL, 40); bmp != nil {
-				components.Image(c, bmp).Fill().Fit(ui.Cover).Radius(theme.RadiusFull)
+			if src := images.Avatar(c, s.AvatarURL); src != nil {
+				components.Image(c, src).Fill().Fit(ui.Cover).Radius(theme.RadiusFull)
 			} else {
 				ui.Box(c).Fill().Radius(theme.RadiusFull).
 					Background(ui.Oklch(0.42, 0.10, s.Hue+180)).Center().

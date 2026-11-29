@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"alive/internal/images"
 	"alive/internal/live"
-	"alive/internal/media"
 )
 
 // danmuPart 是正文的一段：一段文字，或一个表情图。
@@ -111,16 +111,24 @@ func danmuEmoteSize(e live.Emote, fontSize float32) (float32, float32) {
 // 以及每个内联对象位置对应的表情。
 type danmuSpans struct {
 	spans []ui.Span
-	objs  map[int]live.Emote
+	// objs 是内联对象位置 → 表情与它的显示宽度（DIP）。宽度在建 span
+	// 时就算出来了，构建期取图要用它，绘制回调里就不用再算。
+	objs map[int]danmuObject
 	// hasEmote 报告这条正文里有没有可渲染的表情。没有时调用方走纯文本，
 	// 不为了一个 U+FFFC 走富文本。
 	hasEmote bool
 }
 
+// danmuObject 是一个内联表情对象：表情本身与它的显示宽度。
+type danmuObject struct {
+	emote live.Emote
+	w     float32
+}
+
 // buildDanmuSpans 把一条弹幕的正文变成 spans。
 func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, fontSize float32) danmuSpans {
 	parts := splitDanmuText(platform, text, emotes)
-	out := danmuSpans{objs: map[int]live.Emote{}, spans: make([]ui.Span, 0, len(parts))}
+	out := danmuSpans{objs: map[int]danmuObject{}, spans: make([]ui.Span, 0, len(parts))}
 	pos := 0
 	for _, p := range parts {
 		if p.emote == nil {
@@ -137,7 +145,7 @@ func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, f
 			ObjectHeight:  h * 0.78,
 			ObjectDescent: h * 0.22,
 		})
-		out.objs[pos] = *p.emote
+		out.objs[pos] = danmuObject{emote: *p.emote, w: w}
 		out.hasEmote = true
 		pos++
 	}
@@ -145,22 +153,20 @@ func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, f
 }
 
 // richText 按参数构建富文本，并把表情图挂到内联对象上。
+//
+// 取图在构建期完成，绘制回调里只画：回调可能被反复调用（纯重绘帧会复用它），
+// 在里面取图会变成每帧一次缓存查询，甚至触发加载。
 func (s danmuSpans) richText(c *ui.Context, fontSize float32, color ui.Color) ui.Element {
 	el := ui.RichText(c, s.spans...).FontSize(fontSize).TextColor(color)
-	objs := s.objs
+	srcs := make(map[int]ui.ImageSource, len(s.objs))
+	for at, ob := range s.objs {
+		if src := images.Image(c, ob.emote.URL, ob.w); src != nil {
+			srcs[at] = src
+		}
+	}
 	el.DrawObjects(func(p *ui.Painter, at int, r ui.Rect) {
-		e, ok := objs[at]
-		if !ok {
-			return
-		}
-		bmp, wait, anim := media.Default.EmoteFrame(e.URL, r.W, c.Now())
-		if bmp == nil {
-			return
-		}
-		p.Image(bmp, r, ui.Contain)
-		if anim && wait > 0 {
-			// 动图：到点再请求一帧，否则表情会停在当前帧。
-			c.After(wait)
+		if src, ok := srcs[at]; ok {
+			p.Image(src, r, ui.Contain)
 		}
 	})
 	return el

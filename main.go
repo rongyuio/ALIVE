@@ -23,7 +23,7 @@ import (
 	"alive/internal/buildinfo"
 	"alive/internal/diag"
 	"alive/internal/hang"
-	"alive/internal/media"
+	"alive/internal/images"
 	appui "alive/internal/ui"
 
 	// 目录里只有打包用的 mygo.* 文案，但导入它才会把应用的语言
@@ -90,13 +90,9 @@ func main() {
 		Str("frame_stats", envOr("MYGO_FRAME_STATS", "")).
 		Msg("进程启动")
 
-	// 头像的磁盘缓存放 %LOCALAPPDATA%\alive\images。
-	//
-	// 和状态（%APPDATA%）分开：缓存丢了不丢任何配置，系统清理工具也能
-	// 安全清掉。拿不到目录就只走内存，不是错误。
-	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
-		media.Default.SetDiskDir(filepath.Join(dir, "alive", "images"))
-	}
+	// 图片的下载、解码、内存与磁盘缓存全部交给 MyGo 的 ui/netimage；
+	// 这里只装好它的 HTTP 出口（桌面 UA + 按图床的 Referer）。
+	images.Init()
 
 	// 单实例锁：两个进程同时跑会共写 %APPDATA%\alive\state.json，后收尾的那份
 	// 把先写的整份覆盖掉——用户在另一个窗口里改的设置就这么没了。
@@ -197,8 +193,6 @@ func main() {
 		// 最小化时暂停，避免把系统挂起误判成卡死。
 		watcher = hang.Start(win, applog.Dir(), applog.RunID(), &minimized)
 
-		// 图片解码必须回到主线程，缓存拿窗口来触发重绘
-		media.Default.SetWindow(win)
 		// 窗口一就绪就开始拉数据，不等首页第一帧：
 		// 各平台的首屏列表和封面都要时间，早发出去，用户切平台时才是现成的。
 		win.Update(func() { app.StartPrefetch() })

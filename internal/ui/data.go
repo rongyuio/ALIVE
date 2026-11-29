@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"alive/internal/images"
 	"alive/internal/live"
-	"alive/internal/media"
 )
 
 // 真实数据接入：分区树与直播列表都通过 internal/live 拉取。
@@ -78,54 +78,6 @@ func (a *App) prefetchCategories(platform string) {
 	}()
 }
 
-// feedURLs 是一个平台首屏会用到的所有图片地址（封面 + 头像）。
-//
-// 切平台时用它决定哪些纹理要保住：这些图如果已经预取好了，
-// 用户切过去就是瞬时的，不该被"清理旧平台"顺手清掉。
-//
-// 还有一组图不在任何列表里，却一直显示在屏幕上：当前播放 / 收听的那位
-// 主播。灵动岛在后台收听时挂着它的头像，播放页挂着它的封面——这两张
-// 不保住，切平台那一帧就会退回文字占位，图解码回来又跳一下。
-func (a *App) feedURLs(platform string) map[string]bool {
-	keep := map[string]bool{}
-	if cur := a.current(); cur.AvatarURL != "" || cur.CoverURL != "" {
-		if cur.AvatarURL != "" {
-			keep[cur.AvatarURL] = true
-		}
-		if cur.CoverURL != "" {
-			keep[cur.CoverURL] = true
-		}
-	}
-
-	// 顶栏的登录头像也是常驻图：切走再切回来，它不该重新加载。
-	// 账号按平台隔离，四个平台各一张，都留着。
-	for _, id := range a.PlatformOrder {
-		if auth := authFor(id); auth != nil {
-			if u := auth.Auth().Avatar; u != "" {
-				keep[u] = true
-			}
-		}
-	}
-
-	groups := a.GroupsByPlatform[platform]
-	if len(groups) == 0 || len(groups[0].CategoryIDs) == 0 {
-		return keep
-	}
-	entry, ok := a.feedCache[platform+"|"+groups[0].CategoryIDs[0]+"|-1"]
-	if !ok {
-		return keep
-	}
-	for _, r := range entry.rooms {
-		if r.CoverURL != "" {
-			keep[r.CoverURL] = true
-		}
-		if r.AvatarURL != "" {
-			keep[r.AvatarURL] = true
-		}
-	}
-	return keep
-}
-
 // prefetchFirstPage 预取一个非当前平台的首屏列表（它的第一个分区）。
 //
 // 只是把数据放进 feedCache：界面状态一律不碰，用户没切过去之前
@@ -164,14 +116,18 @@ func (a *App) prefetchFirstPage(platform string) {
 			a.feedCache[key] = feedEntry{
 				rooms: rooms, cursor: chunk.Cursor, hasMore: chunk.HasMore, at: time.Now(),
 			}
-			// 连封面一起预取：切过去时数据在 feedCache、图在纹理缓存，
+			// 连封面一起预取：切过去时数据在 feedCache、图已经落在磁盘上，
 			// 用户看到的是一次瞬时切换，而不是骨架闪一下。
 			// 只取前面这些——一屏放不下再多，后面滚动时再按需加载。
 			n := min(len(rooms), prefetchCovers)
+			covers := make([]string, 0, n)
+			avatars := make([]string, 0, n)
 			for i := 0; i < n; i++ {
-				media.Default.Prefetch(a.gridCardW, rooms[i].CoverURL)
-				media.Default.PrefetchAvatars(32, rooms[i].AvatarURL)
+				covers = append(covers, rooms[i].CoverURL)
+				avatars = append(avatars, rooms[i].AvatarURL)
 			}
+			images.Preload(covers...)
+			images.Preload(avatars...)
 		})
 	}()
 }

@@ -4,8 +4,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
+	"alive/internal/images"
 	"alive/internal/live"
-	"alive/internal/media"
 	"alive/internal/theme"
 )
 
@@ -16,10 +16,6 @@ const (
 	// authQRSize 是二维码白底的边长。图本身留出内边距，扫码识别需要
 	// 四周有一圈静区，贴边画会扫不出来。
 	authQRSize = 168
-	// authAvatarW 是顶栏头像的解码宽度：常态外框 38 减 12，窄屏 34 减 12。
-	// 两级都落在同一个解码档（targetPixels 把小于 64px 的抬到 64），
-	// 所以预取一次就够两种宽度用。
-	authAvatarW float32 = 26
 )
 
 // authFor 返回某个平台的登录入口（扫码），没有则 nil。
@@ -57,7 +53,7 @@ func (a *App) syncAuthAvatars() {
 			continue
 		}
 		a.authAvatarPrefetched[id] = url
-		media.Default.PrefetchAvatars(authAvatarW, url)
+		images.Preload(url)
 	}
 }
 
@@ -110,8 +106,8 @@ func (a *App) authButton(c *ui.Context) {
 	}
 	btn.Children(func() {
 		if st.LoggedIn && st.Avatar != "" {
-			if bmp := media.Default.Avatar(st.Avatar, dia); bmp != nil {
-				components.Image(c, bmp).Size(dia, dia).Radius(dia / 2).Fit(ui.Cover)
+			if src := images.Avatar(c, st.Avatar); src != nil {
+				components.Image(c, src).Size(dia, dia).Radius(dia / 2).Fit(ui.Cover)
 				return
 			}
 		}
@@ -197,8 +193,8 @@ func (a *App) authScanPanel(c *ui.Context, auth live.Authenticator, st live.Auth
 func (a *App) authAccountPanel(c *ui.Context, auth live.Authenticator, st live.AuthState) {
 	ui.Column(c).Gap(12).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if bmp := media.Default.Avatar(st.Avatar, 36); bmp != nil {
-				components.Image(c, bmp).Size(36, 36).Radius(18).Fit(ui.Cover)
+			if src := images.Avatar(c, st.Avatar); src != nil {
+				components.Image(c, src).Size(36, 36).Radius(18).Fit(ui.Cover)
 			} else {
 				ui.Box(c).Size(36, 36).Radius(18).Background(theme.FillTertiary).
 					Center().Children(func() {

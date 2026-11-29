@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 )
 
@@ -141,8 +141,8 @@ func (a *App) MiniPlayer(c *ui.Context) {
 		}
 		if p == nil || !p.Ready() {
 			w, _ := c.Size()
-			if bmp := media.Default.Bitmap(a.currentCover(), w); bmp != nil {
-				components.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+			if src := images.Image(c, a.currentCover(), w); src != nil {
+				components.Image(c, src).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 			} else {
 				// 封面还在路上：给小窗自己排一次重绘，否则它不会跟着缓存刷新
 				c.After(200 * time.Millisecond)

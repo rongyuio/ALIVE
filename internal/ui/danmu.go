@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
+	"alive/internal/images"
 	"alive/internal/live"
-	"alive/internal/media"
 	"alive/internal/theme"
 )
 
@@ -546,13 +546,10 @@ func (a *App) danmuLayer(c *ui.Context) {
 			y := float32(track)*danmuLaneH(a.DanmuFont) + 16
 
 			if d.imageOnly() {
-				if bmp, wait, anim := media.Default.EmoteFrame(d.Emotes[0].URL, imgW, c.Now()); bmp != nil {
-					components.Image(c, bmp).Size(imgW, imgH).
+				if src := images.Image(c, d.Emotes[0].URL, imgW); src != nil {
+					components.Image(c, src).Size(imgW, imgH).
 						Opacity(a.DanmuOpacity).
 						Absolute().Left(x).Top(y)
-					if anim && wait > 0 {
-						c.After(wait)
-					}
 				}
 				continue
 			}
