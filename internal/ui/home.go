@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
+	"alive/internal/images"
 	"alive/internal/live"
-	"alive/internal/media"
 	"alive/internal/theme"
 )
 
@@ -319,9 +319,9 @@ type App struct {
 	FollowsGrid components.GridState
 	scrollKey   string
 
-	// 最近一次网格布局：列数与卡片宽度。启动层判断「首屏封面是否到齐」要用
-	gridCols  int
-	gridCardW float32
+	// gridPrefetchKey 是上一次预取时的网格身份（平台/列数/可见行/长度）：
+	// 只有它变了才再把下面两行的图下到磁盘。
+	gridPrefetchKey string
 
 	// 播放页：静音前的音量、上一帧的系统全屏状态（认「这次 Esc 是不是已经被窗口用掉」）、
 	// 快捷键说明浮层
@@ -481,15 +481,12 @@ func newApp() *App {
 		// 一级分区默认「关注主播 → 订阅分区」，用户拖过一次就按存下来的排
 		FollowsSectionOrder: normalizeFollowsSectionOrder(nil),
 		Follows:             []FollowRecord{},
-		// 首帧网格还没量过，先用最小卡片宽占位：预取封面时不能是 0，
-		// 0 在图片缓存里表示「按原图解码」。
-		gridCardW:     theme.CardMinWidth,
-		Router:        ui.NewRouter(routeHome),
-		PaletteID:     theme.Palettes[0].ID,
-		ThemeMode:     themeModeSystem,
-		DefaultVolume: 1,
-		clock:         time.Now,
-		DanmuOn:       true,
+		Router:              ui.NewRouter(routeHome),
+		PaletteID:           theme.Palettes[0].ID,
+		ThemeMode:           themeModeSystem,
+		DefaultVolume:       1,
+		clock:               time.Now,
+		DanmuOn:             true,
 		// 弹幕面板贴底：新弹幕推着底走，用户上滑就脱离。
 		PanelList:     components.ListState{FollowEnd: true},
 		DanmuFont:     20,
@@ -628,6 +625,8 @@ func (a *App) currentAuth() live.Authenticator {
 // 而且每帧重绘一张噪点纹理不划算）。
 func (a *App) Shell(c *ui.Context) {
 	a.frameNow = c.Now()
+	// 图片的解码密度跟着窗口所在显示器走：500ms 内最多问一次，不按图问。
+	images.Frame(a.Win)
 	a.winFullscreen = a.Win != nil && windowFullScreen(a.Win)
 	// 一帧的边沿观察全放在构建之前：收尾总是先发生，这一帧建出来的界面
 	// 看到的就是收好的状态。写在构建里的话，同一个 build 里先建的元素看到
@@ -968,7 +967,6 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 		cols = 1
 	}
 	cardW := (avail - theme.GridGap*float32(cols-1)) / float32(cols)
-	a.gridCols, a.gridCardW = cols, cardW
 
 	// 空列表不需要虚拟化。
 	//
@@ -1037,11 +1035,26 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 
 	first, last := ls.Visible()
 	if last >= first {
-		// 预取下面两行的图：滚到那一行时已经在路上了，不会滑一屏空一屏。
-		// 同一个 URL 在缓存里有去重，这里每帧重复调用只是几次 map 查找。
-		for i := (last + 1) * cols; i < min(len(list), (last+3)*cols); i++ {
-			media.Default.Prefetch(cardW, list[i].CoverURL)
-			media.Default.PrefetchAvatars(32, list[i].AvatarURL)
+		// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
+		// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
+		// 键里带首个可见房间：换分区后如果行数、可见范围恰好一样，
+		// 光靠几何会把新分区当成旧分区，跳过预取。
+		key := fmt.Sprintf("%s|%s|%d|%d|%d|%d", view.platform, list[first].RoomID, cols, first, last, len(list))
+		if key != a.gridPrefetchKey {
+			a.gridPrefetchKey = key
+			start := (last + 1) * cols
+			if start > len(list) {
+				start = len(list)
+			}
+			n := min(len(list), (last+3)*cols)
+			covers := make([]string, 0, n-start)
+			avatars := make([]string, 0, n-start)
+			for i := start; i < n; i++ {
+				covers = append(covers, list[i].CoverURL)
+				avatars = append(avatars, list[i].AvatarURL)
+			}
+			images.Preload(covers...)
+			images.Preload(avatars...)
 		}
 	}
 
@@ -1368,10 +1381,8 @@ func (a *App) commitPlatformSwitch(id string) {
 	// 账号是分平台的，头像浮层里的内容会跟着换人；换 tab 就关掉，
 	// 别让上一家的二维码和昵称留在屏幕上。
 	a.AuthOpen = false
-	// 换平台了，旧平台的纹理对新平台没有任何用处：立刻清掉 L1。
-	// 但要保住新平台已经预取好的首屏封面，否则用户还是要等一遍解码。
-	// 原始字节（L2）全部留着——切回去时能直接解码，不用重新下载。
-	media.Default.ReleaseTexturesExcept(a.feedURLs(id))
+	// 图片不再由应用按平台清缓存：netimage 自己按内存/磁盘上限淘汰，
+	// 新平台的首屏图由 prefetchFirstPage 下到磁盘。
 	// 切平台清空搜索，上一个平台的结果不能留在浮层里。
 	// 代次 +1 让还在路上的那次请求作废。
 	a.SearchQuery, a.SearchResults, a.SearchErr, a.SearchLoading = "", nil, "", false

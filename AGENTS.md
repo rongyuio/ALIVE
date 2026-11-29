@@ -69,7 +69,7 @@ make e2e        # 真构建（-tags e2e），automation 插件跟着进去
 | mpv 播放薄壳 | `internal/playback` |
 | 视图（全部界面） | `internal/ui` |
 | 视觉令牌（颜色、字号、圆角、间距、动效） | `internal/theme` |
-| 图片缓存与解码 | `internal/media` |
+| 图片加载与缓存（`MyGo ui/netimage` 薄封装） | `internal/images` |
 | 日志、指标、脱敏导出、主线程卡死观察 | `internal/applog`、`internal/metrics`、`internal/support`、`internal/hang` |
 | 生成物 | `build/`（不入库） |
 | 沙箱：`APPDATA`/`LOCALAPPDATA` 被指到这里 | `.mygo/`（不入库） |

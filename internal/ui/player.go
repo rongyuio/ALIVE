@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 )
 
@@ -394,10 +394,10 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 	//
 	// 只有舞台画画面时才铺封面：这一帧画面归别处（墙上那格）就留黑底，
 	// 否则两处同时露出「这一个直播间」。
-	var cover *ui.Bitmap
+	var cover ui.ImageSource
 	if ownsStage && (p == nil || !p.Ready()) {
 		if w, _ := c.Size(); w > 0 {
-			cover = media.Default.Bitmap(a.currentCover(), w)
+			cover = images.Image(c, a.currentCover(), w)
 		}
 	}
 	// 黑边底必须排在画面之前。它是一张**静态**图：抓一帧、缩小、模糊，
@@ -443,7 +443,7 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 //     不是视频帧。它不跟着画面动——所以每帧只是画一张贴图。
 //   - 模糊会把元素边缘之外的透明吸进来，四周出现一圈发白的渐变。H5 用
 //     transform: scale(1.2) 把图放大 20% 盖住它。这里同样让底图过扫。
-func (a *App) stageBackdrop(c *ui.Context, p *ui.VideoPlayer, cover *ui.Bitmap) {
+func (a *App) stageBackdrop(c *ui.Context, p *ui.VideoPlayer, cover ui.ImageSource) {
 	bmp := a.backdropFor(c, a.current())
 	if bmp == nil {
 		bmp = cover
@@ -458,12 +458,12 @@ func (a *App) stageBackdrop(c *ui.Context, p *ui.VideoPlayer, cover *ui.Bitmap) 
 //
 // 舞台的黑边底和封面底都走这一处：各写一套的话，切过去的第一帧会从「糊」
 // 跳到「实」——那是用户报的「闪一下」里最容易漏掉的一种。
-func backdropLayers(c *ui.Context, bmp *ui.Bitmap) {
+func backdropLayers(c *ui.Context, src ui.ImageSource) {
 	// 过扫：底图铺得比元素大一圈，模糊把边缘吃掉之后四边仍然是满的。
 	// 这是 H5 的 scale(1.2)：元素本身仍占舞台那么大，只是内容被放大了。
 	pad := theme.MediaBackdropOverscan
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
-		components.Image(c, bmp).Absolute().Top(-pad).Left(-pad).Right(-pad).Bottom(-pad).
+		components.Image(c, src).Absolute().Top(-pad).Left(-pad).Right(-pad).Bottom(-pad).
 			Fit(ui.Cover)
 	}).Blur(theme.MediaBackdropBlur)
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().
@@ -474,7 +474,7 @@ func backdropLayers(c *ui.Context, bmp *ui.Bitmap) {
 //
 // 宽度按**窗口**算，不按元素算：同一个 URL + 同一个宽度才是同一个缓存键，
 // 换尺寸前后拿到的才是同一张图。
-func (a *App) backdropFor(c *ui.Context, room Streamer) *ui.Bitmap {
+func (a *App) backdropFor(c *ui.Context, room Streamer) ui.ImageSource {
 	url := room.BackdropURL
 	if url == "" {
 		url = room.CoverURL
@@ -486,23 +486,22 @@ func (a *App) backdropFor(c *ui.Context, room Streamer) *ui.Bitmap {
 	if w <= 0 {
 		return nil
 	}
-	return backdropBitmap(url, w*(1+theme.MediaBackdropOverscan))
+	return backdropSource(c, url, w*(1+theme.MediaBackdropOverscan))
 }
 
-// backdropBitmap 取一张背景图。测试里换成直接给图，不联网。
-var backdropBitmap = func(url string, width float32) *ui.Bitmap {
-	return media.Default.Bitmap(url, width)
+// backdropSource 取一张背景图。测试里换成直接给图，不联网。
+var backdropSource = func(c *ui.Context, url string, width float32) ui.ImageSource {
+	return images.Image(c, url, width)
 }
 
 // stageSourceSize 是背景层要用的那一帧的尺寸：有画面就是视频帧，起播前是封面。
-func stageSourceSize(p *ui.VideoPlayer, cover *ui.Bitmap) (w, h float32) {
+func stageSourceSize(p *ui.VideoPlayer, cover ui.ImageSource) (w, h float32) {
 	if p != nil && p.Ready() {
 		iw, ih := p.Size()
 		return float32(iw), float32(ih)
 	}
 	if cover != nil {
-		iw, ih := cover.Size()
-		return float32(iw), float32(ih)
+		return ui.ImageSize(cover)
 	}
 	return 0, 0
 }
@@ -812,8 +811,8 @@ func (a *App) playerIdentity(c *ui.Context) {
 		// 头像：和岛上是同一套（真图，没有就色块首字）。
 		box := ui.Box(c).Size(avatarD, avatarD).Shrink(0)
 		box.Children(func() {
-			if bmp := media.Default.Avatar(s.AvatarURL, avatarD); bmp != nil {
-				components.Image(c, bmp).Size(avatarD, avatarD).Radius(avatarD / 2).Fit(ui.Cover)
+			if src := images.Avatar(c, s.AvatarURL); src != nil {
+				components.Image(c, src).Size(avatarD, avatarD).Radius(avatarD / 2).Fit(ui.Cover)
 			} else {
 				ui.Box(c).Size(avatarD, avatarD).Radius(avatarD / 2).
 					Background(ui.Oklch(0.42, 0.10, s.Hue+180)).Center().Children(func() {

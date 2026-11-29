@@ -21,6 +21,7 @@
 | 头像 `avatarCircle` | `components.Avatar` |
 | 关注页网格 | `components.GridView` |
 | 弹幕面板列表 | `components.List` |
+| 图像加载（下载/解码/缓存） | MyGo `ui/netimage`（经 `internal/images` 薄封装）；`components.Image`/`components.Avatar` 只做呈现 |
 
 ## 三条机制约束（都踩过）
 

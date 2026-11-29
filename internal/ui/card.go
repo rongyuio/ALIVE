@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 )
 
@@ -111,8 +111,8 @@ func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleF
 				// 换成图。这里曾经套过一层 Transition（Enter 缩放 0.985），
 				// 但占位和图片共用同一个元素身份，Enter 根本不会播——留着
 				// 只会在以后某次结构改动里突然开始播，所以直接去掉。
-				if bmp := media.Default.Bitmap(s.CoverURL, w); bmp != nil {
-					components.Image(c, bmp).Fill().Fit(ui.Cover)
+				if src := images.Image(c, s.CoverURL, w); src != nil {
+					components.Image(c, src).Fill().Fit(ui.Cover)
 				} else {
 					coverArt(c, w, coverH)
 				}
@@ -247,7 +247,7 @@ func avatar(c *ui.Context, s Streamer) {
 // 首字母」（avatar.go:112-124）—— 中文昵称只有一个词，取出来还是同一个字。
 func avatarCircle(c *ui.Context, s Streamer, size float32) {
 	components.Avatar(c, s.Name, components.AvatarOptions{
-		Image: media.Default.Avatar(s.AvatarURL, size),
+		Image: images.Avatar(c, s.AvatarURL),
 		Size:  size,
 	})
 }

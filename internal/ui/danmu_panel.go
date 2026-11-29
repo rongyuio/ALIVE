@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 )
 
@@ -318,11 +318,8 @@ func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
 		// 纯图弹幕：整条就是一张表情，正文是空串。
 		if d.imageOnly() {
 			w, h := emoteSize(d.Emotes[0], theme.TextSM*danmuStickerScale)
-			if bmp, wait, anim := media.Default.EmoteFrame(d.Emotes[0].URL, w, c.Now()); bmp != nil {
-				components.Image(c, bmp).Size(w, h)
-				if anim && wait > 0 {
-					c.After(wait)
-				}
+			if src := images.Image(c, d.Emotes[0].URL, w); src != nil {
+				components.Image(c, src).Size(w, h)
 			} else {
 				// 图还在路上：留一块同尺寸的空位，别让这一行塌掉再回弹
 				ui.Box(c).Size(w, h)

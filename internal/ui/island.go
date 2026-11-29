@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 )
 
@@ -447,8 +447,8 @@ func (a *App) playerIsland(c *ui.Context, w float32) {
 // 祖先上会偏出去，Left/Top 从 padding box 左上角算起，size-d+1 就是
 // 右下角那一格。
 func (a *App) islandAvatar(c *ui.Context, s Streamer, size float32) {
-	if bmp := media.Default.Avatar(s.AvatarURL, islandPlayerAvatar); bmp != nil {
-		components.Image(c, bmp).Size(size, size).Radius(size / 2).Fit(ui.Cover)
+	if src := images.Avatar(c, s.AvatarURL); src != nil {
+		components.Image(c, src).Size(size, size).Radius(size / 2).Fit(ui.Cover)
 	} else {
 		ui.Box(c).Size(size, size).Radius(size / 2).
 			Background(ui.Oklch(0.42, 0.10, s.Hue+180)).Center().Children(func() {

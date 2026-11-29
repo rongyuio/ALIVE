@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 
-	"alive/internal/media"
+	"alive/internal/images"
 	"alive/internal/theme"
 	"alive/internal/watch"
 )
@@ -255,8 +255,8 @@ func (a *App) watchLiveDot(c *ui.Context, key string) {
 //
 // 每层都绝对铺满整格：和视频井一样不能走流式 Fill，否则会被平分。
 func (a *App) watchCover(c *ui.Context, room Streamer, r watch.Rect, connecting bool) {
-	if bmp := media.Default.Bitmap(room.CoverURL, r.W); bmp != nil {
-		components.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+	if src := images.Image(c, room.CoverURL, r.W); src != nil {
+		components.Image(c, src).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 	} else {
 		// 和首页卡片同一套占位（coverArt）：中性底 + 中心柔光。
 		// 原来按房间色相画色块，冷启动缓存里还没有封面时整面墙先亮一片绿，
