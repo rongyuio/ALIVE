@@ -775,6 +775,9 @@ func (a *App) startStream(keepDanmaku bool) {
 			if a.media.session() != nil {
 				a.media.session().stream = info
 			}
+			// 平台这一轮回了房间元数据（含主播背景图）：交给会话和观测墙。
+			// 这是起播唯一一次拿到它的机会——目录与搜索接口都不下发背景图。
+			a.applyRoomMeta(streamerFromStream(streamKey, info))
 			a.learnRoomChoice(streamKey, info, selected)
 			// 取流接口知道此刻在不在播：顺手把关注记录点亮。
 			// 只升不降：能取到地址就是在播的强证据，而「下播」这种降级

@@ -240,6 +240,14 @@ type Stream struct {
 	Live     bool
 	Variants []Variant
 	Lines    []Line
+	// Background 是主播设的房间背景图，播放页拿它铺黑边底。
+	//
+	// 它和列表卡片上那个 Room.Background 是同一个字段，但**只有这条路能拿到**：
+	// 目录接口、搜索接口都不下发背景图，只有房间信息（B 站 get_info 的
+	// background）有。取流本来就要问一次房间信息，顺手带出来就省掉一次请求；
+	// 不带的话，起播那一刻明明拿到了、却谁也到不了——从观测墙点开的房间，
+	// 黑边底只能退回封面。
+	Background string
 }
 
 // Streamer 是能取到播放地址的平台。

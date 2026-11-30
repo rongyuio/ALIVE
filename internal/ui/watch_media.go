@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -267,16 +268,22 @@ func watchKey(s Streamer) string { return s.Platform + "|" + s.RoomID }
 // watchRecord 是观测墙落盘的一条。只存身份和展示用的元数据、以及这一格自己的
 // 音量，不存签名地址、会话状态或播放进度——重启后重新取流，墙顺序和置顶关系保留。
 type watchRecord struct {
-	Platform  string  `json:"platform"`
-	RoomID    string  `json:"roomId"`
-	Name      string  `json:"name"`
-	Title     string  `json:"title,omitempty"`
-	Category  string  `json:"category,omitempty"`
-	Viewers   int     `json:"viewers,omitempty"`
-	Live      bool    `json:"live,omitempty"`
-	Hue       float32 `json:"hue,omitempty"`
-	CoverURL  string  `json:"cover,omitempty"`
-	AvatarURL string  `json:"avatar,omitempty"`
+	Platform string  `json:"platform"`
+	RoomID   string  `json:"roomId"`
+	Name     string  `json:"name"`
+	Title    string  `json:"title,omitempty"`
+	Category string  `json:"category,omitempty"`
+	Viewers  int     `json:"viewers,omitempty"`
+	Live     bool    `json:"live,omitempty"`
+	Hue      float32 `json:"hue,omitempty"`
+	CoverURL string  `json:"cover,omitempty"`
+	// BackdropURL 是主播设的房间背景图，播放页的黑边底用它。
+	//
+	// 必须落盘：观测墙是进入播放页的入口之一，从墙上点开的同一间房，黑边底
+	// 应当和从首页卡片点开时一模一样。之前只存了封面，于是从墙上进去的房间
+	// 永远退回用封面糊——重启之后更是每一格都这样。
+	BackdropURL string `json:"backdrop,omitempty"`
+	AvatarURL   string `json:"avatar,omitempty"`
 	// Volume 是这一格自己的音量（0–1）。nil 表示从没调过，下次上墙继承当时的
 	// 全局音量；指针是为了把 0（静音）和「没存过」区分开。
 	Volume *float32 `json:"volume,omitempty"`
@@ -284,16 +291,17 @@ type watchRecord struct {
 
 func (a *App) watchRecordOf(s Streamer) watchRecord {
 	r := watchRecord{
-		Platform:  s.Platform,
-		RoomID:    s.RoomID,
-		Name:      s.Name,
-		Title:     s.Title,
-		Category:  s.Category,
-		Viewers:   s.Viewers,
-		Live:      s.Live,
-		Hue:       s.Hue,
-		CoverURL:  s.CoverURL,
-		AvatarURL: s.AvatarURL,
+		Platform:    s.Platform,
+		RoomID:      s.RoomID,
+		Name:        s.Name,
+		Title:       s.Title,
+		Category:    s.Category,
+		Viewers:     s.Viewers,
+		Live:        s.Live,
+		Hue:         s.Hue,
+		CoverURL:    s.CoverURL,
+		BackdropURL: s.BackdropURL,
+		AvatarURL:   s.AvatarURL,
 	}
 	// 会话在时音量住在会话里；冷存只在没有会话时才有值。
 	if sess := a.watch.sessions[watchKey(s)]; sess != nil {
@@ -307,16 +315,17 @@ func (a *App) watchRecordOf(s Streamer) watchRecord {
 
 func (r watchRecord) streamer() Streamer {
 	return Streamer{
-		Platform:  r.Platform,
-		RoomID:    r.RoomID,
-		Name:      r.Name,
-		Title:     r.Title,
-		Category:  r.Category,
-		Viewers:   r.Viewers,
-		Live:      r.Live,
-		Hue:       r.Hue,
-		CoverURL:  r.CoverURL,
-		AvatarURL: r.AvatarURL,
+		Platform:    r.Platform,
+		RoomID:      r.RoomID,
+		Name:        r.Name,
+		Title:       r.Title,
+		Category:    r.Category,
+		Viewers:     r.Viewers,
+		Live:        r.Live,
+		Hue:         r.Hue,
+		CoverURL:    r.CoverURL,
+		BackdropURL: r.BackdropURL,
+		AvatarURL:   r.AvatarURL,
 	}
 }
 
@@ -361,6 +370,17 @@ func (s *roomSession) videoTrack() videoTrack {
 func (a *App) sessionFor(key string, room Streamer) *roomSession {
 	a.watch.init()
 	if s := a.watch.sessions[key]; s != nil {
+		// 已经有会话：把这一份记录补进去，只补空字段。
+		//
+		// 一间房的身份是 platform|roomID，但它的**元数据**（封面、背景图、
+		// 标题、头像）会从不同的入口进来，完整程度不一样：首页卡片带着全部
+		// 字段，关注行和 state.json 里的观测墙只有一部分，搜索框按房间号打开
+		// 时连昵称都是占位。谁先建会话，那份记录就冻结成了这一间的身份——
+		// 从墙上点开的播放页因此永远拿不到主播背景图，黑边底一直退回封面。
+		//
+		// 只补空字段，不覆盖已有值：这条路上拿到的记录未必更新（占位记录会
+		// 把标题写成「直播间 12345」），真正的刷新由 applyRoomInfo 负责。
+		s.room = foldRoom(s.room, room, roomFillEmpty)
 		return s
 	}
 	s := &roomSession{
@@ -375,6 +395,144 @@ func (a *App) sessionFor(key string, room Streamer) *roomSession {
 	delete(a.watch.volumes, key)
 	a.watch.sessions[key] = s
 	return s
+}
+
+// roomFold 说明一次房间元数据合并该怎么对待已有值。
+type roomFold int
+
+const (
+	// roomFillEmpty 只补空字段。会话已经建好、拿到这一份记录只是因为某个
+	// 入口顺手把手里那份塞进来了——它未必比会话里的更新（搜索框按房间号
+	// 打开时连昵称都是占位），所以不许覆盖。
+	roomFillEmpty roomFold = iota
+	// roomOverwrite 用新值覆盖。只有平台自己回的、确认是这一轮真相的那一份
+	// （RoomInfo）才配走这一档。
+	roomOverwrite
+)
+
+// foldRoom 按 mode 把 incoming 合进 current。
+//
+// 一间房的身份是 platform|roomID，但它的元数据（封面、背景图、标题、昵称、
+// 头像）来自几个完整程度不同的入口：首页卡片带全部字段，关注行和 state.json
+// 里的观测墙只有一部分，搜索框按房间号打开时连昵称都是占位；而平台自己回的
+// RoomInfo 是最全的，主播换背景图也只有它会说。
+//
+// 合并必须按字段来：任何一方整份胜出都会抹掉另一方的东西。
+func foldRoom(current, incoming Streamer, mode roomFold) Streamer {
+	put := func(dst *string, src string) {
+		if src == "" {
+			return
+		}
+		if mode == roomFillEmpty && *dst != "" {
+			return
+		}
+		*dst = src
+	}
+	put(&current.Name, incoming.Name)
+	put(&current.Title, incoming.Title)
+	put(&current.Category, incoming.Category)
+	put(&current.CoverURL, incoming.CoverURL)
+	put(&current.BackdropURL, incoming.BackdropURL)
+	put(&current.AvatarURL, incoming.AvatarURL)
+	// 人气是「有多少」而不是「是什么」：补空的任何时候都对，覆盖只允许
+	// 平台那一份来。0 在这里既可能是「没人看」也可能是「这次没给」，
+	// 所以覆盖时也不写 0。
+	switch {
+	case mode == roomOverwrite && incoming.Viewers > 0:
+		current.Viewers = incoming.Viewers
+	case current.Viewers == 0:
+		current.Viewers = incoming.Viewers
+	}
+	if mode == roomOverwrite {
+		current.Live = incoming.Live
+	}
+	return current
+}
+
+// applyRoomMeta 把平台刚回的这份房间元数据交给**所有**还在手上的那一间。
+//
+// 一间房的元数据在三个地方各存了一份，读者各不相同，而它们必须说的是同一
+// 件事：
+//
+//   - roomSession.room：播放页的黑边底（backdropFor）、日志从这读；
+//   - 观测墙记录：墙格重建时会话就是拿它建的，重启后还在；
+//   - 关注记录：下次冷启动、关注页那一行从这读。
+//
+// 以前只有起播那条路会顺手点亮关注记录的 Live，元数据一个字段都不写；而
+// 黑边底的背景图只可能来自房间信息与取流。于是平台把背景图给了我们，
+// 它却谁也到不了——从墙上点开的房间，黑边底永远退回封面。
+func (a *App) applyRoomMeta(room Streamer) {
+	if room.Platform == "" || room.RoomID == "" {
+		return
+	}
+	key := watchKey(room)
+	// 会话在：平台这一份是这一轮的真相，覆盖它。
+	if s := a.watch.sessions[key]; s != nil {
+		s.room = foldRoom(s.room, room, roomOverwrite)
+	}
+	// 墙上的记录：同一份真相。
+	for i := range a.WatchRooms {
+		if watchKey(a.WatchRooms[i]) != key {
+			continue
+		}
+		merged := foldRoom(a.WatchRooms[i], room, roomOverwrite)
+		if merged != a.WatchRooms[i] {
+			// 新分配：这条可能正被 watchWall 遍历。
+			out := make([]Streamer, len(a.WatchRooms))
+			copy(out, a.WatchRooms)
+			out[i] = merged
+			a.WatchRooms = out
+			a.markDirty()
+			a.invalidateWindows()
+		}
+		break
+	}
+	// 关注记录：同一份真相。这里用 patch 而不是整份赋回，是为了不碰
+	// FollowedAt 和 Live——前者是用户自己的时间，后者是「这一轮查到的
+	// 状态」，各有各的写者。
+	a.writeFollowStatus(room.Platform, room.RoomID, func(f *FollowRecord) {
+		patchFollowFrom(f, room)
+	})
+}
+
+// streamerFromRoomInfo 把平台回的房间信息摊成 Streamer。
+//
+// 平台这几个接口回的字段完整程度不同（B 站 RoomInfo 给 background，
+// 取流那条路不给），所以这里只做字段搬运，判断留给 foldRoom。
+func streamerFromRoomInfo(r live.Room) Streamer {
+	return Streamer{
+		Platform:    string(r.Platform),
+		RoomID:      r.RoomID,
+		Name:        r.Nickname,
+		Title:       r.Title,
+		Category:    r.Area,
+		Viewers:     int(r.Viewers),
+		Live:        r.Live,
+		CoverURL:    r.Cover,
+		AvatarURL:   r.Avatar,
+		BackdropURL: r.Background,
+	}
+}
+
+// streamerFromStream 把取流结果里那份房间信息摊成 Streamer。
+//
+// live.Stream 是取流路径手上的那一份：目录和搜索接口都不下发背景图，
+// 只有起播这一次会顺手拿到它（见 live.Stream.Background）。key 是这一间的
+// platform|roomID——起播路径上的 Stream 不一定带着 Platform。
+func streamerFromStream(key string, s live.Stream) Streamer {
+	platform := string(s.Platform)
+	if platform == "" {
+		platform, _, _ = strings.Cut(key, "|")
+	}
+	return Streamer{
+		Platform:    platform,
+		RoomID:      s.RoomID,
+		Name:        s.Nickname,
+		Title:       s.Title,
+		AvatarURL:   s.Avatar,
+		Live:        s.Live,
+		BackdropURL: s.Background,
+	}
 }
 
 func (a *App) watchHas(key string) bool {
@@ -786,6 +944,9 @@ func (a *App) acceptWallEngine(s *roomSession, ctx context.Context, seq int, win
 			Str(diag.URLHost, diag.Host(v.URL)).Bool(diag.GPU, e.GPU()).
 			Msg("墙格引擎就绪")
 		s.stream, s.up = info, v
+		// 平台这一轮回了房间元数据（含主播背景图）：交给会话和观测墙。
+		// 墙格起播同样要 —— 从墙上点进播放页的黑边底用的就是这一份。
+		a.applyRoomMeta(streamerFromStream(s.key, info))
 		// 平台确认的档位写回这一格自己的记录：激活 / 进播放页时读的就是它。
 		a.learnRoomChoice(s.key, info, v)
 		s.loading = false
@@ -960,6 +1121,11 @@ func (a *App) watchProbe(s *roomSession, now time.Time) {
 				return
 			}
 			s.probing = false
+			// 元数据先落地，再判开播：背景图、封面、标题跟着这一次返回一起
+			// 更新，和「开没开播」是同一件事的两面。
+			if err == nil {
+				a.applyRoomMeta(streamerFromRoomInfo(room))
+			}
 			result := "offline"
 			if err != nil {
 				result = "error"
@@ -1041,7 +1207,12 @@ func (a *App) watchFirstFrameLost(s *roomSession) {
 				return
 			}
 			s.checking = false
-			if err != nil || room.Live {
+			if err != nil {
+				return
+			}
+			// 这一轮平台确实回了房间信息：元数据顺手更新。
+			a.applyRoomMeta(streamerFromRoomInfo(room))
+			if room.Live {
 				return
 			}
 			a.watchOffline(s)
@@ -1314,6 +1485,8 @@ func (a *App) confirmEnded(s *roomSession, why string, onLive func(*roomSession,
 		liveNow := true
 		result := "unknown"
 		var probeErr error
+		var fresh live.Room
+		gotRoom := false
 		if ri, ok := prov.(live.RoomInfoer); ok {
 			result = "live"
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1323,6 +1496,7 @@ func (a *App) confirmEnded(s *roomSession, why string, onLive func(*roomSession,
 			if err != nil {
 				result = "error"
 			} else {
+				fresh, gotRoom = room, true
 				liveNow = room.Live
 				if !room.Live {
 					result = "offline"
@@ -1334,6 +1508,11 @@ func (a *App) confirmEnded(s *roomSession, why string, onLive func(*roomSession,
 				return
 			}
 			s.checking = false
+			// 元数据先落地：这一轮平台确实回了房间信息（背景图、封面都在里面），
+			// 而重连之后画的就是新的一份。
+			if gotRoom {
+				a.applyRoomMeta(streamerFromRoomInfo(fresh))
+			}
 			// 平台确认是判死链的一步；以前 err 被吞掉，查询失败会被当成
 			// 「还在播」，日志里却没有任何痕迹。
 			s.event().Str(diag.Event, diag.EvWallProbe).

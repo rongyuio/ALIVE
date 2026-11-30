@@ -131,6 +131,8 @@ func (p *douyuProvider) Stream(ctx context.Context, roomID, line string) (Stream
 		Nickname: room.Nickname,
 		Avatar:   room.Avatar,
 		Live:     room.Live,
+		// 斗鱼的目录和搜索接口同样没有房间背景图，只有房间信息可能有。
+		Background: room.Background,
 	}
 	if !room.Live {
 		return out, nil
@@ -237,6 +239,8 @@ func (p *douyuProvider) StreamForPlayback(ctx context.Context, roomID, line, qua
 		Nickname: room.Nickname,
 		Avatar:   room.Avatar,
 		Live:     room.Live,
+		// 同一份房间信息，同一份背景图：起播这条路一样要带出来。
+		Background: room.Background,
 	}
 	if !room.Live {
 		return out, Variant{}, nil
