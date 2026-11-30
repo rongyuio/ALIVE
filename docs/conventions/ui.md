@@ -24,6 +24,17 @@
 
 换面只能走 `Material`；按钮的 hover 在构造期定稿；尺寸锚在主题上。这三条都踩过。「明明有对应组件却留着自绘」的清单在 `doc/reference/onevra.md`——动任何 Onevra 控件之前先读它。
 
+## 一间房的元数据只认一个写入口
+
+房间的展示元数据（昵称、标题、封面、背景图、头像、人气）在**三个地方各存一份**，读者不同：`roomSession.room`（播放页读它画黑边底）、观测墙记录（墙格重建时拿它建会话）、关注记录（冷启动和关注页读它）。
+
+三份必须说同一件事，所以只有两档写：
+
+- **补空**：某个入口顺手把手里的记录塞进来时，只填空字段（`foldRoom(..., roomFillEmpty)`）。搜索框按房间号打开时连昵称都是占位，它不许覆盖已有值。
+- **覆盖**：只有平台自己回的那一份（`RoomInfo` / 起播的 `Stream`）才配（`applyRoomMeta` / `roomOverwrite`）。
+
+加一个展示字段时，四个地方一起改：`Streamer`、`live.Room` 的搬运、两处落盘记录（`FollowRecord` / `watchRecord`）、以及 `foldRoom` 与 `patchFollowFrom`。漏一处，症状就不是「少一个字段」，而是**同一间房从不同入口进去长得不一样**——从观测墙点开的播放页永远退回封面做黑边底，就是这么来的。
+
 ## 出处
 
 | 规矩 | 一手出处 |
@@ -32,3 +43,4 @@
 | 协议代码不进 internal/ui | `internal/live/README.md:29「协议代码不进 internal/ui。」` |
 | 错误要能分类 | `internal/playback/engine.go:32「ErrUnsupported —— 这一条流解不了」` |
 | internal/playback 是薄壳 | `internal/playback/README.md:3「这一层是薄壳：真正的播放全在 mpv 里」` |
+| 一间房的元数据只认一个写入口 | `internal/ui/watch_media.go:452「applyRoomMeta 把平台刚回的这份房间元数据交给所有还在手上的那一间」` |
