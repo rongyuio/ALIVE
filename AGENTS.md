@@ -34,6 +34,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 - 打包、碰路径、写日志、动 `.gitignore` → `docs/conventions/artifacts.md`
 - 动 `third_party`、加依赖、碰密钥、判断新代码该放哪个包 → `docs/conventions/boundaries.md`
 - 提分支、写提交信息、交活 → `docs/conventions/delivery.md`
+- 打 tag、写更新说明、发布 release → `docs/conventions/release.md`（说明只有一份，就在 `CHANGELOG.md`；发布是人看一眼之后的动作）
 - 做 review → `CODING_STANDARDS.md`（哪些算硬违规、哪些是判断题、哪些已经被工具保证）
 
 **元规矩：改一条规矩 = 改它所在的那份文件 + 它旁边那张出处表。** 表和正文走散，`make agents-check` 就跑红。

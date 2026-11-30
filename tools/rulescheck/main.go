@@ -51,11 +51,13 @@ var rules = []rule{
 	{"test-no-sleep", "测试里不许 time.Sleep，时间只走 tt.Advance", checkTestSleep},
 	{"no-secret", "密钥形态（sk- / ghp_ / 私钥块 / Bearer）不进仓库", checkSecrets},
 	{"no-powershell", "仓库自有代码里不再有 PowerShell 脚本或 recipe 语法", checkNoPowerShell},
+	{"changelog-version", "mygo.json 的版本号在 CHANGELOG.md 里有一节说明", checkChangelogVersion},
 }
 
 func main() {
 	root := flag.String("root", ".", "仓库根")
 	list := flag.Bool("list", false, "列出判据名与它管什么")
+	only := flag.String("only", "", "只跑这几条判据，逗号分隔（发版 workflow 用）")
 	flag.Parse()
 
 	if *list {
@@ -65,8 +67,29 @@ func main() {
 		return
 	}
 
+	picked := rules
+	if *only != "" {
+		want := map[string]bool{}
+		for _, n := range strings.Split(*only, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				want[n] = true
+			}
+		}
+		picked = nil
+		for _, r := range rules {
+			if want[r.name] {
+				picked = append(picked, r)
+				delete(want, r.name)
+			}
+		}
+		if len(want) > 0 {
+			fmt.Printf("rulescheck: -only 里有不存在的判据：%s\n", strings.Join(sortedSet(want), ", "))
+			os.Exit(2)
+		}
+	}
+
 	var all []Finding
-	for _, r := range rules {
+	for _, r := range picked {
 		found, err := r.run(*root)
 		if err != nil {
 			fmt.Printf("rulescheck: %s: %v\n", r.name, err)
@@ -91,7 +114,17 @@ func main() {
 		fmt.Printf("\n%d 处违规。判据在 tools/rulescheck——别在别处另写一份。\n", len(all))
 		os.Exit(1)
 	}
-	fmt.Printf("rules-check ok：%d 条判据\n", len(rules))
+	fmt.Printf("rules-check ok：%d 条判据\n", len(picked))
+}
+
+// sortedSet 把集合按字面排好，报错信息每次一样。
+func sortedSet(m map[string]bool) []string {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
 }
 
 // checkReverseDep：internal/* 只许被 main.go 与 internal/ui 依赖，反向的

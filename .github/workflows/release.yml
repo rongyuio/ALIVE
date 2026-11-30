@@ -8,20 +8,34 @@ permissions:
   contents: write # 草稿 release 与上传
 
 jobs:
-  draft-release:
+  check-version:
     runs-on: ubuntu-latest
     steps:
-      - name: Create the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # 错 tag 一个字节都不建。mygo build 认的是 mygo.json 里的版本，不是触发
+      # 它的 tag——对不上就会把这一版发到另一个版本号下面，而 release 页上写的
+      # 是 tag 的名字。判据是一手文档的那句「a wrong tag builds nothing」。
+      - name: Check the tag matches the version
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          want="v$(jq -r .version mygo.json)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "tag $GITHUB_REF_NAME 与 mygo.json 的版本对不上（应为 $want）" >&2
+            exit 1
           fi
 
+      # 说明必须已经写在这一版里。构建期才发现就要重打 tag，而 v* 标签的
+      # ruleset 禁删除禁更新——那时只能往前再发一版。
+      - name: Check the changelog section
+        run: |
+          go run ./tools/rulescheck -only changelog-version
+
   build:
-    needs: draft-release
+    needs: check-version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,9 +44,12 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # make deps 是 PowerShell 写的（下载 7z、按 sha256 验包、解出 libmpv），
-      # 所以这个 job 跑在 windows-latest 上而不是 ubuntu。ALIVE 只发 Windows，
-      # 正好不需要交叉编译。
+      # 这里没有「先建草稿」那一步，是故意的：草稿一旦存在，mygo build -upload
+      # 就只往上传文件，正文一个字都不碰（publish.go 的 publishGitHub 只在
+      # 创建时读 CHANGELOG）。以前正是这样，草稿由 --generate-notes 建、正文
+      # 是 GitHub 拼的 PR 标题列表，而 CHANGELOG 里写好的说明永远进不去。
+      # 现在草稿由构建自己建，正文就是 CHANGELOG.md 里这一版的那一节。
+      # 只有一个平台，也就没有「多个构建抢着建草稿」的问题。
       - name: Tools
         shell: pwsh
         run: |
@@ -43,7 +60,8 @@ jobs:
             choco install nsis -y --no-progress
           }
 
-      # libmpv 不入库（116MB），按 Makefile 里的 sha256 取。
+      # libmpv 不入库（116MB），按 Makefile 里的 sha256 取。取件本身是 Go
+      # （tools/buildkit 的 fetch-mpv），这一行只是 Makefile 的薄封装。
       - name: Fetch libmpv
         shell: pwsh
         run: make deps
