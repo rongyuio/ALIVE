@@ -299,8 +299,8 @@ func biliParseAttrList(list string) biliMasterAttr {
 
 // biliPlayURLFromTier 把 master 条目转成统一的可播地址。
 //
-// 编码优先用 CODECS 声明：AV1 / HEVC 决定转封装能不能直接 copy，按地址
-// 猜错会把不兼容的码流塞进 MPEG-TS。声明缺失时才回退地址判断。
+// 编码优先用 CODECS 声明：AV1 / HEVC 决定的是这台机器能不能播——猜错会把
+// 播不动的码流顶成默认档。声明缺失时才回退地址判断。
 func biliPlayURLFromTier(t biliMasterTier) biliPlayURL {
 	codec := t.Codec
 	if codec == "" {

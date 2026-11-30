@@ -272,7 +272,7 @@ func (p *douyuProvider) StreamForPlayback(ctx context.Context, roomID, line, qua
 			continue
 		}
 		playURL = douyuExpirePatch(playURL)
-		// 斗鱼请求固定 hevc=0，拿到的是 H.264，转封装可以直接 copy。
+		// 斗鱼请求固定 hevc=0，拿到的是 H.264。
 		headers := douyuStreamHeaders(room.RoomID)
 
 		applied, known := douyuIntOK(data.Rate)
@@ -364,7 +364,7 @@ func douyuNewVariant(roomID string, rate douyuRate, playURL string) Variant {
 		ID:    strconv.Itoa(rate.Rate),
 		Label: douyuRateLabel(rate),
 		URL:   playURL,
-		// 斗鱼的 FLV/HLS 都校验 Referer，不带给 ffmpeg 就是 403
+		// 斗鱼的 FLV/HLS 都校验 Referer，不带就是 403
 		Headers: douyuStreamHeaders(roomID),
 		Codec:   "avc",
 		Expires: douyuVariantExpiry(playURL),
@@ -385,7 +385,7 @@ func douyuFillSelected(info Stream, selected Variant) (Stream, Variant) {
 	return info, selected
 }
 
-// douyuStreamHeaders 是回源要带的头。ffmpeg 通过 -headers 拿到它们。
+// douyuStreamHeaders 是回源要带的头。播放器按 Headers 把它们带上。
 func douyuStreamHeaders(roomID string) []string {
 	return []string{
 		"Referer: https://www.douyu.com/" + roomID,

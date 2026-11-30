@@ -9,7 +9,7 @@
 // Danmaku → applyDanmu → 面板 / 飞屏，被覆盖的才是真实代码。之前的 fake 池
 // 写在视图层，结果是真实弹幕到了以后两套并存，进直播间头几条永远是假的。
 //
-//	ALIVE_MOCK=danmu    在播、有弹幕（画面停在封面上，不起 ffmpeg）
+//	ALIVE_MOCK=danmu    在播、有弹幕（画面停在封面上，不起播放器）
 //	ALIVE_MOCK=offline  未开播（测空态覆盖层）
 //	ALIVE_MOCK=blocked  取流/弹幕返回 ErrBlocked（测风控失败路径）
 //	ALIVE_MOCK=timeout  取流/弹幕返回 DeadlineExceeded（测超时失败路径）
@@ -198,7 +198,7 @@ func (m *mockProvider) RoomInfo(_ context.Context, roomID string) (Room, error) 
 
 // Stream 刻意返回「在播但没有任何档位」：
 //
-// startStream 看到 len(Variants) == 0 就停下，不会起 ffmpeg、不会连
+// startStream 看到 len(Variants) == 0 就停下，不会起播放器、不会连
 // 真实 CDN——画面留在封面上，弹幕和所有控件照常可用。这正是测 UI
 // 需要的状态：有页面、无网络。
 func (m *mockProvider) Stream(_ context.Context, roomID, line string) (Stream, error) {
