@@ -68,8 +68,10 @@ func (a *App) togglePip() {
 		MinHeight: miniMinH,
 		Frameless: true,
 		// 小窗的全部意义就是浮在别的窗口上面
-		AlwaysOnTop:     true,
-		BackgroundColor: "#000000",
+		AlwaysOnTop: true,
+		// 小窗底下就是画面，地面用视频舞台的那支纯黑令牌：
+		// 它不跟配色走，浅色主题里也不会在画面边缘露出一圈白。
+		BackgroundColor: theme.HexOf(theme.Black),
 		Content:         ui.View(a.MiniPlayer),
 	})
 	a.Mini = mini

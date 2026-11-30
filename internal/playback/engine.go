@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -423,12 +422,6 @@ func libraryPath() (string, error) {
 		return v, nil
 	}
 	name := "libmpv-2.dll"
-	switch runtime.GOOS {
-	case "darwin":
-		name = "libmpv.2.dylib"
-	case "linux":
-		name = "libmpv.so.2"
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err

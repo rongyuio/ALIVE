@@ -1,0 +1,41 @@
+# 边界
+
+不确定该不该做的时候读这份。这里的每一条都是「别」，因为每一条都对应一次踩过的坑。
+
+## 新代码进对应的域
+
+对应的域：入口与生命周期在根包；四平台协议在 `internal/live`；mpv 薄壳在 `internal/playback`；界面在 `internal/ui`；视觉令牌在 `internal/theme`；图片加载与缓存在 `internal/images`；落盘根目录在 `internal/appdir`；构建信息在 `internal/buildinfo`；观测逻辑在 `internal/watch`；诊断事件语言在 `internal/diag`；日志、指标、脱敏导出、卡死观察在 `internal/applog`、`internal/metrics`、`internal/support`、`internal/hang`。**「悲鸣观测」这种专有名词的边界，读那个包的 README，不要凭包名猜。**
+
+说不清该放哪，说明这个域还没有名字——先去问，别硬塞。
+
+## 依赖只朝一个方向
+
+`main.go` → `internal/ui` → 其余的 `internal/*` 与 `mygo/*`。反过来一个都不许。
+
+这条由 `make rules-check` 保证：`internal/*` 里出现 `alive/internal/ui` 就会红。
+
+## 别改 third_party/mygo 的补丁而不知道自己在改什么
+
+先读 `doc/reference/mygo.md`。升级 MyGo 时那 25 个文件要一起核对。`go tool mygo migrate-ui .` 在 third_party 里还会列 14 个上游文件——那是上游的账，别顺手修。
+
+## 别引依赖来解决框架已有的问题
+
+先看 `third_party/mygo/ui/` 有没有现成控件。新增依赖要在 issue 里显式批准，不在 review 里补。
+
+## 别把现有写法当范本
+
+照着抄之前先看它合不合这些规矩。仓库里带着历史遗留，改到哪改对哪。
+
+## 密钥不进日志、截图、诊断包
+
+cookie、token、签名都不进。诊断包只打包已经脱敏的产物——它绝不读取 `state.json` 或登录态文件。密钥形态（`sk-`、`ghp_`、私钥块、`Bearer …`）由 `make rules-check` 扫。
+
+## 只有 Windows 是目标平台
+
+别为 macOS/Linux 写分支，也别引 cgo。这条由 `make rules-check` 保证：我们的代码里出现 `import "C"` 或 darwin/linux 分支就会红。
+
+## 出处
+
+| 规矩 | 一手出处 |
+|---|---|
+| 诊断包只打包已经脱敏的产物 | `internal/support/bundle.go:3「它只打包已经脱敏的产物，绝不读取 state.json 或登录态文件」` |

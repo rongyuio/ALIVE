@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 )
 
 // Reveal 在系统文件管理器里选中 path。
@@ -20,7 +19,7 @@ func Reveal(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("文件不在了：%v", err)
 	}
-	cmd := revealCommand(runtime.GOOS, path)
+	cmd := revealCommand(path)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("打开文件管理器失败：%v", err)
 	}
@@ -29,15 +28,9 @@ func Reveal(path string) error {
 	return nil
 }
 
-// revealCommand 按平台拼命令。单独拆出来是为了能测参数形状：
-// Windows 必须是单个 "/select,<path>" 参数，拆成两个 explorer 不认。
-func revealCommand(goos, path string) *exec.Cmd {
-	switch goos {
-	case "windows":
-		return exec.Command("explorer", "/select,"+filepath.Clean(path))
-	case "darwin":
-		return exec.Command("open", "-R", path)
-	default:
-		return exec.Command("xdg-open", filepath.Dir(path))
-	}
+// revealCommand 拼 Windows 的选中命令。单独拆出来是为了能测参数形状：
+// explorer 只认单个 "/select,<path>" 参数，拆成两个它会打开默认文件夹而不是
+// 选中文件。参数形状是 explorer 的约定，不是我们自己定的。
+func revealCommand(path string) *exec.Cmd {
+	return exec.Command("explorer", "/select,"+filepath.Clean(path))
 }

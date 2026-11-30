@@ -12,6 +12,8 @@
 #   build/vet×3    ↔ make vet         （无 tag / mock / e2e 三个构建面）
 #   mygo vet       ↔ make vet         （同上，构建值逃逸）
 #   agents-check   ↔ make agents-check
+#   rules-check    ↔ make rules-check   （可机械化的规矩，判据在 tools/rulescheck）
+#   commit messages ↔ .githooks/commit-msg 的格式那半（钩子要 make hooks 才装，CI 兜底）
 #   lint           ↔ make lint        （版本钉在两边，本地不同版本会自己红）
 #   test           ↔ make test
 #   race           ↔ make race        （-race 要 cgo + gcc，所以先装 mingw）
@@ -32,6 +34,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 提交信息那一步要按范围看提交，浅克隆看不到范围。
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
@@ -69,9 +74,38 @@ jobs:
           args: --build-tags mock
 
       # AGENTS.md 里每条规则、每个路径和 API 的出处都得站得住，make help 与
-      # Makefile 的目标集也要双向一致（make agents-check）。
+      # Makefile 的目标集也要双向一致（make agents-check）。出处表现在分散在
+      # AGENTS.md 与各份规则文档里，判据认一个集合。
       - name: agents-check
-        run: go run ./tools/agentscheck
+        run: go run ./tools/agentscheck -prose 'docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,CODING_STANDARDS.md'
+
+      # 能被一条命令证伪的规矩：反向依赖、平台分支、落盘路径、密钥形态。
+      # 判据在 tools/rulescheck，和 make rules-check 是同一条命令。
+      - name: rules-check
+        run: go run ./tools/rulescheck
+
+      # 提交信息的格式：和 .githooks/commit-msg 是同一组判据。本地钩子要
+      # `make hooks` 才装，换台机器就没了，这一步保证没装的人也不逃掉。
+      # 只看本次推送 / PR 范围内的提交。
+      - name: commit messages
+        shell: pwsh
+        run: |
+          $base = '${{ github.event.pull_request.base.sha }}'
+          if (-not $base) { $base = '${{ github.event.before }}' }
+          if (-not $base -or $base -match '^0+$') { $range = 'HEAD' } else { $range = "$base..HEAD" }
+          $bad = @()
+          foreach ($s in (git log --format=%s $range)) {
+            if ($s -match '^(Merge |Revert |fixup! |squash! )') { continue }
+            if ($s -match '\[skip ci\]') { $bad += "$s  <- 不许 [skip ci]"; continue }
+            if ($s -notmatch '^(feat|fix|docs|refactor|test|chore): ') { $bad += "$s  <- 缺 type: 前缀"; continue }
+            if ($s -match '^[\x20-\x7e]*$') { $bad += "$s  <- 描述要写中文" }
+          }
+          if ($bad.Count -gt 0) {
+            Write-Host "提交信息不合规矩（范围 $range）："
+            $bad | ForEach-Object { Write-Host "  $_" }
+            exit 1
+          }
+          Write-Host "commit messages ok：$range"
 
       - name: test
         run: go test -tags mock ./... -count=1

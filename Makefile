@@ -56,14 +56,15 @@ build               go tool mygo build -platform windows/amd64，出到 build/
 clean               删 build/（字面量，没有变量可拼错）
 
 检查：与 .github/workflows/check.yml 逐 step 对应
-check               全部：fmt-check vet lint agents-check test race
+check               全部：fmt-check vet lint agents-check rules-check test race
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
 lint                golangci-lint，版本必须与 CI 钉的一致
 test                go test -tags mock ./... -count=1
 race                go test -tags mock -race（要 gcc：-race 要 cgo）
-agents-check        AGENTS.md 的规矩、路径、出处，以及 make help 与目标集
+agents-check        规矩文档集合的路径与出处，以及 make help 与目标集
+rules-check         可机械化的规矩：反向依赖、平台分支、落盘、密钥
 hooks               把 core.hooksPath 指到 .githooks
 
 工具
@@ -75,7 +76,7 @@ endef
 
 .PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
         deps build clean \
-        check fmt-check fmt vet lint test race agents-check hooks \
+        check fmt-check fmt vet lint test race agents-check rules-check hooks \
         doctor i18n-check install-skills migrate-ui
 
 # 用 $(info) 而不是 Write-Output：define 里的多行文本当 shell 参数会被拆开、
@@ -147,7 +148,7 @@ clean:
 
 # ---------------------------------------------------------------- 检查
 
-check: fmt-check vet lint agents-check test race
+check: fmt-check vet lint agents-check rules-check test race
 
 fmt-check:
 	@go run ./tools/gofmtcheck
@@ -182,8 +183,17 @@ race:
 	@if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) { throw 'race needs cgo, cgo needs gcc: no gcc in PATH' }
 	@go test -tags mock ./... -race -count=1
 
+# 出处表跟着规则走：AGENTS.md 与每份规则文档各带自己那张，判据认一个集合。
+# 这份清单就是「规矩住在哪」，加一份文档就加一项。
+AGENTS_PROSE = docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,CODING_STANDARDS.md
+
 agents-check:
-	@go run ./tools/agentscheck
+	@go run ./tools/agentscheck -prose '$(AGENTS_PROSE)'
+
+# 能被一条命令证伪的规矩都进这里：反向依赖、平台分支、落盘路径、密钥形态。
+# 判据只写在 tools/rulescheck，CI 调的是同一个程序。
+rules-check:
+	@go run ./tools/rulescheck
 
 # 钩子进仓库，判据进 tools/gofmtcheck；钩子自己写一份排除列表就会和 CI 分叉。
 hooks:
