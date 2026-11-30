@@ -50,6 +50,7 @@ var rules = []rule{
 	{"appdir-only", "落盘路径只经 internal/appdir", checkAppDir},
 	{"test-no-sleep", "测试里不许 time.Sleep，时间只走 tt.Advance", checkTestSleep},
 	{"no-secret", "密钥形态（sk- / ghp_ / 私钥块 / Bearer）不进仓库", checkSecrets},
+	{"no-powershell", "仓库自有代码里不再有 PowerShell 脚本或 recipe 语法", checkNoPowerShell},
 }
 
 func main() {

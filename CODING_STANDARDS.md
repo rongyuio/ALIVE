@@ -8,7 +8,7 @@
 |---|---|
 | 格式与 import 形状 | `tools/gofmtcheck`（`make fmt-check`） |
 | 构建值逃逸（`ui.Element` / `ui.Context` / `*Parts` 进结构体、包变量、goroutine） | `go tool mygo vet .` |
-| 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态 | `make rules-check` |
+| 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态、仓库自有代码里不再有 PowerShell | `make rules-check` |
 | 规矩文档的路径与出处、`make help` 与目标集一致 | `make agents-check` |
 | lint 规则 | `make lint` |
 

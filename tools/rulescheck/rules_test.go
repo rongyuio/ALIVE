@@ -198,3 +198,62 @@ func TestSecretsIgnoresProseMention(t *testing.T) {
 		t.Fatalf("文档里提一句 sk- 不该算密钥：%v", got)
 	}
 }
+
+// 反例：仓库自有代码里出现 PowerShell 脚本，判据必须真的红。
+func TestNoPowerShellRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "tools/deps/fetch.ps1", "Write-Output 'hi'\n")
+	got, err := checkNoPowerShell(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding, got %d: %v", len(got), got)
+	}
+	if got[0].Rule != "no-powershell" || got[0].File != "tools/deps/fetch.ps1" {
+		t.Errorf("finding 不对：%v", got[0])
+	}
+}
+
+// Makefile 的 recipe 里出现 PowerShell 语法也算违规：SHELL 已经是 sh。
+func TestNoPowerShellInMakefile(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "Makefile", "dev:\n\t@$env:ALIVE_MOCK = 'danmu'; go run .\n")
+	got, err := checkNoPowerShell(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding, got %d: %v", len(got), got)
+	}
+	if got[0].File != "Makefile" || got[0].Line != 2 {
+		t.Errorf("finding 应当指向第 2 行：%v", got[0])
+	}
+}
+
+// 注释里讲历史不算违规：教材有价值，只有真的会执行的代码才算。
+func TestNoPowerShellIgnoresComments(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "Makefile", "# 以前用 $env:APPDATA 和 pwsh.exe，删了\ndev:\n\t@go run .\n")
+	got, err := checkNoPowerShell(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("注释里提 PowerShell 不该算违规：%v", got)
+	}
+}
+
+// third_party 与忽略目录不归这条判据管。
+func TestNoPowerShellSkipsVendored(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "third_party/x/install.ps1", "Write-Host x\n")
+	writeFile(t, root, "build/install.ps1", "Write-Host x\n")
+	got, err := checkNoPowerShell(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("third_party 与 build 不该被扫：%v", got)
+	}
+}
