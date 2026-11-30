@@ -46,5 +46,5 @@
 |---|---|
 | 打包产物只落 `build/` | `third_party/mygo/docs/distribution.md:21「packages it for each platform in」` |
 | `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:607-608「go build -overlay does not apply to .syso files」` |
-| e2e 没有构建产物 | `Makefile:126「go run -tags e2e」` |
+| e2e 没有构建产物 | `Makefile:118「run -tags e2e」` |
 | 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |
