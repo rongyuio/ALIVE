@@ -84,7 +84,7 @@ jobs:
       - name: rules-check
         run: go run ./tools/rulescheck
 
-      # 提交信息的格式：和 .githooks/commit-msg 是同一组判据。本地钩子要
+      # 提交信息的格式：和 .githooks/commit-msg 是同一组格式判据。本地钩子要
       # `make hooks` 才装，换台机器就没了，这一步保证没装的人也不逃掉。
       # 只看本次推送 / PR 范围内的提交。
       - name: commit messages
