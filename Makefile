@@ -1,19 +1,15 @@
 # ALIVE 的构建入口。所有门都在这里，`make help` 是菜单。
 #
-# 为什么 SHELL 是 pwsh.exe：这个项目只在 Windows 上跑，机器上 pwsh 7 一定有；而
-# `cmd` 没有 Get-FileHash / Test-Path 这些不需要额外依赖就能验 sha256、判存在
-# 的东西。每行 recipe 是各自一个 pwsh 进程，所以状态不跨行——需要跨行状态的
-# 事情写成 tools/ 下的脚本（见 deps）。
-#
-# .exe 不能省：写成 `SHELL := pwsh` 时 mingw 的 make 不认，静默用 /usr/bin/sh
-# 跑 recipe（实测：报 `-N: invalid option`，因为 .SHELLFLAGS 进了 sh）。
+# 为什么 SHELL 是 sh：逻辑都在 tools/buildkit 的 Go 子命令里，recipe 只做一行
+# 薄封装。每行 recipe 仍各自一个进程，跨行状态不存在——需要多步的事写在 Go
+# 工具里。构建相关的常量（URL、哈希、lint 版本、socket 路径）仍只在本文件。
 #
 # 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，AGENTS.md 的出处与
 # make help 的自洽在 tools/agentscheck，lint 版本钉在下面的 LINT_VERSION。
 # check 与 .github/workflows/check.yml 逐 step 对应，改一边就同步另一边。
 
-SHELL := pwsh.exe
-.SHELLFLAGS := -NoProfile -NonInteractive -Command
+SHELL := sh
+.SHELLFLAGS := -c
 .DEFAULT_GOAL := help
 
 # libmpv：地址与两道哈希。改任一个都要同时改 third_party/mpv/README.md。
@@ -28,11 +24,8 @@ LINT_VERSION ?= v2.15.0
 
 E2E_SOCKET := .tmp/e2e/alive.sock
 
-# recipe 里的输出一律英文，说明与注释一律中文。不是风格问题：make 往 pwsh 传参
-# 要过一次 ANSI 代码页（这台机器 936），recipe 里的中文到了 pwsh 已经是乱的，
-# 有的写法甚至静默失败（实测：`'中'.Length` 直接 exit 1，什么都没有）。中文留在
-# 注释和 HELP_TEXT 里是安全的——注释不进 shell，HELP_TEXT 由 make 自己用 $(info) 写。
-# 真需要中文输出（比如失败原因），走 tools/ 下的 .ps1：那里 pwsh 按 UTF-8 读文件。
+# recipe 的输出由 Go 工具写 UTF-8；中文说明留在注释与 HELP_TEXT 里。
+# HELP_TEXT 由 make 自己用 $(info) 写，不经过 shell。
 
 # INTERNAL: （暂无：本文件的每个目标都进了 help）
 
@@ -79,13 +72,13 @@ endef
         check fmt-check fmt vet lint test race agents-check rules-check hooks \
         doctor i18n-check install-skills migrate-ui
 
-# 用 $(info) 而不是 Write-Output：define 里的多行文本当 shell 参数会被拆开、
+# 用 $(info) 而不是 echo：define 里的多行文本当 shell 参数会被拆开、
 # 引号被吃掉（实测：换行变成两条语句）。$(info) 由 make 自己写 stdout，不经过 shell。
 # 第二行只为让目标有东西可执行——全是空行的目标会让 make 打一句 Nothing to be done。
-# 注意：recipe 里的 PowerShell 变量要写 $$——单个 $ 会被 make 当成自己的变量吃掉。
+# 注意：Go 工具参数里的 $ 要写 $$——单个 $ 会被 make 当成自己的变量吃掉。
 help:
 	@$(info $(HELP_TEXT))
-	@$$null = $$null
+	@true
 # ---------------------------------------------------------------- 开发
 
 # 用 go run 而不是带图标/清单的开发构建：这一层跑的是仓库里的 main.go，不建
@@ -104,16 +97,16 @@ dev: $(MPV_DLL)
 # mock 是一个构建标签（internal/live/mock.go 只在 -tags mock 下存在），
 # 场景由 ALIVE_MOCK 选。不给标签就没有这条链路，给了标签不设变量就是 danmu。
 mock:
-	@$$env:ALIVE_MOCK = 'danmu'; go run -tags mock .
+	@go run ./tools/buildkit run -env ALIVE_MOCK=danmu -- run -tags mock .
 
 mock-offline:
-	@$$env:ALIVE_MOCK = 'offline'; go run -tags mock .
+	@go run ./tools/buildkit run -env ALIVE_MOCK=offline -- run -tags mock .
 
 mock-blocked:
-	@$$env:ALIVE_MOCK = 'blocked'; go run -tags mock .
+	@go run ./tools/buildkit run -env ALIVE_MOCK=blocked -- run -tags mock .
 
 mock-timeout:
-	@$$env:ALIVE_MOCK = 'timeout'; go run -tags mock .
+	@go run ./tools/buildkit run -env ALIVE_MOCK=timeout -- run -tags mock .
 
 # automation 插件只在 e2e 标签下 import（automation_e2e.go）。它只认准
 # MYGO_AUTOMATION 这个变量，socket 的父目录得先存在。
@@ -122,15 +115,14 @@ mock-timeout:
 # there by an app that ended without closing it is removed」）。实测：杀掉进程后
 # 留下 0 字节的 alive.sock，下一次起进程直接接管，mtime 跟着新进程走。
 e2e: $(MPV_DLL)
-	@New-Item -ItemType Directory -Force -Path (Split-Path -Parent '$(E2E_SOCKET)') | Out-Null
-	@$$env:MYGO_AUTOMATION = '$(E2E_SOCKET)'; Write-Output ('MYGO_AUTOMATION=$(E2E_SOCKET)'); go run -tags e2e .
+	@go run ./tools/buildkit run -socket-dir $(patsubst %/,%,$(dir $(E2E_SOCKET))) -env MYGO_AUTOMATION=$(E2E_SOCKET) -- run -tags e2e .
 
 # ---------------------------------------------------------------- 构建
 
 # 跨行状态全在脚本里：make 的每行是独立进程，「在就别下、不在就下、验包、
 # 抽单文件、验 DLL」这条链没法拆成行。哈希留在本文件，脚本只收参数。
 deps:
-	@pwsh -NoProfile -NonInteractive -File tools/deps/fetch-mpv.ps1 -Url '$(MPV_URL)' -ArchiveSha '$(MPV_7Z_SHA)' -DllSha '$(MPV_SHA)' -Dll '$(MPV_DLL)' -Cache '$(MPV_CACHE)'
+	@go run ./tools/buildkit fetch-mpv -url '$(MPV_URL)' -archive-sha '$(MPV_7Z_SHA)' -dll-sha '$(MPV_SHA)' -dll '$(MPV_DLL)' -cache '$(MPV_CACHE)'
 
 # dev / e2e / build 的共同前置：文件不在才取。写成文件规则而不是"记得先跑
 # deps"——裸克隆下来第一条 make dev 就该把 mpv 一起准备好。
@@ -144,7 +136,7 @@ build: $(MPV_DLL)
 
 # 删的是字面量，没有变量可拼错、可覆盖；两次跑一样的退出码。
 clean:
-	@if (Test-Path -LiteralPath 'build') { Remove-Item -Recurse -Force -LiteralPath 'build' }
+	@go run ./tools/buildkit clean
 
 # ---------------------------------------------------------------- 检查
 
@@ -170,8 +162,7 @@ vet:
 
 # 版本不符就不往下跑：不同版本给不同结论，比「红了」更误导。
 lint:
-	@if (-not (Get-Command golangci-lint -ErrorAction SilentlyContinue)) { throw "golangci-lint not in PATH: install the official $(LINT_VERSION) release, not go install" }
-	@$$v = (& golangci-lint --version 2>&1) -join ' '; $$want = '$(LINT_VERSION)'.TrimStart('v'); if ($$v -notmatch [regex]::Escape($$want)) { throw "golangci-lint version mismatch: $$v / want $(LINT_VERSION)" }
+	@go run ./tools/buildkit preflight -tool golangci-lint -want $(LINT_VERSION)
 	@golangci-lint run --build-tags mock ./...
 
 test:
@@ -180,7 +171,7 @@ test:
 # -race 要 cgo，cgo 要 C 编译器。缺了就说缺什么，不让人对着
 # `exec: gcc: not found` 猜。
 race:
-	@if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) { throw 'race needs cgo, cgo needs gcc: no gcc in PATH' }
+	@go run ./tools/buildkit preflight -tool gcc
 	@go test -tags mock ./... -race -count=1
 
 # 出处表跟着规则走：AGENTS.md 与每份规则文档各带自己那张，判据认一个集合。
@@ -198,7 +189,7 @@ rules-check:
 # 钩子进仓库，判据进 tools/gofmtcheck；钩子自己写一份排除列表就会和 CI 分叉。
 hooks:
 	@git config core.hooksPath .githooks
-	@Write-Output 'hooks: core.hooksPath -> .githooks'
+	@echo 'hooks: core.hooksPath -> .githooks'
 
 # ---------------------------------------------------------------- 工具
 
