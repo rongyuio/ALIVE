@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"alive/internal/live"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,5 +89,41 @@ func TestAdoptLiveSessionResetsSwapProgress(t *testing.T) {
 	}
 	if !a.media.lastSwapAt.IsZero() {
 		t.Errorf("接管之后 lastSwapAt 还没清：新这一路会被旧的退避窗口挡住")
+	}
+}
+
+// 断流换地址新开的那一路必须带身份。
+//
+// 换上去之后它就是当前在播的引擎，engine.open / engine.close / engine.destroy
+// 三条日志靠 Key / Session / Role 回答「哪一间房、哪一轮、什么角色」。少了
+// 这三个字段，出故障时最需要查的那条路径上全是匿名引擎——2026-11-30 那次
+// 会话里 8 路引擎有 5 路是这样，正在播的那一路也在其中。
+//
+// MPVLog 一并守住：缺了它这一路会退回 mpv 默认级别，用户设
+// ALIVE_MPV_LOG_LEVEL 排障时，恰恰断流重连出来的这一路没有细日志。
+func TestHotSwapOptionsCarryEngineIdentity(t *testing.T) {
+	sess := playbackSession{log: logRef{room: "huya|485503", session: "取流#10"}}
+	opts := hotSwapPlaybackOptions(sess, live.Variant{
+		Width: 1920, Height: 1080, FrameRate: 60,
+		Headers: []string{"Referer: https://www.huya.com/"},
+	})
+
+	if opts.Key != "huya|485503" {
+		t.Errorf("Key 是 %q，应为房间键：日志里 engine.* 靠它认房间", opts.Key)
+	}
+	if opts.Session != "取流#10" {
+		t.Errorf("Session 是 %q，应为这一轮的取流标识", opts.Session)
+	}
+	if opts.Role != "player" {
+		t.Errorf("Role 是 %q，应为 player：换上去的这一路属于播放页", opts.Role)
+	}
+	if opts.MPVLog == "" {
+		t.Error("MPVLog 为空：这一路会退回 mpv 默认级别，排障时没有细日志")
+	}
+	if !opts.StartSilent {
+		t.Error("StartSilent 没开：换上去那一刻会按 100% 音量漏一声")
+	}
+	if opts.Width != 1920 || opts.Height != 1080 || opts.FrameRate != 60 {
+		t.Errorf("规格没带过去：%dx%d@%v", opts.Width, opts.Height, opts.FrameRate)
 	}
 }
