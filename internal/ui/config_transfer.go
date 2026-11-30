@@ -549,7 +549,10 @@ func themeModeName(mode string) string {
 
 // streamer 把关注记录摊成 Streamer，用于喂 sameFollow。
 func (r FollowRecord) streamer() Streamer {
-	return Streamer{Platform: r.Platform, RoomID: r.RoomID, Name: r.Name}
+	return Streamer{
+		Platform: r.Platform, RoomID: r.RoomID, Name: r.Name,
+		CoverURL: r.CoverURL, BackdropURL: r.BackdropURL,
+	}
 }
 
 // applyImportPlan 按预览时算好的清单落地。用户确认的就是这份清单。

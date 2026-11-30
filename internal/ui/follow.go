@@ -22,16 +22,20 @@ import (
 // 人气和在线状态是关注当时的快照，之后靠列表刷新补——关注面板本身
 // 不会为了十几个主播逐个去打房间信息接口。
 type FollowRecord struct {
-	Platform   string    `json:"platform"`
-	RoomID     string    `json:"roomId"`
-	Name       string    `json:"name"`
-	Title      string    `json:"title,omitempty"`
-	AvatarURL  string    `json:"avatarUrl,omitempty"`
-	CoverURL   string    `json:"coverUrl,omitempty"`
-	Category   string    `json:"category,omitempty"`
-	Viewers    int       `json:"viewers,omitempty"`
-	Live       bool      `json:"live,omitempty"`
-	FollowedAt time.Time `json:"followedAt"`
+	Platform  string `json:"platform"`
+	RoomID    string `json:"roomId"`
+	Name      string `json:"name"`
+	Title     string `json:"title,omitempty"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
+	CoverURL  string `json:"coverUrl,omitempty"`
+	// BackdropURL 是主播设的房间背景图。它必须跟着记录走：关注行是「收进
+	// 观测墙」和「打开直播间」的入口之一，丢了它，从这两条路进去的播放页
+	// 就只能拿封面当黑边底——同一间房从首页卡片进去却是背景图。
+	BackdropURL string    `json:"backdropUrl,omitempty"`
+	Category    string    `json:"category,omitempty"`
+	Viewers     int       `json:"viewers,omitempty"`
+	Live        bool      `json:"live,omitempty"`
+	FollowedAt  time.Time `json:"followedAt"`
 }
 
 // isFollowed 报告一位主播是否已关注。
@@ -97,16 +101,17 @@ func (a *App) toggleFollow(s Streamer) {
 	// 新关注的放到数组最前面，面板里立刻能看见；
 	// 这里同样是前插，第三层「保持关注顺序」才有原序可言。
 	a.Follows = append([]FollowRecord{{
-		Platform:   s.Platform,
-		RoomID:     s.RoomID,
-		Name:       s.Name,
-		Title:      s.Title,
-		AvatarURL:  s.AvatarURL,
-		CoverURL:   s.CoverURL,
-		Category:   s.Category,
-		Viewers:    s.Viewers,
-		Live:       s.Live,
-		FollowedAt: time.Now(),
+		Platform:    s.Platform,
+		RoomID:      s.RoomID,
+		Name:        s.Name,
+		Title:       s.Title,
+		AvatarURL:   s.AvatarURL,
+		CoverURL:    s.CoverURL,
+		BackdropURL: s.BackdropURL,
+		Category:    s.Category,
+		Viewers:     s.Viewers,
+		Live:        s.Live,
+		FollowedAt:  time.Now(),
 	}}, a.Follows...)
 	a.toastTone(fmt.Sprintf("已关注 %s", s.Name), toastSuccess)
 	a.markDirty()
@@ -115,15 +120,16 @@ func (a *App) toggleFollow(s Streamer) {
 // followStreamer 把关注记录还原成卡片/面板要的 Streamer。
 func followStreamer(r FollowRecord) Streamer {
 	return Streamer{
-		Platform:  r.Platform,
-		RoomID:    r.RoomID,
-		Name:      r.Name,
-		Title:     r.Title,
-		AvatarURL: r.AvatarURL,
-		CoverURL:  r.CoverURL,
-		Category:  r.Category,
-		Viewers:   r.Viewers,
-		Live:      r.Live,
+		Platform:    r.Platform,
+		RoomID:      r.RoomID,
+		Name:        r.Name,
+		Title:       r.Title,
+		AvatarURL:   r.AvatarURL,
+		CoverURL:    r.CoverURL,
+		BackdropURL: r.BackdropURL,
+		Category:    r.Category,
+		Viewers:     r.Viewers,
+		Live:        r.Live,
 	}
 }
 
@@ -471,12 +477,16 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed *atom
 	// patch 只描述「查到了什么」，写回统一在 win.Update 里做：主路径和
 	// fallback 的字段来源不同，收束成一个闭包，写回那段就不必分叉。
 	var patch func(*FollowRecord)
+	// meta 是平台这一轮回的房间元数据（可能没有）。它比 FollowRecord 多
+	// 几个字段，尤其是主播背景图——播放页的黑边底只认它。
+	var meta Streamer
 	if infoer, isInfoer := provider.(live.RoomInfoer); isInfoer {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		room, err := infoer.RoomInfo(ctx, r.RoomID)
 		cancel()
 		if err == nil {
 			patch = func(f *FollowRecord) { applyRoomInfo(f, room) }
+			meta = streamerFromRoomInfo(room)
 		}
 	}
 	if patch == nil {
@@ -497,6 +507,12 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed *atom
 			updated.Add(1)
 		} else {
 			failed.Add(1)
+		}
+		// 元数据也交给会话与观测墙：一条关注刷新是**唯一**会周期性地把
+		// 平台真相拉回来的路径，主播换了背景图/封面只有这里会知道。
+		// 只写关注记录的话，播放页那一份永远停在第一次见到它的样子。
+		if meta.Platform != "" {
+			a.applyRoomMeta(meta)
 		}
 	})
 }
@@ -524,25 +540,12 @@ func (a *App) writeFollowStatus(platform, roomID string, patch func(*FollowRecor
 }
 
 // applyRoomInfo 用房间信息覆盖关注记录；上游没给的字段保留原值。
+//
+// 字段搬运本身在 patchFollowFrom 里——它和 applyRoomMeta 写的是同一份东西，
+// 两处各写一遍就会漂：一处加了背景图、另一处忘了，症状正是「有的入口有
+// 模糊底、有的没有」。
 func applyRoomInfo(f *FollowRecord, room live.Room) {
-	if room.Nickname != "" {
-		f.Name = room.Nickname
-	}
-	if room.Title != "" {
-		f.Title = room.Title
-	}
-	if room.Avatar != "" {
-		f.AvatarURL = room.Avatar
-	}
-	if room.Cover != "" {
-		f.CoverURL = room.Cover
-	}
-	if room.Area != "" {
-		f.Category = room.Area
-	}
-	if room.Viewers > 0 {
-		f.Viewers = int(room.Viewers)
-	}
+	patchFollowFrom(f, streamerFromRoomInfo(room))
 	f.Live = room.Live
 }
 
@@ -551,14 +554,35 @@ func applyRoomInfo(f *FollowRecord, room live.Room) {
 // 取流接口只给昵称、标题、头像和直播状态：人气和封面它没有，这两个字段
 // 保持刷新前的值（取流这条分支同样不写 viewers）。
 func applyStreamInfo(f *FollowRecord, s live.Stream) {
-	if s.Nickname != "" {
-		f.Name = s.Nickname
+	patchFollowFrom(f, streamerFromStream("", s))
+	f.Live = s.Live
+}
+
+// patchFollowFrom 把一份房间元数据里**有值**的字段写进关注记录。
+//
+// 空值不算「有」：平台没给的字段必须保留原值，否则一次字段缺失的返回
+// 就把关注行的封面、标题一起抹掉。Live 不在这里——它是「这一轮查到的
+// 状态」，调用方各自决定要不要写（取流那条只升不降）。
+func patchFollowFrom(f *FollowRecord, s Streamer) {
+	if s.Name != "" {
+		f.Name = s.Name
 	}
 	if s.Title != "" {
 		f.Title = s.Title
 	}
-	if s.Avatar != "" {
-		f.AvatarURL = s.Avatar
+	if s.AvatarURL != "" {
+		f.AvatarURL = s.AvatarURL
 	}
-	f.Live = s.Live
+	if s.CoverURL != "" {
+		f.CoverURL = s.CoverURL
+	}
+	if s.BackdropURL != "" {
+		f.BackdropURL = s.BackdropURL
+	}
+	if s.Category != "" {
+		f.Category = s.Category
+	}
+	if s.Viewers > 0 {
+		f.Viewers = s.Viewers
+	}
 }
