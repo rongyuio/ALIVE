@@ -14,8 +14,6 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 - `third_party/mygo/docs/ui/testing.md` —— Tester。真窗口 e2e 看 `third_party/mygo/docs/plugins/automation.md`。
 - 某个 API 在钉住的版本（见 `go.mod`）里存不存在、签名是什么：读 `third_party/mygo/ui/` 源码或 `go doc`。
 
-**现有代码不是标准。** 仓库里带着不合规矩的遗留，改到哪改对哪，别拿「代码里本来就是这样」当依据。
-
 **`third_party/mygo` 不是上游原样。** 它被改过：5 个文件改、20 个文件新增。逐文件的原因和升级办法在 [doc/reference/mygo.md](doc/reference/mygo.md)。
 
 ## 硬线
