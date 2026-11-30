@@ -257,3 +257,84 @@ func TestNoPowerShellSkipsVendored(t *testing.T) {
 		t.Fatalf("third_party 与 build 不该被扫：%v", got)
 	}
 }
+
+// 反例：版本号涨了、CHANGELOG 没跟上，判据必须真的红。
+// 这是最容易忘的一步——改 mygo.json 是一行，写说明是一段。
+func TestChangelogVersionRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "mygo.json", `{"name": "ALIVE", "version": "0.2.5"}`)
+	writeFile(t, root, "CHANGELOG.md", "# 更新记录\n\n## 0.2.4\n\n上一版的说明。\n")
+	got, err := checkChangelogVersion(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding（0.2.5 没有说明）, got %d: %v", len(got), got)
+	}
+	if got[0].Rule != "changelog-version" || got[0].File != "CHANGELOG.md" {
+		t.Errorf("finding 不对：%v", got[0])
+	}
+}
+
+// 文件整个不在也算红：没有它就没有发版说明，客户端更新窗口会是空的。
+func TestChangelogMissingRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "mygo.json", `{"version": "0.2.4"}`)
+	got, err := checkChangelogVersion(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Rule != "changelog-version" {
+		t.Fatalf("want 1 finding（文件不存在）, got %d: %v", len(got), got)
+	}
+}
+
+// 标题在、内容是空的也是红：空说明和没说明对用户是同一件事。
+func TestChangelogEmptySectionRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "mygo.json", `{"version": "0.2.4"}`)
+	writeFile(t, root, "CHANGELOG.md", "## 0.2.4\n\n## 0.2.3\n\n旧的。\n")
+	got, err := checkChangelogVersion(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding（空的一节）, got %d: %v", len(got), got)
+	}
+	if got[0].Line != 1 {
+		t.Errorf("报错要指向那个空标题，line = %d", got[0].Line)
+	}
+}
+
+// 正例：Keep a Changelog 的写法也要认，否则引一份标准格式就红。
+func TestChangelogVersionGreen(t *testing.T) {
+	for _, body := range []string{
+		"## 0.2.4\n\n说明。\n",
+		"## [0.2.4]\n\n说明。\n",
+		"## [0.2.4] - 2026-11-30\n\n说明。\n",
+		"## v0.2.4\n\n说明。\n",
+	} {
+		root := t.TempDir()
+		writeFile(t, root, "mygo.json", `{"version": "0.2.4"}`)
+		writeFile(t, root, "CHANGELOG.md", "# 更新记录\n\n"+body+"\n## 0.2.3\n\n旧的。\n")
+		got, err := checkChangelogVersion(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 0 {
+			t.Errorf("%q 是合法的一节，不该报：%v", body, got)
+		}
+	}
+}
+
+// 没有 mygo.json 就没有这条判据的对象（别的仓库、别的工具链），不该报。
+func TestChangelogNoManifestGreen(t *testing.T) {
+	root := t.TempDir()
+	got, err := checkChangelogVersion(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("没有 mygo.json 时不该报：%v", got)
+	}
+}

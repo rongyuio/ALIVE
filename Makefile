@@ -176,7 +176,7 @@ race:
 
 # 出处表跟着规则走：AGENTS.md 与每份规则文档各带自己那张，判据认一个集合。
 # 这份清单就是「规矩住在哪」，加一份文档就加一项。
-AGENTS_PROSE = docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,CODING_STANDARDS.md
+AGENTS_PROSE = docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,docs/conventions/release.md,CODING_STANDARDS.md
 
 agents-check:
 	@go run ./tools/agentscheck -prose '$(AGENTS_PROSE)'

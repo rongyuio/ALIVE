@@ -44,7 +44,7 @@ make build     # 打包到 build/windows-amd64/
 make check     # 提交前跑
 ```
 
-发版：打 `v*` tag，CI 建草稿 release 并上传签名产物；本地 `make build` 需要
+发版：改 `mygo.json` 的 `version` 与 `CHANGELOG.md` 的对应一节，打 `v*` tag，CI 校验两者一致后建草稿 release 并上传签名产物，看一眼再发布。细则见 [docs/conventions/release.md](docs/conventions/release.md)。本地 `make build` 需要
 `MYGO_UPDATER_PRIVATE_KEY` 才会产出更新文件。
 
 ## 排障

@@ -77,7 +77,7 @@ jobs:
       # Makefile 的目标集也要双向一致（make agents-check）。出处表现在分散在
       # AGENTS.md 与各份规则文档里，判据认一个集合。
       - name: agents-check
-        run: go run ./tools/agentscheck -prose 'docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,CODING_STANDARDS.md'
+        run: go run ./tools/agentscheck -prose 'docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,docs/conventions/release.md,CODING_STANDARDS.md'
 
       # 能被一条命令证伪的规矩：反向依赖、平台分支、落盘路径、密钥形态。
       # 判据在 tools/rulescheck，和 make rules-check 是同一条命令。
