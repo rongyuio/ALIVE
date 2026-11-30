@@ -1,0 +1,35 @@
+# Coding Standards
+
+这份是 **review 时**读的，不是实现时读的。实现面要读的东西在 `AGENTS.md` 的「先读什么」和它的分支指针里——实现者的上下文最贵，不该背标准。
+
+## 已经由工具保证的，不要写成 review 意见
+
+| 保证的事 | 谁在保证 |
+|---|---|
+| 格式与 import 形状 | `tools/gofmtcheck`（`make fmt-check`） |
+| 构建值逃逸（`ui.Element` / `ui.Context` / `*Parts` 进结构体、包变量、goroutine） | `go tool mygo vet .` |
+| 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态 | `make rules-check` |
+| 规矩文档的路径与出处、`make help` 与目标集一致 | `make agents-check` |
+| lint 规则 | `make lint` |
+
+工具已经红的，review 不重复报。工具管不到、而人眼能看出违反的，才算**硬违规**。
+
+## 判断题（写进报告时标注为判断题）
+
+- 命名是否说得清它在做什么；说不清，多半是设计含糊
+- 一个改动是否横跨了本该分开的几件事
+- 注释密度：只有代码说不清的地方才配得上注释
+- 是否只测外部行为，而不是测实现细节
+- 是否与周边风格一致——不一致要看是遗留还是走偏
+- 平台细节、协议细节有没有漏进不该在的层
+
+## 本仓库的硬违规（工具之外）
+
+- 协议代码进了 `internal/ui`：实现协议本身（请求、解析、签名、重试），而不是消费类型
+- `internal/playback` 里出现 headers / 尺寸 / alpha 之外的逻辑
+- 用户可见的失败只写进日志，界面拿不到状态
+- 新增依赖没有在 issue 里显式批准
+
+## 细则在哪
+
+UI、测试、产物与落盘、边界、提交与交付 → `docs/conventions/` 下五份文档。MyGo 框架的 UI 规则 → 官方技能 `.agents/skills/mygo-maintenance/SKILL.md`，本仓库不复制。
