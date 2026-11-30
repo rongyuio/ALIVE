@@ -1083,6 +1083,30 @@ func (a *App) scheduleSwap(reason string) {
 	go a.runHotSwap(sess, req, reason)
 }
 
+// hotSwapPlaybackOptions 是断流换地址时新开一路的选项。
+//
+// 字段和 startNativePlayback 建的那一份一致：换上去的这一路会接替成为当前
+// 在播的引擎，engine.open / engine.close / engine.destroy 三条日志都要能回答
+// 「哪一间房、哪一轮、什么角色」。少了身份字段，断流重连开出来的每一路在
+// 日志里都是匿名引擎——出故障时最需要查的正是这条路径。
+//
+// 和墙上的 wallPlaybackOptions 唯一的差别是 NoBackBuffer：墙一屏最多 12 路，
+// 播放页只有一路。（实测直播按 1× 供片，demuxer 缓存本身就只占 0.1–0.3MB，
+// 关不关回退缓存对内存没有可测差别，所以播放页不关。）
+func hotSwapPlaybackOptions(sess playbackSession, v live.Variant) playback.Options {
+	return playback.Options{
+		Headers:     v.Headers,
+		Width:       v.Width,
+		Height:      v.Height,
+		FrameRate:   v.FrameRate,
+		StartSilent: true,
+		Key:         sess.log.room,
+		Session:     sess.log.session,
+		Role:        "player",
+		MPVLog:      mpvLogLevel(),
+	}
+}
+
 // runHotSwap 在后台取一条新地址、开好第二路，等它出图再交给主线程换上去。
 //
 // 新的一路先出图再切换，所以屏幕上不会经过加载态；切换那一刻画面是连续的，
@@ -1139,12 +1163,9 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 	//
 	// StartSilent 是必须的：下面等的是「新路出了画面 / 出了声音」，那本身就
 	// 证明它已经在出声。不带它，新路从 loadfile 起就是 mpv 默认的 100% 音量，
-	// 等 adoptSwap 第一次 SetVolume 时已经晚了——每次续期都会有两路叠音，
+	// 等 adoptSwap 第一次 SetVolume 时已经晚了——每次换地址都会有两路叠音，
 	// 用户静音时也漏，画面 8 秒不出就响满 8 秒。
-	e, err := openNative(context.Background(), selected.URL, playback.Options{
-		Headers: selected.Headers, Width: selected.Width, Height: selected.Height, FrameRate: selected.FrameRate,
-		StartSilent: true,
-	})
+	e, err := openNative(context.Background(), selected.URL, hotSwapPlaybackOptions(sess, selected))
 	if err != nil {
 		fail(err)
 		return
