@@ -220,6 +220,8 @@ func (p *bilibiliProvider) biliStreamSkeleton(ctx context.Context, roomID string
 		Nickname: room.Nickname,
 		Avatar:   room.Avatar,
 		Live:     room.Live,
+		// 背景图只有房间信息这条路有：目录和搜索接口都不下发它。
+		Background: room.Background,
 	}
 	if !room.Live {
 		return out, nil, nil
