@@ -1,0 +1,179 @@
+// Command rulescheck 检查那些「能被一条命令证伪」的规矩。
+//
+// 判据只写在这一处。Makefile、CI、git 钩子都调同一个程序——各写一份排除
+// 列表就会分叉，分叉的表现是「本地过了，CI 红」。
+//
+// 用法（仓库根）：
+//
+//	go run ./tools/rulescheck          # 跑全部判据
+//	go run ./tools/rulescheck -list    # 列出判据名与它管什么
+//	go run ./tools/rulescheck -root .  # 指定仓库根（测试用）
+package main
+
+import (
+	"flag"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Finding 是一条判据的结论。File 用仓库相对路径、斜杠分隔。
+type Finding struct {
+	Rule string
+	File string
+	Line int
+	Msg  string
+}
+
+func (f Finding) String() string {
+	if f.Line > 0 {
+		return fmt.Sprintf("%s:%d: [%s] %s", f.File, f.Line, f.Rule, f.Msg)
+	}
+	return fmt.Sprintf("%s: [%s] %s", f.File, f.Rule, f.Msg)
+}
+
+type rule struct {
+	name string
+	doc  string
+	run  func(root string) ([]Finding, error)
+}
+
+var rules = []rule{
+	{"reverse-dep", "internal/* 不得 import internal/ui", checkReverseDep},
+	{"color-literal", "internal/ui 不在颜色位置上写字面量，令牌来自 internal/theme", checkColorLiteral},
+	{"platform-branch", "只有 Windows：我们的代码不留别的平台的构建约束与分支", checkPlatformBranch},
+	{"appdir-only", "落盘路径只经 internal/appdir", checkAppDir},
+	{"test-no-sleep", "测试里不许 time.Sleep，时间只走 tt.Advance", checkTestSleep},
+	{"no-secret", "密钥形态（sk- / ghp_ / 私钥块 / Bearer）不进仓库", checkSecrets},
+}
+
+func main() {
+	root := flag.String("root", ".", "仓库根")
+	list := flag.Bool("list", false, "列出判据名与它管什么")
+	flag.Parse()
+
+	if *list {
+		for _, r := range rules {
+			fmt.Printf("%-14s %s\n", r.name, r.doc)
+		}
+		return
+	}
+
+	var all []Finding
+	for _, r := range rules {
+		found, err := r.run(*root)
+		if err != nil {
+			fmt.Printf("rulescheck: %s: %v\n", r.name, err)
+			os.Exit(2)
+		}
+		all = append(all, found...)
+	}
+
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].File != all[j].File {
+			return all[i].File < all[j].File
+		}
+		if all[i].Line != all[j].Line {
+			return all[i].Line < all[j].Line
+		}
+		return all[i].Rule < all[j].Rule
+	})
+	for _, f := range all {
+		fmt.Println(f)
+	}
+	if len(all) > 0 {
+		fmt.Printf("\n%d 处违规。判据在 tools/rulescheck——别在别处另写一份。\n", len(all))
+		os.Exit(1)
+	}
+	fmt.Printf("rules-check ok：%d 条判据\n", len(rules))
+}
+
+// checkReverseDep：internal/* 只许被 main.go 与 internal/ui 依赖，反向的
+// `internal/x` import `internal/ui` 一个都不许。依赖方向的规矩要能被一条
+// 命令证伪，否则它只是一句好听话。
+func checkReverseDep(root string) ([]Finding, error) {
+	module, err := modulePath(root)
+	if err != nil {
+		return nil, err
+	}
+	uiImport := module + "/internal/ui"
+
+	var out []Finding
+	err = walkGo(root, func(abs, rel string) error {
+		if !strings.HasPrefix(rel, "internal/") || strings.HasPrefix(rel, "internal/ui/") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, abs, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if path != uiImport && !strings.HasSuffix(path, "/internal/ui") {
+				continue
+			}
+			out = append(out, Finding{
+				Rule: "reverse-dep",
+				File: rel,
+				Line: fset.Position(imp.Pos()).Line,
+				Msg:  "internal/* 不得 import " + path + "（依赖只朝一个方向：main.go → internal/ui → 其余）",
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// modulePath 读 go.mod 的 module 行。用它的前缀而不是硬编码 "alive"：
+// 判据写在仓库里，就不该假设仓库叫什么。
+func modulePath(root string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "module "); ok {
+			return strings.TrimSpace(rest), nil
+		}
+	}
+	return "", fmt.Errorf("go.mod 里没有 module 行")
+}
+
+// skipDir：不归这些判据管的目录。只写在这一处。
+var skipDir = map[string]bool{
+	".git": true, ".tmp": true, ".mygo": true, "build": true, "third_party": true, "node_modules": true,
+}
+
+// walkGo 遍历 root 下所有 .go 文件，回调拿到绝对路径与斜杠分隔的相对路径。
+func walkGo(root string, fn func(abs, rel string) error) error {
+	base, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != base && skipDir[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
+		}
+		return fn(path, filepath.ToSlash(rel))
+	})
+}

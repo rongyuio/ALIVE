@@ -1,0 +1,34 @@
+#!/bin/sh
+# 推送前一道：拦住改写远端历史，以及删掉受保护的引用。
+#
+# 这是减速带，不是防线——`git push --force --no-verify` 就绕过去了。真正的防线在
+# 远端：main 的分支保护（必需检查 check、禁强推、禁删除、管理员也绕不过）与
+# v* 标签的 ruleset。这一道的价值是让「手滑」变成「看得见」。
+#
+# 判据：远端已有的提交必须是本地这次要推的提交的祖先，否则就是改写历史。
+# 不拦普通的「合并完把特性分支删掉」——那是正常收尾。
+
+zero=0000000000000000000000000000000000000000
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+	if [ "$local_sha" = "$zero" ]; then
+		case "$remote_ref" in
+		refs/heads/main|refs/tags/v*)
+			echo "pre-push: 拒绝删除 $remote_ref（受保护）。" >&2
+			exit 1
+			;;
+		esac
+		continue
+	fi
+
+	# 远端还没有这个引用：新分支或新标签，不是改写。
+	[ "$remote_sha" = "$zero" ] && continue
+
+	if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+		echo "pre-push: $remote_ref 会被改写——远端的 $remote_sha 不是 $local_sha 的祖先。" >&2
+		echo "不强推、不改写历史：先把远端的提交拉回来，在你自己的分支上重新排。" >&2
+		exit 1
+	fi
+done
+
+exit 0

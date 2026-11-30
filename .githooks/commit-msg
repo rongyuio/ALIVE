@@ -1,10 +1,16 @@
 #!/bin/sh
-# 提交信息挂钩：一次提交只做一件事。
+# 提交信息挂钩：一次提交只做一件事，并且说清它是什么事。
 #
 # 为什么这条不在 pre-commit：判据要读提交信息的 type，而 pre-commit 那一刻
 # 信息还没写。commit-msg 是唯一同时拿得到「暂存了什么」和「说了什么」的地方。
 #
-# 为什么只管 fix：`feat:` 一次动十几个文件是常态（新功能本来就横跨几层）；
+# 本文件有两组判据，都和 CI 的 commit messages 那一步对齐：
+#   1. 格式：`type: 中文描述`，且不带 [skip ci]；
+#   2. 颗粒度：`fix:` 一次不超过 3 个文件。
+# CI 上跑同一组格式判据，是因为钩子要手动 `make hooks` 才装——没装的人不该
+# 因此就逃掉。
+#
+# 为什么颗粒度只管 fix：`feat:` 一次动十几个文件是常态（新功能本来就横跨几层）；
 # `fix:` 跨很多文件几乎必然是几件事塞在一起——5b129a9 那次 46 个文件，把
 # 表面过渡、起播音量、列表续取合成了一个提交。
 #
@@ -12,6 +18,38 @@
 
 msg_file=$1
 subject=$(head -1 "$msg_file")
+
+# 合并、revert、fixup/squash 的自动信息不归这里管。
+case "$subject" in
+Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+fail=0
+
+if grep -q '\[skip ci\]' "$msg_file"; then
+	echo "提交信息里不许写 [skip ci]：要跳过 CI 就先说清为什么，而不是把检查关掉。" >&2
+	fail=1
+fi
+
+case "$subject" in
+feat:\ *|fix:\ *|docs:\ *|refactor:\ *|test:\ *|chore:\ *) ;;
+*)
+	echo "提交信息要写成 \`type: 中文描述\`，type 是 feat / fix / docs / refactor / test / chore 之一。" >&2
+	fail=1
+	;;
+esac
+
+# 描述要是中文：至少有一个非 ASCII 字节。LC_ALL=C 下按字节判断，不依赖 locale。
+if ! LC_ALL=C grep -q '[^ -~]' "$msg_file"; then
+	echo "提交信息的描述要写中文，别只写英文。" >&2
+	fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+	echo "" >&2
+	echo "这一条被拒了：$subject" >&2
+	exit 1
+fi
 
 case "$subject" in
 fix:*) ;;

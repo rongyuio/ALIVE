@@ -96,6 +96,12 @@ var (
 // 做不成常量令牌；解析这一步住在 theme 里，internal/ui 就只剩「取令牌」。
 func HexColor(hex string) ui.Color { return ui.Hex(hex) }
 
+// HexOf 把令牌写回 "#rrggbb" 的 CSS 字符串，是 HexColor 的反向。
+//
+// 只收 CSS 字符串的接口（mygo.WindowOptions.BackgroundColor 就是这种）在这里
+// 取色，internal/ui 就不必自己拼十六进制、也不会重新写出一份颜色字面量。
+func HexOf(c ui.Color) string { return hexOf(c) }
+
 // ---------------------------------------------------------------- 压在画面上的墨
 
 // 播放器和弹幕面板浮在视频/封面上，那里的颜色不能跟配色走：
