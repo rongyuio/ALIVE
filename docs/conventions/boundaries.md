@@ -34,8 +34,15 @@ cookie、token、签名都不进。诊断包只打包已经脱敏的产物——
 
 别为 macOS/Linux 写分支，也别引 cgo。这条由 `make rules-check` 保证：我们的代码里出现 `import "C"` 或 darwin/linux 分支就会红。
 
+## 构建动作写在 Go 里，不写 PowerShell
+
+仓库自有代码里不再有 PowerShell：构建动作在 `tools/buildkit` 的子命令里，Makefile 只做一行薄封装。`third_party/` 是上游、`build/` 与 `.tmp/` 是产物，都不归这条管。注释里讲历史不算违规——那是教材。
+
+这条由 `make rules-check` 保证：`.ps1` 脚本出现即红，Makefile 的 recipe 行里出现 PowerShell 语法也会红。
+
 ## 出处
 
 | 规矩 | 一手出处 |
 |---|---|
 | 诊断包只打包已经脱敏的产物 | `internal/support/bundle.go:3「它只打包已经脱敏的产物，绝不读取 state.json 或登录态文件」` |
+| 构建动作写在 Go 里 | `tools/rulescheck/rules.go:330「checkNoPowerShell：仓库自有代码里不再有 PowerShell 实现」` |

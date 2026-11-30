@@ -309,3 +309,79 @@ func checkSecrets(root string) ([]Finding, error) {
 	})
 	return out, err
 }
+
+// powerShellSyntax 是 Makefile recipe 里不许出现的 PowerShell 形态。
+// 每条都对应迁移前的真实写法：环境变量赋值、建目录、删目录、查命令、
+// 输出、判存在、以及直接调 .ps1。
+var powerShellSyntax = []struct {
+	re  *regexp.Regexp
+	why string
+}{
+	{regexp.MustCompile(`\$env:`), "PowerShell 环境变量赋值；用 buildkit run -env"},
+	{regexp.MustCompile(`\bNew-Item\b`), "PowerShell 建目录；用 buildkit run -socket-dir"},
+	{regexp.MustCompile(`\bRemove-Item\b`), "PowerShell 删目录；用 buildkit clean"},
+	{regexp.MustCompile(`\bGet-Command\b`), "PowerShell 查命令；用 buildkit preflight"},
+	{regexp.MustCompile(`\bWrite-Output\b`), "PowerShell 输出；用 echo"},
+	{regexp.MustCompile(`\bTest-Path\b`), "PowerShell 判存在；逻辑进 Go 工具"},
+	{regexp.MustCompile(`\bpwsh(\.exe)?\b`), "调用了 pwsh；SHELL 是 sh"},
+	{regexp.MustCompile(`\.ps1\b`), "引用了 PowerShell 脚本；构建动作在 Go 工具里"},
+}
+
+// checkNoPowerShell：仓库自有代码里不再有 PowerShell 实现。
+//
+// 范围与 skipDir 一致：third_party 是上游、build 与 .tmp 是产物。注释行跳过——
+// 讲历史与踩过的坑是有价值的教材，只有真的会执行的代码才算违规。
+func checkNoPowerShell(root string) ([]Finding, error) {
+	base, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	err = filepath.WalkDir(base, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		if d.IsDir() {
+			if p != base && skipDir[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, rerr := filepath.Rel(base, p)
+		if rerr != nil {
+			return rerr
+		}
+		rel = filepath.ToSlash(rel)
+
+		// 脚本文件本身：出现即违规，不用看内容。
+		if strings.EqualFold(filepath.Ext(d.Name()), ".ps1") {
+			out = append(out, Finding{"no-powershell", rel, 1, "仓库自有代码里不再有 PowerShell 脚本；构建动作进 tools/buildkit"})
+			return nil
+		}
+
+		// Makefile 只看 recipe 行（以 tab 开头）与变量定义，注释行不算。
+		if d.Name() != "Makefile" {
+			return nil
+		}
+		raw, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if !strings.HasPrefix(line, "\t") && !strings.Contains(line, ":=") && !strings.Contains(line, "?=") {
+				continue
+			}
+			for _, pat := range powerShellSyntax {
+				if pat.re.MatchString(line) {
+					out = append(out, Finding{"no-powershell", rel, i + 1, pat.why})
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
