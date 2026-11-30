@@ -55,7 +55,7 @@ func (t *douyinTierStream) douyinIsHEVC() bool {
 }
 
 // douyinVariantCodec 把 sdk_params.VCodec 归一成播放层认的编码名。
-// 识别不了时返回空串，转封装层仍按 H.264 处理。
+// 识别不了时返回空串，空串按「不是 HEVC」处理（见 douyinIsHEVC）。
 func douyinVariantCodec(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "h264", "264", "avc", "avc1":
@@ -73,8 +73,8 @@ func douyinVariantCodec(raw string) string {
 //
 // 网页端就是这么做的：fetch 一条 FLV 连续流喂给 MSE，边收边解边出帧，没有分片边界，
 // 收到第一个关键帧就能显示。我们曾经在同档有 HLS 时优先选 HLS，理由是为 Media
-// Foundation「省去不必要的重新切片」——那是代理时代的取舍。自解码路径下 ffmpeg
-// 直接读 FLV 就行，不需要切片；而 HLS 要先解包 master（抖音有的房间套三层），再按
+// Foundation「省去不必要的重新切片」——那是代理时代的取舍，代理层已经拆掉。
+// 现在 mpv 直读 FLV，不需要切片；而 HLS 要先解包 master（抖音有的房间套三层），再按
 // 分片节奏吐数据，两头都更慢。
 //
 // 只有 FLV 缺失时才退回 HLS。

@@ -328,7 +328,7 @@ func biliTierVariant(roomID string, tier biliTier, desc map[int64]string, u bili
 
 // biliStreamHeaders 是回源要带的头。
 //
-// m3u8 本身不带 Referer 也能拉到，但里面的 .ts 分片会 403——ffmpeg 拉到
+// m3u8 本身不带 Referer 也能拉到，但里面的 .ts 分片会 403——播放器拉到
 // 播放列表后卡在第一个分片上，表现就是播几秒就停。UA 一起给，CDN 会看它。
 func biliStreamHeaders(roomID string) []string {
 	return []string{

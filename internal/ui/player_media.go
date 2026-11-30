@@ -32,8 +32,8 @@ type playerMedia struct {
 	// 结果，由接纳回调负责把它们的资源关掉。
 	seq int
 	// cancel / ctx 是这一轮起播的寿命：换房间、换档位、换线路、离开播放页都会
-	// 取消它，后台还在取流或起 ffmpeg 的 goroutine 据此提前收手。
-	// 这个 context 没有启动 deadline，贯穿播放；换档或退出时旧 ffmpeg 应随它停止。
+	// 取消它，后台还在取流或起播放器的 goroutine 据此提前收手。
+	// 这个 context 没有启动 deadline，贯穿播放；换档或退出时旧播放器应随它停止。
 	cancel      context.CancelFunc
 	ctx         context.Context
 	win         *mygo.Window
@@ -225,7 +225,7 @@ func (m *playerMedia) up() live.Variant {
 // 再短会被解码抖动误伤。
 const stalledThreshold = 1500 * time.Millisecond
 
-// streamFetchBudget 是取流的预算。转封装有自己的一套等待，不占这个预算。
+// streamFetchBudget 是取流的预算。取流只管到拿到地址为止；首帧等待不占这个预算。
 const streamFetchBudget = 40 * time.Second
 
 // firstFramePollInterval 只在等待首帧时驱动画面检查，首帧后交还播放器调度。
@@ -268,7 +268,7 @@ func (s playbackSession) expired() bool {
 
 // cancelSession 结束当前这一轮起播。
 //
-// ctx 取消后，后台取流与起 ffmpeg 的 goroutine 会自行收手；已经就绪但还没
+// ctx 取消后，后台取流与起播放器的 goroutine 会自行收手；已经就绪但还没
 // 交出去的那一路，会在接纳回调里被判过期后关掉自己。
 //
 // **同时清掉热切换的在途闸门。** 闸门一端立起来、另一端只在对得上号的
@@ -681,7 +681,7 @@ func (a *App) adoptLiveSession(s *roomSession) {
 	m.log.event().Str(diag.Event, diag.EvSessionBegin).Str("cause", "adopt").Msg("接管已在播的一路")
 }
 
-// startStream 取流 → 转封装 → 播放器 →（按需）弹幕。
+// startStream 取流 → 播放器 →（按需）弹幕。
 //
 // keepDanmaku 为 true 时保留已有的弹幕连接：换清晰度、换线路都不该
 // 把聊天打断——画面和弹幕是两条独立的路。
@@ -708,7 +708,7 @@ func (a *App) startStream(keepDanmaku bool) {
 		return
 	}
 
-	// 新的一轮：停掉旧画面（两路 ffmpeg 同时拉会抢带宽，播放器也会争硬件
+	// 新的一轮：停掉旧画面（两路播放器同时拉会抢带宽，播放器也会争硬件
 	// 解码器），取消上一轮的后台工作，再记下这一轮的关联 ID 与起点。
 	// 焦点会话一定存在：openRoom / setFocus 已经建好它。
 	sess := a.beginSession("取流")
@@ -770,7 +770,7 @@ func (a *App) startStream(keepDanmaku bool) {
 			Str(diag.URLHost, diag.Host(selected.URL)).
 			Msg("取流完成")
 
-		// 房间详情先上屏：标题、头像、是否在播都不依赖转封装
+		// 房间详情先上屏：标题、头像、是否在播都不依赖取流
 		a.applyMedia(sess, func() {
 			if a.media.session() != nil {
 				a.media.session().stream = info
@@ -2108,7 +2108,7 @@ func almostEqual(a, b float64) bool {
 // ---------------------------------------------------------------- 可替换的边界
 //
 // 下面这几个变量是起播流程唯一的外部接触面。抽出来只为让「过期回收」「打开
-// 失败」「代理回退」「按需档位」能在测试里用假的转封装 / 播放器 / 平台验到；
+// 失败」「按需档位」能在测试里用假的播放器 / 平台验到；
 // 生产实现就是它们右边的那个调用。
 
 // openNative 是播放引擎的接入口；测试里替换。

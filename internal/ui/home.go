@@ -140,7 +140,7 @@ type App struct {
 	// 窗口不在"这个状态才断言得了——miniOpen 此时必须报没开。窗口在不在看
 	// Mini，模式开没开看它。
 	pipOn bool
-	// media 是播放页的媒体层：转封装 + 播放器 + 弹幕连接。
+	// media 是播放页的媒体层：取流 + 播放器 + 弹幕连接。
 	// 它们要跨帧活着，所以挂在 App 上而不是视图里。
 	media playerMedia
 
