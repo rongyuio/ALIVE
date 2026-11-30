@@ -1810,8 +1810,6 @@ func (a *App) resetDanmuHistory() {
 	a.panelSeen = 0
 	a.panelPending = 0
 	a.danmuLanes = nil
-	a.danmuPos = 0
-	a.danmuStill = 0
 	a.danmuLast = time.Time{}
 }
 
