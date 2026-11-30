@@ -1,7 +1,7 @@
 {
   "name": "ALIVE",
   "identifier": "io.github.rongyuio.alive",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "out": "build",
   "resources": [
     "third_party/mpv/bin/libmpv-2.dll"
