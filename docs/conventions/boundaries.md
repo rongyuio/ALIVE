@@ -16,7 +16,9 @@
 
 ## 别改 third_party/mygo 的补丁而不知道自己在改什么
 
-先读 `doc/reference/mygo.md`。升级 MyGo 时那 25 个文件要一起核对。`go tool mygo migrate-ui .` 在 third_party 里还会列 14 个上游文件——那是上游的账，别顺手修。
+先读 `doc/reference/mygo.md`——它逐组列了本地改了什么、为什么、升级时怎么办。「改了哪些文件」那个数字只在那份文档里，这儿不抄一份。升级 MyGo（`0.x` 的 minor bump 也算）时按它逐组核对，并读 `third_party/mygo/docs/ui/migration.md`。
+
+`go tool mygo migrate-ui .` 在 third_party 里还会列 14 个上游文件——那是上游的账，别顺手修。
 
 ## 别引依赖来解决框架已有的问题
 
@@ -32,7 +34,9 @@ cookie、token、签名都不进。诊断包只打包已经脱敏的产物——
 
 ## 只有 Windows 是目标平台
 
-别为 macOS/Linux 写分支，也别引 cgo。这条由 `make rules-check` 保证：我们的代码里出现 `import "C"` 或 darwin/linux 分支就会红。
+别为 macOS/Linux 写分支，也别引 cgo。平台分支由 `make rules-check` 保证：构建约束、`runtime.GOOS` 的比较、`switch` 里的字符串分支，三种形态都算。
+
+挡住 `import "C"` 的不是它，是编译器：没有 C 工具链，`make vet` / `make build` 直接编不过。所以 cgo 不需要一条判据，它不需要人去记得。
 
 ## 构建动作写在 Go 里，不写 PowerShell
 
