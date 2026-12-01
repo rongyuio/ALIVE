@@ -44,16 +44,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # libmpv 与 NSIS 都落在 %LOCALAPPDATA%\mygo 下，每次新 runner 都要重取
-      # （116MB + 安装器工具链）。mygo-plugin.json 变了才需要新库，所以键它；
-      # NSIS 的版本跟 go.mod 钉的 CLI 走，键 go.sum。
-      - name: Cache mygo's downloads
+      # libmpv 是构建输入（116MB），NSIS 是安装器工具链，两者都是新 runner 上
+      # 要重新弄的东西：前者从上游取（~30MB 的 7z），后者由 CLI 取。
+      # libmpv 只在 fetch_mpv.go 里的地址/哈希变了才需要重取，所以键它。
+      - name: Cache the build inputs
         uses: actions/cache@v6
         with:
           path: |
-            ~\AppData\Local\mygo\natives
+            resources/libmpv-2.dll
             ~\AppData\Local\mygo\nsis-*
-          key: mygo-${{ hashFiles('internal/playback/mygo-plugin.json', 'go.sum') }}
+          key: mpv-${{ hashFiles('tools/buildkit/fetch_mpv.go', 'go.sum') }}
 
       # 判据在 tools/gofmtcheck：排除 third_party / .tmp / .mygo / build 的规则
       # 只写在那里。这里不再手写 `gofmt -l .` —— 那是另一份判据，会分叉。
@@ -135,8 +135,12 @@ jobs:
         run: go test -tags mock ./... -race -count=1
 
       # 打包门，对应 make build。之前只编译不打包，于是「资源缺了」「安装器做
-      # 不出来」要到打 tag 才发现——而 tag 的 ruleset 禁删除禁更新。这里跑一遍
-      # 同一行命令：设置对了、资源齐了、install.ps1 与 SHA256SUMS 出得来，才算过。
+      # 不出来」要到打 tag 才发现——而 tag 的 ruleset 禁删除禁更新。这里先取
+      # libmpv（make deps 的那一行，CI 没有 make 就直接调工具），再跑一遍同一行
+      # 打包命令：设置对了、资源齐了、install.ps1 与 SHA256SUMS 出得来，才算过。
       # 不带私钥：这一步不需要签名，签的是发布那一步（release.yml）。
+      - name: libmpv
+        run: go run ./tools/buildkit fetch-mpv
+
       - name: package
         run: go tool mygo build -platform windows/amd64

@@ -10,6 +10,7 @@
 | 构建值逃逸（`ui.Element` / `ui.Context` / `*Parts` 进结构体、包变量、goroutine） | `go tool mygo vet .` |
 | 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态、仓库自有代码里不再有 PowerShell、取具体引擎只许 `playbackEngineOf` 一处、界面不给元素挂 `Match`、那台「等第二拍」的换路由机器不许回来、切分区页签必须经 `OnClick` 推迟 | `make rules-check` |
 | 规矩文档的路径与出处、`make help` 与目标集一致 | `make agents-check` |
+| 能成包：资源齐全（含 libmpv 的运行库）、安装器与 `install.ps1` / `SHA256SUMS` 出得来 | `make build`（`make check` 的最后一项） |
 | lint 规则 | `make lint` |
 
 工具已经红的，review 不重复报。工具管不到、而人眼能看出违反的，才算**硬违规**。
@@ -32,4 +33,4 @@
 
 ## 细则在哪
 
-UI、测试、产物与落盘、边界、提交与交付 → `docs/conventions/` 下五份文档。MyGo 框架的 UI 规则 → 官方技能 `.agents/skills/mygo-maintenance/SKILL.md`，本仓库不复制。
+UI、测试、产物与落盘、边界、提交与交付、发版 → `docs/conventions/` 下那几份文档。MyGo 框架的 UI 规则 → 官方技能 `.agents/skills/mygo-maintenance/SKILL.md`，本仓库不复制。

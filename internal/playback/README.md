@@ -38,16 +38,22 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error)
 
 ## 库文件
 
-`libmpv-2.dll` 是这个包要的原生库，声明在 [mygo-plugin.json](mygo-plugin.json)：
-文件名、下载地址、sha256。`mygo build` / `mygo dev` 读它、取进用户缓存、装进应用
-资源；运行时 `ffi` 按同一份声明找文件。
+`libmpv-2.dll` 是应用资源，不是「某个包的原生模块库」：
 
-`libraryPath` 只剩一行：`mpvLibrary.Path()`。定位顺序全在 `ffi` 里，只有一处：
-`MYGO_NATIVE_MPV` → 应用资源（打包后就在 exe 旁边）→ exe 旁边 → 开发态
-`.mygo/native` → 用户缓存。以前这里自己搜「往上四层仓库」，靠 `make deps` 把 DLL
-摆进源码树，还得多一个 `ALIVE_MPV_LIB`；它在裸克隆、换工作目录、CI 里都会断。
+- 取件（构建前，不在运行时）：`make deps` → `tools/buildkit fetch-mpv` 从上游的
+  `.7z` 里抽出它到 `resources/libmpv-2.dll`，包与 DLL 两道 sha256 钉在工具里。
+  为什么不能直接在 `mygo-plugin.json` 里引一个 URL：mpv 官方不发 Windows 二进制，
+  第三方构建只发整个包，而那个机制只能吃「一个文件 + sha256」。
+- 定位（运行时）：`libraryPath` 只听 `mygo.App.Path(mygo.PathResources)`，文件名叫
+  `libmpv-2.dll`。三种形态自然对齐：打包后资源就在 exe 旁边；`mygo dev` 把资源
+  拷进 `.mygo/dev/<os>-<arch>/`；`go run` / `go test` 下 PathResources 就是仓库的
+  `resources/`。
 
-改版本时改三样，见 [third_party/mpv/README.md](../../third_party/mpv/README.md)。
+以前这里自己搜「exe 旁边 → 工作目录往上四层仓库」，还得靠一个 `ALIVE_MPV_LIB`
+环境变量搞测试；那是把「资源在哪」又算了一遍的代价。
+
+换版本改两处：`fetch_mpv.go` 里的地址与两道哈希，以及 `include/`。详见
+[third_party/mpv/README.md](../../third_party/mpv/README.md)。
 
 ## 测试
 

@@ -12,14 +12,15 @@ package playback
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/ffi"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/media"
 	"github.com/egoist/mygo/plugins/video"
 	"github.com/egoist/mygo/scene"
@@ -402,34 +403,33 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error) {
 	return e, nil
 }
 
-// mpvManifest 是 libmpv 的声明：每个平台的库文件从哪来、sha256 是多少。
-//
-// 放在这个包旁边，因为这里是「应用要哪个版本的 libmpv」唯一的决定处。
-// `mygo build` 和 `mygo dev` 会读它，把库取到用户缓存、校验、装进应用资源；
-// 运行时由 ffi 按同一份声明的文件名去找。
-//
-//go:embed mygo-plugin.json
-var mpvManifest []byte
+// libmpvName 是运行库的文件名，和应用资源和 exe 旁边同名。
+const libmpvName = "libmpv-2.dll"
 
-// mpvLibrary 是声明解析出来的那一份 libmpv，库只在第一次使用时加载。
+// libraryPath 返回要交给 mpv 的库文件：应用资源里的那一份。
 //
-// 定位顺序全在 ffi 里，只有一处：MYGO_NATIVE_MPV 指定的文件 → 应用资源
-// （mygo build / mygo dev 装进去的那一份）→ exe 旁边 → 开发态的
-// .mygo/native → 用户缓存里已发布的文件（首次按 sha256 校验后下载）。
+// 只听一个地方（mygo.PathResources），三种形态自然对齐：
 //
-// 以前这里自己搜「exe 旁边 → 工作目录往上 4 层仓库」，因为 `go run .` 的 exe
-// 在 Go 的构建目录里，仓库永远不在它旁边；DLL 也得靠 `make deps` 手工摆进源码
-// 树。那条路在裸克隆、换工作目录、CI 里都会断，现在由声明和 CLI 兜住。
-var mpvLibrary = ffi.New("mpv", mpvManifest)
-
-// libraryPath 返回要交给 mpv 的库文件。
+//   - 打包后：资源就在 exe 旁边，PathResources 就是那个目录；
+//   - `mygo dev`：CLI 把资源拷进 .mygo/dev/<os>-<arch>/，PathResources 跟着走；
+//   - `go run` / `go test`：PathResources 就是仓库的 resources/（paths.go 的
+//     resourcesDir，命中 go-build 那条分支）。
+//
+// 以前这里自己搜「exe 旁边 → 工作目录往上四层仓库」，因为开发态的 exe 在 Go
+// 的构建目录里，仓库不可能在它旁边；那是把「资源在哪」又算了一遍的代价。现在
+// 库就是资源：`make deps` 取一次到 resources/libmpv-2.dll（不入库），之后三种
+// 形态都从 PathResources 读它。
 //
 // 走运行时 dlopen 而不是链接期依赖，所以缺了它进程照样起得来，只是这一路报
 // ErrBackend、界面给可重试的终态。没有兜底到系统目录——那正是我们想要的失败方式。
 func libraryPath() (string, error) {
-	p, err := mpvLibrary.Path()
+	dir, err := mygo.App.Path(mygo.PathResources)
 	if err != nil {
-		return "", fmt.Errorf("定位 libmpv：%w", err)
+		return "", fmt.Errorf("定位应用资源：%w", err)
+	}
+	p := filepath.Join(dir, libmpvName)
+	if _, err := os.Stat(p); err != nil {
+		return "", fmt.Errorf("找不到 %s（在应用资源 %s 里；开发态先跑一次 `make deps`）：%w", libmpvName, dir, err)
 	}
 	return p, nil
 }

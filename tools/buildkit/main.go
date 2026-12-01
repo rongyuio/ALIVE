@@ -15,7 +15,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fatal("buildkit: usage: buildkit <run|preflight|clean> [args]")
+		fatal("buildkit: usage: buildkit <run|preflight|clean|fetch-mpv> [args]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -25,6 +25,8 @@ func main() {
 		err = preflightCmd(os.Args[2:])
 	case "clean":
 		err = cleanCmd(os.Args[2:])
+	case "fetch-mpv":
+		err = fetchMPVCmd(os.Args[2:])
 	default:
 		err = fmt.Errorf("buildkit: unknown subcommand %q", os.Args[1])
 	}

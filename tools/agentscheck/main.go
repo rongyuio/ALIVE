@@ -115,8 +115,11 @@ var (
 	internalRe   = regexp.MustCompile(`(?m)^#\s*INTERNAL:\s*(.+)$`)
 )
 
-// 本机跑起来才有、不入库的目录：存在才查，不存在不算错。
-var runtimeDirs = []string{".tmp/", ".mygo/", "build/"}
+// 本机跑起来/构建过才有、不入库的路径：存在才查，不存在不算错。
+//
+// `resources/libmpv-2.dll` 是构建输入（`make deps` 从上游取出，gitignore），
+// 裸克隆上就不存在——但它确实是应用资源里的一个真实位置，文档就得能指名它。
+var runtimeDirs = []string{".tmp/", ".mygo/", "build/", "resources/libmpv-2.dll"}
 
 // checkCommands：正文提到的 make 目标都得在 Makefile 里。
 //

@@ -2,9 +2,7 @@
 
 打包、跑 e2e、写日志、碰任何路径之前读这份。
 
-## 产物只有五个根，每个只有一处
-
-没有第六处。
+## 每个产物只有一处，没有第二处
 
 | 产物 | 唯一位置 | 谁产生 | 怎么清 |
 |---|---|---|---|
@@ -12,6 +10,8 @@
 | 开发包（exe、资源副本、native 库副本） | `.mygo/dev/<os>-<arch>/` | `mygo dev`（`make dev`） | 手动删，不进库 |
 | e2e 的 socket 与截图证据 | `.tmp/e2e/` | `make e2e`、`mygo-automation screenshot` | 手动删 |
 | 探针输出（要真网络/真流的实验） | `.tmp/probes/<包名>/` | 探针程序 | 手动删 |
+| 构建输入：libmpv 的运行库 | `resources/libmpv-2.dll` | `make deps`（从上游的 7z 抽出） | 手动删，下次构建重取 |
+| 下载缓存：上游的 7z | `.tmp/mpv/` | 同上 | 手动删 |
 | 用户数据：`state.json`、登录态 | `%APPDATA%\ALIVE`，开发版 `%APPDATA%\ALIVE Dev`，e2e `%APPDATA%\ALIVE E2E` | 运行时 | 卸载 |
 | 日志、崩溃现场 | `%APPDATA%\ALIVE\logs` | 运行时 | 卸载 |
 
@@ -49,6 +49,20 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 
 这条由 `make rules-check` 保证：`APPDATA` / `LOCALAPPDATA` / `os.UserConfigDir` / `os.UserCacheDir` 出现在 `internal/appdir` 之外就会红。
 
+## 构建输入：resources/libmpv-2.dll
+
+它是应用运行时读的资源，所以位置只有一个：`resources/`。由 `make deps`
+（`go run ./tools/buildkit fetch-mpv`）从上游的 7z 抽出来，两道 sha256 钉在工具里，
+产物不入库。`dev` / `e2e` / `build` 发现它不在会自己跑它。
+
+原生库作为资源走 `PathResources`：`mygo build` 拷到 exe 旁边，`mygo dev` 拷进
+`.mygo/dev/<os>-<arch>/`，`go run` / `go test` 下它就是仓库的 `resources/`。
+运行时不再自己拼路径（以前那套「exe 旁边 → 往上四层仓库」已经删了）。
+
+为什么不是 MyGo 的「native libraries of packages」：那个机制只能吃一个文件的 URL，
+而 mpv 只发整个包的——取包、验包、抽单文件只能在我们这头。细节在
+[third_party/mpv/README.md](../third_party/mpv/README.md)。
+
 ## .gitignore 的判据
 
 每一条 ignore 都必须能指出一个「唯一位置」。指不出来的，说明东西放错了地方——该搬，不该藏。
@@ -61,6 +75,7 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 | 开发包落 `.mygo/dev` | `third_party/mygo/docs/cli.md:120-121「On macOS it is a real app bundle, in」` |
 | 开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev` | `third_party/mygo/docs/cli.md:118「The development app is named」` |
 | 日志走 `PathLogs` | `third_party/mygo/docs/app.md:282「where to write logs」` |
+| 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:132「At run time `App.Path(mygo.PathResources)` is where they are」` |
 | `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:607-608「go build -overlay does not apply to .syso files」` |
-| e2e 没有构建产物 | `Makefile:115「run -tags e2e」` |
+| e2e 没有构建产物 | `Makefile:121「run -tags e2e」` |
 | 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |
