@@ -24,11 +24,17 @@
 
 ## 安装方式
 
-可以在 [release](https://github.com/rongyuio/ALIVE/releases) 目录下载 `alive-setup-<Version>-amd64.exe` 安装，也可以直接用同目录的便携版 `ALIVE.exe`。
+在 [release](https://github.com/rongyuio/ALIVE/releases) 页下载 `alive-setup-<Version>-amd64.exe` 安装，或者一行：
 
-安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+```powershell
+irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex
+```
 
-配置和登录态在 `%APPDATA%\ALIVE`，日志与缓存在 `%LOCALAPPDATA%\ALIVE`。
+安装器没有代码签名（更新包是签了名的，安装器没有），Windows 首次运行：更多信息 → 仍要运行。
+
+release 页上其余的 `.tar.gz` / `.delta` / `update-windows-amd64.json` 是给已装客户端自更新用的，不是下载项。从源码构建的人则直接跑 `build/windows-amd64/` 里那份（exe 和它旁边的 `libmpv-2.dll` 要在一起）。
+
+配置和登录态在 `%APPDATA%\ALIVE`，日志在同目录的 `logs`。
 
 ## 开发
 
@@ -38,18 +44,22 @@
 git clone https://github.com/rongyuio/ALIVE.git
 cd ALIVE
 
-make dev       # 真数据起客户端；libmpv 不在会自动取（它不入库）
+make dev       # go tool mygo dev：开发包落 .mygo/dev，名字是 ALIVE Dev
 make mock      # 假数据看界面，不联网
-make build     # 打包到 build/windows-amd64/
+make build     # 打包到 build/windows-amd64/（check 的最后一项就是它）
 make check     # 提交前跑
 ```
 
-发版：改 `mygo.json` 的 `version` 与 `CHANGELOG.md` 的对应一节，打 `v*` tag，CI 校验两者一致后建草稿 release 并上传签名产物，看一眼再发布。细则见 [docs/conventions/release.md](docs/conventions/release.md)。本地 `make build` 需要
-`MYGO_UPDATER_PRIVATE_KEY` 才会产出更新文件。
+libmpv 不需要先准备：`internal/playback/mygo-plugin.json` 声明了它，`make dev` /
+`make build` 会按 sha256 取进 `%LOCALAPPDATA%\mygo\natives` 再装进应用资源。
+不发版时想看更新文件（`update-windows-amd64.json`、增量包），才需要
+`MYGO_UPDATER_PRIVATE_KEY`。
+
+发版：改 `mygo.json` 的 `version` 与 `CHANGELOG.md` 的对应一节，打 `v*` tag，CI 校验两者一致后建草稿 release 并上传产物，看一眼再发布。细则见 [docs/conventions/release.md](docs/conventions/release.md)。
 
 ## 排障
 
-日志与崩溃现场都在 `%LOCALAPPDATA%\ALIVE\logs`：
+日志与崩溃现场都在 `%APPDATA%\ALIVE\logs`：
 
 - `alive-<run>.log`：一次运行的完整结构化事件日志（`event` 键见 `internal/diag`）。
 - `crash-<run>.log`：崩溃时的完整 goroutine 栈，这类不在普通日志里。

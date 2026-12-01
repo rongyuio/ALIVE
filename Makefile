@@ -2,7 +2,13 @@
 #
 # 为什么 SHELL 是 sh：逻辑都在 tools/buildkit 的 Go 子命令里，recipe 只做一行
 # 薄封装。每行 recipe 仍各自一个进程，跨行状态不存在——需要多步的事写在 Go
-# 工具里。构建相关的常量（URL、哈希、lint 版本、socket 路径）仍只在本文件。
+# 工具里。构建相关的常量（lint 版本、socket 路径）仍只在本文件。
+#
+# libmpv 不在这份文件里：它是一份“包要的原生库”的声明，住在
+# internal/playback/mygo-plugin.json，由 mygo build / mygo dev 自己取、验、
+# 装进应用资源（原理见 third_party/mygo/docs/distribution.md 的 “Native
+# libraries of packages”）。以前这里存着 URL 和两道 sha256、配一个手写取件
+# 子命令，那是另一套判据。
 #
 # 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，AGENTS.md 的出处与
 # make help 的自洽在 tools/agentscheck，lint 版本钉在下面的 LINT_VERSION。
@@ -11,13 +17,6 @@
 SHELL := sh
 .SHELLFLAGS := -c
 .DEFAULT_GOAL := help
-
-# libmpv：地址与两道哈希。改任一个都要同时改 third_party/mpv/README.md。
-MPV_DLL      := third_party/mpv/bin/libmpv-2.dll
-MPV_CACHE    := third_party/mpv/.cache
-MPV_URL      ?= https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-dev-x86_64-20261111-git-bcde6b93cc.7z
-MPV_7Z_SHA   ?= 273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452
-MPV_SHA      ?= 88504ee5560942a955405e99dfb5971368e4cf851321f36565bf2a667271db1b
 
 # 与 .github/workflows/check.yml 的 `version:` 是同一个值。
 LINT_VERSION ?= v2.15.0
@@ -33,8 +32,8 @@ define HELP_TEXT
 用法：make <target>
 
 开发
-dev                 go run .：落 %APPDATA%\ALIVE Dev，不碰正式版的数据
-                   引擎自己找仓库里的 libmpv；DLL 不在就先自动取
+dev                 go tool mygo dev：开发包落 .mygo/dev，名字是 ALIVE Dev
+                   改 Go 代码/配置/图标/资源/语言目录会重编重启；库由 CLI 取
 mock                ALIVE_MOCK=danmu：在播、有弹幕、画面停在封面
 mock-offline        ALIVE_MOCK=offline：未开播的空态
 mock-blocked        ALIVE_MOCK=blocked：取流/弹幕返 ErrBlocked
@@ -43,13 +42,12 @@ e2e                 带 automation 插件的真窗口，socket 在 .tmp/e2e/aliv
                    没有构建产物：跑的是 go run，截图证据写进 .tmp/e2e/
 
 构建
-deps                取 libmpv 的 7z、验两道 sha256、只抽出 libmpv-2.dll
-                   dev / e2e / build 缺 DLL 时会自己跑它，不用先记一条命令
 build               go tool mygo build -platform windows/amd64，出到 build/
+                   同时也是打包门的判据：check 的最后一步就是它
 clean               删 build/（字面量，没有变量可拼错）
 
 检查：与 .github/workflows/check.yml 逐 step 对应
-check               全部：fmt-check vet lint agents-check rules-check test race
+check               全部：fmt-check vet lint agents-check rules-check test race build
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
@@ -68,7 +66,7 @@ migrate-ui          旧元素 API 迁移预览，不改文件
 endef
 
 .PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
-        deps build clean \
+        build clean \
         check fmt-check fmt vet lint test race agents-check rules-check hooks \
         doctor i18n-check install-skills migrate-ui
 
@@ -81,18 +79,17 @@ help:
 	@true
 # ---------------------------------------------------------------- 开发
 
-# 用 go run 而不是带图标/清单的开发构建：这一层跑的是仓库里的 main.go，不建
-# .mygo 下的开发包，也不重启进程。带图标/清单的那种是 `go tool mygo dev`，
-# 那是另一件事，不进这个 Makefile（写进 recipe 会被 agents-check 拦下）。
+# 开发走 `go tool mygo dev`：开发包落 .mygo/dev/<os>-<arch>，名字是 "ALIVE Dev"，
+# identifier 是 <identifier>.dev，资源、图标、清单、native 库都由 CLI 装好，改
+# Go 代码/配置/图标/资源/语言目录自己重编重启（cli.md:90 起）。
 #
-# 这里不设 ALIVE_MPV_LIB，也不需要设：go run 的 exe 在 Go 的构建目录里，引擎
-# 找不到 exe 旁边的 DLL 之后会自己往上找仓库里的 third_party/mpv/bin
-# （internal/playback/engine.go 的 libraryPath，第三条搜索路径）。环境变量留给排障。
+# 以前这里是 `go run .`，然后是三个补偿：main 里 SetName、engine 里往上找仓库
+# 中的 DLL、appdir 里自己拼目录。那些补偿现在都不需要了。
 #
-# 前置是**文件**规则（见下面的 $(MPV_DLL)），不是一条要人记住的命令：DLL 不在
-# 就先自动取，取完再起。引擎那边照样会报 ErrBackend，两条路说的是同一件事。
-dev: $(MPV_DLL)
-	@go run .
+# libmpv 也不用先记一条命令：internal/playback/mygo-plugin.json 声明了它，
+# CLI 会按 sha256 取进用户缓存再装进开发包的资源。
+dev:
+	@go tool mygo dev .
 
 # mock 是一个构建标签（internal/live/mock.go 只在 -tags mock 下存在），
 # 场景由 ALIVE_MOCK 选。不给标签就没有这条链路，给了标签不设变量就是 danmu。
@@ -114,24 +111,19 @@ mock-timeout:
 # 上一次中断留下的 socket 不用清：插件自己会接管（listen.go:13「A socket left
 # there by an app that ended without closing it is removed」）。实测：杀掉进程后
 # 留下 0 字节的 alive.sock，下一次起进程直接接管，mtime 跟着新进程走。
-e2e: $(MPV_DLL)
+e2e:
 	@go run ./tools/buildkit run -socket-dir $(patsubst %/,%,$(dir $(E2E_SOCKET))) -env MYGO_AUTOMATION=$(E2E_SOCKET) -- run -tags e2e .
 
 # ---------------------------------------------------------------- 构建
 
-# 跨行状态全在 Go 工具里：make 的每行是独立进程，「在就别下、不在就下、验包、
-# 抽单文件、验 DLL」这条链没法拆成行。哈希留在本文件，工具只收参数。
-deps:
-	@go run ./tools/buildkit fetch-mpv -url '$(MPV_URL)' -archive-sha '$(MPV_7Z_SHA)' -dll-sha '$(MPV_SHA)' -dll '$(MPV_DLL)' -cache '$(MPV_CACHE)'
-
-# dev / e2e / build 的共同前置：文件不在才取。写成文件规则而不是"记得先跑
-# deps"——裸克隆下来第一条 make dev 就该把 mpv 一起准备好。
-$(MPV_DLL):
-	@$(MAKE) --no-print-directory deps
-
 # 只发 Windows：界面是 D3D11，播放走 libmpv 的 DLL，别的平台没有意义。
-# mygo.json 的 resources 里有 libmpv-2.dll，缺了它打包会报缺哪个资源。
-build: $(MPV_DLL)
+# libmpv 不在 mygo.json 的 resources 里：它由 internal/playback/mygo-plugin.json
+# 声明，CLI 下载后自己装进应用资源顶层（distribution.md，Native libraries of
+# packages）。
+#
+# 这一步同时是打包门：check 的最后一项。它能过，就说明应用能成包、资源齐全、
+# 安装器能做得出来——否则要等打 tag 才发现。
+build:
 	@go tool mygo build -platform windows/amd64
 
 # 删的是字面量，没有变量可拼错、可覆盖；两次跑一样的退出码。
@@ -140,7 +132,7 @@ clean:
 
 # ---------------------------------------------------------------- 检查
 
-check: fmt-check vet lint agents-check rules-check test race
+check: fmt-check vet lint agents-check rules-check test race build
 
 fmt-check:
 	@go run ./tools/gofmtcheck

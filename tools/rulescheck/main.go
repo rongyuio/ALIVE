@@ -50,6 +50,7 @@ var rules = []rule{
 	{"appdir-only", "落盘路径只经 internal/appdir", checkAppDir},
 	{"test-no-sleep", "测试里不许 time.Sleep，时间只走 tt.Advance", checkTestSleep},
 	{"no-secret", "密钥形态（sk- / ghp_ / 私钥块 / Bearer）不进仓库", checkSecrets},
+	{"build-dir-ignored", ".mygo/ 等工具工作目录在 .gitignore 里，且是指名道姓的那一条", checkIgnoredBuildDirs},
 	{"no-powershell", "仓库自有代码里不再有 PowerShell 脚本或 recipe 语法", checkNoPowerShell},
 	{"engine-assert-single", "internal/ui 里取具体引擎的类型断言只许在 playbackEngineOf", checkEngineAssertSingle},
 	{"no-match-identity", "internal/ui 不给元素挂 Match 身份（页面之间硬切）", checkNoMatchIdentity},

@@ -1,11 +1,10 @@
 {
   "name": "ALIVE",
   "identifier": "io.github.rongyuio.alive",
-  "version": "0.2.4",
+  "version": "0.2.5",
+  "publisher": "rongyuio",
+  "copyright": "© 2026 rongyuio",
   "out": "build",
-  "resources": [
-    "third_party/mpv/bin/libmpv-2.dll"
-  ],
   "i18n": {
     "source": "zh-Hans"
   },

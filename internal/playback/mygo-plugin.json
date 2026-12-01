@@ -1,0 +1,15 @@
+{
+  "libraries": [
+    {
+      "name": "mpv",
+      "release": "https://github.com/rongyuio/ALIVE/releases/download/libmpv-20261111",
+      "files": {
+        "windows-amd64": {
+          "name": "libmpv-2.dll",
+          "url": "https://github.com/rongyuio/ALIVE/releases/download/libmpv-20261111/libmpv-2.dll",
+          "sha256": "88504ee5560942a955405e99dfb5971368e4cf851321f36565bf2a667271db1b"
+        }
+      }
+    }
+  ]
+}

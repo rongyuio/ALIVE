@@ -12,14 +12,14 @@ package playback
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/ffi"
 	"github.com/egoist/mygo/media"
 	"github.com/egoist/mygo/plugins/video"
 	"github.com/egoist/mygo/scene"
@@ -402,69 +402,36 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error) {
 	return e, nil
 }
 
-// libraryPath 找 libmpv 的库文件。
+// mpvManifest 是 libmpv 的声明：每个平台的库文件从哪来、sha256 是多少。
 //
-// 搜索顺序就是「谁最该赢」：
+// 放在这个包旁边，因为这里是「应用要哪个版本的 libmpv」唯一的决定处。
+// `mygo build` 和 `mygo dev` 会读它，把库取到用户缓存、校验、装进应用资源；
+// 运行时由 ffi 按同一份声明的文件名去找。
 //
-//  1. ALIVE_MPV_LIB —— 显式指定，排障和测试用。
-//  2. 可执行文件旁边 —— 正式形态：mygo 把 resources 拷到这里，和 exe 一起分发。
-//  3. 仓库里的 third_party/mpv/bin —— 开发形态。
+//go:embed mygo-plugin.json
+var mpvManifest []byte
+
+// mpvLibrary 是声明解析出来的那一份 libmpv，库只在第一次使用时加载。
 //
-// 第三条不是方便，是必须：`go run .` 的 exe 在 Go 的构建目录里
-// （%TEMP%\go-build\...\b001\exe），仓库永远不可能在它旁边。少了这一条，开发态
-// 要么每次手设一个环境变量，要么点进直播间只看到「找不到 libmpv-2.dll」——
-// 这正是它以前的样子。
+// 定位顺序全在 ffi 里，只有一处：MYGO_NATIVE_MPV 指定的文件 → 应用资源
+// （mygo build / mygo dev 装进去的那一份）→ exe 旁边 → 开发态的
+// .mygo/native → 用户缓存里已发布的文件（首次按 sha256 校验后下载）。
+//
+// 以前这里自己搜「exe 旁边 → 工作目录往上 4 层仓库」，因为 `go run .` 的 exe
+// 在 Go 的构建目录里，仓库永远不在它旁边；DLL 也得靠 `make deps` 手工摆进源码
+// 树。那条路在裸克隆、换工作目录、CI 里都会断，现在由声明和 CLI 兜住。
+var mpvLibrary = ffi.New("mpv", mpvManifest)
+
+// libraryPath 返回要交给 mpv 的库文件。
 //
 // 走运行时 dlopen 而不是链接期依赖，所以缺了它进程照样起得来，只是这一路报
 // ErrBackend、界面给可重试的终态。没有兜底到系统目录——那正是我们想要的失败方式。
 func libraryPath() (string, error) {
-	if v := os.Getenv("ALIVE_MPV_LIB"); v != "" {
-		return v, nil
-	}
-	name := "libmpv-2.dll"
-	exe, err := os.Executable()
+	p, err := mpvLibrary.Path()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("定位 libmpv：%w", err)
 	}
-	besideExe := filepath.Join(filepath.Dir(exe), name)
-	if exists(besideExe) {
-		return besideExe, nil
-	}
-	if p, ok := repoLibrary(name); ok {
-		return p, nil
-	}
-	return "", fmt.Errorf("找不到 %s（找过 %s 和开发态仓库的 third_party/mpv/bin；"+
-		"设 ALIVE_MPV_LIB 可指定其他位置）", name, besideExe)
-}
-
-// repoLibrary 在开发态找仓库里的 libmpv：从当前工作目录往上最多 4 层，
-// 命中 third_party/mpv/bin/<name> 就算。
-//
-// 为什么按工作目录而不是源码路径：`go run` 下 runtime.Caller 给的是磁盘路径，
-// 但 -trimpath 之后只剩模块路径，两种形态各写一条就多一个会漂的分支。make dev
-// 在仓库根启动，往上四层也够覆盖「在子目录里 go run」。
-func repoLibrary(name string) (string, bool) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", false
-	}
-	for range 4 {
-		p := filepath.Join(dir, "third_party", "mpv", "bin", name)
-		if exists(p) {
-			return p, true
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return "", false
-}
-
-func exists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
+	return p, nil
 }
 
 // SetWake 注册「有新画面或状态变了」的回调，通常是让窗口重绘。

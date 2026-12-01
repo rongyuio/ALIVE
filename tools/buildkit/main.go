@@ -25,8 +25,6 @@ func main() {
 		err = preflightCmd(os.Args[2:])
 	case "clean":
 		err = cleanCmd(os.Args[2:])
-	case "fetch-mpv":
-		err = fetchMPVCmd(os.Args[2:])
 	default:
 		err = fmt.Errorf("buildkit: unknown subcommand %q", os.Args[1])
 	}
