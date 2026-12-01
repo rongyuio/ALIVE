@@ -51,6 +51,11 @@ var rules = []rule{
 	{"test-no-sleep", "测试里不许 time.Sleep，时间只走 tt.Advance", checkTestSleep},
 	{"no-secret", "密钥形态（sk- / ghp_ / 私钥块 / Bearer）不进仓库", checkSecrets},
 	{"no-powershell", "仓库自有代码里不再有 PowerShell 脚本或 recipe 语法", checkNoPowerShell},
+	{"engine-assert-single", "internal/ui 里取具体引擎的类型断言只许在 playbackEngineOf", checkEngineAssertSingle},
+	{"no-match-identity", "internal/ui 不给元素挂 Match 身份（页面之间硬切）", checkNoMatchIdentity},
+	{"no-exit-arm", "「等第二拍」换路由的那台机器不许回到 internal/ui", checkNoExitArm},
+	{"follows-tab-deferred", "切分区页签经 OnClick 推迟，不许在构建里内联写", checkFollowsTabDeferred},
+	{"leave-player-edge", "leavePlayer 只在 tickLeavePlayer 的「刚离开那一帧」调一次", checkLeavePlayerEdge},
 	{"changelog-version", "mygo.json 的版本号在 CHANGELOG.md 里有一节说明", checkChangelogVersion},
 }
 

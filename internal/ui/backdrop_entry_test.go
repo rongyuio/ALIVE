@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/live"
-	"alive/internal/theme"
 )
 
 // 黑边模糊底：从哪进播放页，铺的都必须是同一张图。
@@ -21,6 +20,11 @@ import (
 //
 // 这组判据量的是像素：底图换成纯红（主播背景图）/ 纯绿（封面），
 // 量黑边区的颜色就知道用的是哪一张。
+//
+// 夹具为什么开 ReduceMotion：判据只读一帧的最终像素，不验过渡；而播放页每帧
+// 都要重算整窗那层 Blur(35) 的底，Tester 每次 settle 最多画二十帧——-race 下
+// 这三条因此占掉整个包 83% 的时间（156s）。开 ReduceMotion 后视图不再每帧
+// 请求重画，settle 一两帧就停：同样 1280×800、同样的红/绿结论，-race 6s。
 
 // backdropImages 把底图取用换成本地两张纯色图，并记下问过哪些 URL。
 type backdropImages struct {
@@ -57,7 +61,7 @@ func installBackdropImages(t *testing.T, bgURL, coverURL string) *backdropImages
 }
 
 // probeLetterbox 返回上黑边中心那一点的颜色。舞台不是 16:9，视频是 16:9，
-// 所以上下一定有黑边；y=72 落在里面。
+// 所以上下一定有黑边；y=72 落在里面（1280×800 实测底图从 y=39 起铺满舞台）。
 func probeLetterbox(t *testing.T, tt *ui.Tester) (uint8, uint8, uint8) {
 	t.Helper()
 	src := tt.Image()
@@ -66,11 +70,14 @@ func probeLetterbox(t *testing.T, tt *ui.Tester) (uint8, uint8, uint8) {
 }
 
 // playingSessionApp 造一屏「正在播的播放页」，焦点房间由调用方给。
+//
+// 不换配色：判据是纯色底图的红/绿谁大，中间只隔一层固定的
+// MediaBackdropScrim（常量 rgba(0,0,0,.5)），跟调色板无关。原先这里
+// theme.Apply("tech-day") 又把 tech-day 当 cleanup 按了一遍，等于把全局配色
+// 留在 tech-day（默认是 inkwhite-night）——mygo AGENTS 的「what one leaves
+// behind fails it, not the tests after it」。
 func playingSessionApp(t *testing.T, room Streamer) *App {
 	t.Helper()
-	theme.Apply("tech-day")
-	t.Cleanup(func() { theme.Apply("tech-day") })
-
 	a := newApp()
 	a.Platform = room.Platform
 	p, err := ui.NewVideoPlayer(&endlessDecoder{})
@@ -120,7 +127,7 @@ func TestBackdropIsTheSameWhicheverWayYouEnter(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			installBackdropImages(t, probeBG, probeCover)
 			a := playingSessionApp(t, c.room)
-			tt := ui.NewTester(a.Shell, 1280, 800)
+			tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			tt.Frame()
 			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
@@ -148,7 +155,7 @@ func TestBackdropSwitchesOnceStartupBringsIt(t *testing.T) {
 		CoverURL: probeCover,
 	}
 	a := playingSessionApp(t, wall)
-	tt := ui.NewTester(a.Shell, 1280, 800)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -207,7 +214,7 @@ func TestWallSessionPicksUpBackdropWhenOpenedFromACard(t *testing.T) {
 	// 用户从首页卡片点开同一间。
 	a.openRoom(card)
 
-	tt := ui.NewTester(a.Shell, 1280, 800)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()

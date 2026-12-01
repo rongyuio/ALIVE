@@ -27,8 +27,7 @@ func TestPendingCoverPaintsNothing(t *testing.T) {
 
 	for _, palette := range []string{"tech-day", "tech-night"} {
 		t.Run(palette, func(t *testing.T) {
-			theme.Apply(palette)
-			t.Cleanup(func() { theme.Apply("tech-day") })
+			applyPalette(t, palette)
 
 			pts := samplePendingCover(t)
 			t.Logf("配色 %s：封面区三点 = %v，卡片底 = %v", palette, pts, theme.BgSecondary)

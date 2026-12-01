@@ -8,7 +8,7 @@
 |---|---|
 | 格式与 import 形状 | `tools/gofmtcheck`（`make fmt-check`） |
 | 构建值逃逸（`ui.Element` / `ui.Context` / `*Parts` 进结构体、包变量、goroutine） | `go tool mygo vet .` |
-| 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态、仓库自有代码里不再有 PowerShell | `make rules-check` |
+| 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态、仓库自有代码里不再有 PowerShell、取具体引擎只许 `playbackEngineOf` 一处、界面不给元素挂 `Match`、那台「等第二拍」的换路由机器不许回来、切分区页签必须经 `OnClick` 推迟 | `make rules-check` |
 | 规矩文档的路径与出处、`make help` 与目标集一致 | `make agents-check` |
 | lint 规则 | `make lint` |
 
@@ -16,7 +16,7 @@
 
 ## 判断题（写进报告时标注为判断题）
 
-- 命名是否说得清它在做什么；说不清，多半是设计含糊
+- 命名是否说得清它在做什么；说不清，多半是设计含糊。测试文件同样算在内：按**被测对象**命名（`state_test.go`、`category_bar_test.go`），不按批次、审计轮次或工单编号命名
 - 一个改动是否横跨了本该分开的几件事
 - 注释密度：只有代码说不清的地方才配得上注释
 - 是否只测外部行为，而不是测实现细节

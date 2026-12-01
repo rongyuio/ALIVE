@@ -16,8 +16,7 @@ import (
 // 这条守的是「加载层换掉之后，调用点还接着线」——接线断了会退回占位，
 // 三个取样点都是卡片底色。
 func TestCardDrawsLoadedCover(t *testing.T) {
-	theme.Apply("tech-day")
-	t.Cleanup(func() { theme.Apply("tech-day") })
+	applyPalette(t, "tech-day")
 
 	red := image.NewRGBA(image.Rect(0, 0, 16, 9))
 	for y := 0; y < 9; y++ {

@@ -132,3 +132,27 @@ func TestStaleCacheRendersBeforeRefresh(t *testing.T) {
 		t.Error("有缓存时不该显示骨架")
 	}
 }
+
+// 自动补页的退避不能靠"刚加过 1"来保证移位是正的。
+//
+// Go 里负移位直接 panic。原来的写法 topUpFailures-1 在它被写成 0 的路径上
+// 就会炸；这里把边界钉住。
+func TestTopUpBackoffNeverShiftsNegative(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("退避计算 panic 了：%v", r)
+		}
+	}()
+	a := newApp()
+	// 直接算若干次，覆盖 0 / 1 / 溢出到封顶
+	for i := 0; i < 12; i++ {
+		a.noteTopUpFailure()
+	}
+	if a.topUpFailures != 12 {
+		t.Fatalf("失败计数 %d", a.topUpFailures)
+	}
+	// 封顶：无论多少次都不超过 30s
+	if d := time.Until(a.topUpAfter); d > topUpBackoffMax+time.Second {
+		t.Errorf("退避 %v 超过封顶 %v", d, topUpBackoffMax)
+	}
+}

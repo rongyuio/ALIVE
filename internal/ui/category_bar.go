@@ -489,7 +489,16 @@ func (a *App) categorySearchItem(c *ui.Context, i int, h categoryHit) {
 // secondaryRow 是二级分区行：chip 横滑 + 「全部」浮层入口 + 订阅按钮。
 func (a *App) secondaryRow(c *ui.Context) {
 	winW, _ := c.Size()
-	avail := winW - 2*14 - a.subscribeWidth(c) - 12
+	// 这一行真实能给 chips 的宽度：从第一枚 chip 的左沿，到订阅按钮左沿，再让开行间距。
+	//   bodyPadX          正文左右内边距（1240 以下 10，常态 14）——c.Size() 是**窗口**
+	//                     宽度，不是面板的，所以这一份得自己扣
+	// + 面板左右内边距 14 / 14
+	// + ScrollView 的左内边距 2（右边不扣：chips 是被 Scroll 盒子的右沿裁掉的，
+	//   实测裁剪点正好在订阅按钮左沿往左 12）
+	// + 行 gap 12
+	// 少扣这一份，判成"装得下"而最后一枚 chip 其实被裁：用户看见半枚 chip，
+	// 却没有「更多分区」入口。1052–1068 DIP 这一段原来就是这样（少扣 18）。
+	avail := winW - 2*a.bodyPadX(c) - a.subscribeWidth(c) - 2*14 - 2 - 12
 
 	cats := a.currentCategories()
 	// 二级分区是这一套里最"重"的一层：滑块是实心的 accent，
@@ -497,7 +506,7 @@ func (a *App) secondaryRow(c *ui.Context) {
 	box := measureChips(c, cats, theme.TextSM, labelWeight, chipPadH, chipGap, chipMaxW)
 	a.navBox = box
 	// 是否溢出直接问同一份格子：另写一遍量法，改一处忘另一处就会错。
-	overflow := box.last()+4 > avail
+	overflow := box.last() > avail
 
 	row := ui.Row(c).Gap(12).AlignItems(ui.Center)
 	row.Children(func() {

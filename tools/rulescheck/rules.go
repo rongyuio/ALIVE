@@ -385,3 +385,241 @@ func checkNoPowerShell(root string) ([]Finding, error) {
 	})
 	return out, err
 }
+
+// inUIDir 判断一个仓库相对路径是不是 internal/ui 的生产代码（不是它的测试）。
+// 结构约束型判据只对界面那个包负责，也只对它真的会执行的代码负责。
+func inUIDir(rel string) bool {
+	return strings.HasPrefix(rel, "internal/ui/") && !strings.HasSuffix(rel, "_test.go")
+}
+
+// engineAssertNeedle 是「取具体引擎」的那一句。它只许出现在 playbackEngineOf 里：
+// 散落各处的断言换实现时一半静默降级、一半静默丢日志，两半行为不一致且都不报错。
+//
+// 这条原来是 internal/ui 里一个读源码的测试。它是「只写一处」的结构约束，不是
+// 用户能看见的行为，所以归这里——测试里读源码会随文件挪动假红、随新文件假绿。
+func checkEngineAssertSingle(root string) ([]Finding, error) {
+	const needle = "Engine().(*playback.Engine)"
+	var out []Finding
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		src, rerr := os.ReadFile(abs)
+		if rerr != nil {
+			return rerr
+		}
+		if !strings.Contains(string(src), needle) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Name.Name == "playbackEngineOf" {
+				continue
+			}
+			start := fset.Position(fd.Pos()).Offset
+			end := fset.Position(fd.End()).Offset
+			if start < 0 || end > len(src) || start >= end {
+				continue
+			}
+			if strings.Contains(string(src[start:end]), needle) {
+				out = append(out, Finding{"engine-assert-single", rel, fset.Position(fd.Pos()).Line,
+					"又写死了一处 " + needle + "：走 playbackEngineOf"})
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// 界面不给元素挂 Match 身份：页面之间一律硬切。
+//
+// 「元素 Match」要在两帧之间对齐几何，谁持有身份、谁在飞、落点是哪一块全靠状态
+// 机串，最后表现为「从墙上放大」「模糊画面闪一下」「岛和墙一起飞」。这条也是从
+// 读源码的测试搬过来的：挂没挂身份是代码结构，用户的判据是「第一帧就是最终版面」，
+// 那条另有测试守着。
+func checkNoMatchIdentity(root string) ([]Finding, error) {
+	var out []Finding
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			kv, ok := n.(*ast.KeyValueExpr)
+			if !ok {
+				return true
+			}
+			if id, ok := kv.Key.(*ast.Ident); ok && id.Name == "Match" {
+				out = append(out, Finding{"no-match-identity", rel, fset.Position(kv.Pos()).Line,
+					"给元素挂了 Match 身份：页面之间一律硬切"})
+			}
+			return true
+		})
+		return nil
+	})
+	return out, err
+}
+
+// exitArmNames 是「等第二拍」那台换路由机器的名字。它整条删掉了：
+// 代价是第二次「离开播放页」被吞、还得自己 invalidateWindows 续帧。
+var exitArmNames = map[string]bool{"tickExitArm": true, "exitArmAt": true, "exitAction": true}
+
+// 那台两拍推迟的机器不许回来。
+//
+// 行为那一半另有测试（TestLeaveRequestsBothApply：收起紧接着关掉，两次都要生效）。
+// 名字在不在，是代码结构，不是行为。
+func checkNoExitArm(root string) ([]Finding, error) {
+	var out []Finding
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && exitArmNames[id.Name] {
+				out = append(out, Finding{"no-exit-arm", rel, fset.Position(id.Pos()).Line,
+					"「等第二拍」的换路由机器又回来了：" + id.Name})
+			}
+			return true
+		})
+		return nil
+	})
+	return out, err
+}
+
+// 切分区页签必须经 OnClick 推迟到本帧构建之后。
+//
+// 内联写 a.FollowsSection（a.selectFollowsSection 就是写它）会让同一帧里的
+// 滑块按旧值算位置、内容区却按新值建：点一下，滑块在新位置、列表还是旧的。
+// 这是写法约束，不是用户能看见的行为（那一帧的错位在 Tester 里没有可读的
+// 观察面），所以它在 rules 里，而不是在一个读源码的测试里。
+func checkFollowsTabDeferred(root string) ([]Finding, error) {
+	var out []Finding
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) || !strings.HasSuffix(rel, "follows_page.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Name.Name != "followsSectionTab" {
+				continue
+			}
+			var lits [][2]int
+			ast.Inspect(fd, func(n ast.Node) bool {
+				if fl, ok := n.(*ast.FuncLit); ok {
+					lits = append(lits, [2]int{fset.Position(fl.Pos()).Offset, fset.Position(fl.End()).Offset})
+				}
+				return true
+			})
+			inLit := func(p token.Pos) bool {
+				o := fset.Position(p).Offset
+				for _, s := range lits {
+					if o >= s[0] && o < s[1] {
+						return true
+					}
+				}
+				return false
+			}
+			ast.Inspect(fd, func(n ast.Node) bool {
+				switch v := n.(type) {
+				case *ast.CallExpr:
+					if sel, ok := v.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "selectFollowsSection" && !inLit(v.Pos()) {
+						out = append(out, Finding{"follows-tab-deferred", rel, fset.Position(v.Pos()).Line,
+							"内联切了分区：用 tab.OnClick 推迟到本帧构建之后"})
+					}
+				case *ast.AssignStmt:
+					for _, lhs := range v.Lhs {
+						if sel, ok := lhs.(*ast.SelectorExpr); ok && sel.Sel.Name == "FollowsSection" && !inLit(v.Pos()) {
+							out = append(out, Finding{"follows-tab-deferred", rel, fset.Position(v.Pos()).Line,
+								"内联写了 a.FollowsSection：用 tab.OnClick 推迟到本帧构建之后"})
+						}
+					}
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// leavePlayer 只许在「刚从播放页离开」那一帧调一次。
+//
+// 它里面有一次平台往返（windowFullScreen）。写成「只要不在播放页就每帧调」，
+// 首页静置每秒白花六十次；写成别的路径也能调，就没人知道它到底跑了几次。
+// 所以：全仓只许一处调用，而且在 tickLeavePlayer 里。这是调用点的结构约束，
+// 不是行为——每帧调一次在画面上什么都看不出来。
+func checkLeavePlayerEdge(root string) ([]Finding, error) {
+	type site struct {
+		rel  string
+		line int
+		fn   string
+	}
+	var sites []site
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "leavePlayer" {
+					return true
+				}
+				sites = append(sites, site{rel, fset.Position(call.Pos()).Line, fd.Name.Name})
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, s := range sites {
+		if s.fn != "tickLeavePlayer" {
+			out = append(out, Finding{"leave-player-edge", s.rel, s.line,
+				"leavePlayer 在 " + s.fn + " 里被调了：它只能在 tickLeavePlayer 的「刚离开那一帧」调一次"})
+		}
+	}
+	if len(sites) == 0 {
+		out = append(out, Finding{"leave-player-edge", "internal/ui", 0,
+			"找不到 leavePlayer 的调用点：这条判据的对象没了，先确认它是不是改名了"})
+	}
+	if len(sites) > 1 {
+		out = append(out, Finding{"leave-player-edge", "internal/ui", 0,
+			"leavePlayer 有不止一处调用点：每多一处就多一次没人数的平台往返"})
+	}
+	return out, nil
+}

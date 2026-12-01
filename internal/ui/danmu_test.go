@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"alive/internal/live"
+	"alive/internal/theme"
 )
 
 // TestDanmuAdvance 钉住弹幕时钟的两条走法：在播按墙钟走，用户暂停就冻住。
@@ -209,5 +211,88 @@ func TestDanmuImageDoesNotCoverText(t *testing.T) {
 			}
 			up = append(up, flying{now, y, h, w})
 		}
+	}
+}
+
+// 平台下发的弹幕颜色是原始字符串，ui.Hex 遇到坏值会 panic。
+//
+// 现在四个平台都把它规整成 #RRGGBB，所以打不崩——但那是"上游替你校验"的
+// 运气，不是这一层的不变量。任何新平台/新字段一透传原始字符串就是必崩，
+// 而且崩在构建路径上，整窗挂掉。
+func TestDanmuColorRejectsGarbage(t *testing.T) {
+	fallback := theme.TextPrimary
+	for _, bad := range []string{"#GGGGGG", "red", "1", "#12345", "#1234567", "rgb(1,2,3)"} {
+		t.Run(bad, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("颜色 %q 让 danmuColor panic 了：%v", bad, r)
+				}
+			}()
+			got := danmuColor(danmuLine{Color: bad}, true, fallback)
+			if got != fallback {
+				t.Errorf("坏颜色 %q 没有回落到 fallback，得到 %v", bad, got)
+			}
+		})
+	}
+	// 正常值照旧生效：别把守卫写成永远回落。
+	good := danmuColor(danmuLine{Color: "#ff8800"}, true, fallback)
+	if good == fallback {
+		t.Error("合法的平台色被守卫吞掉了")
+	}
+}
+
+// 弹幕时长为 0 时不许算出 NaN。
+//
+// Dur <= 0 时 0/0 是 NaN，而 `p < 0` 和 `p > 1` 对 NaN 都为假——NaN 会一路
+// 塞进 Absolute().Left(x)，元素位置成了 NaN。
+func TestDanmuProgressGuardsZeroDuration(t *testing.T) {
+	now := time.Now()
+	for _, dur := range []time.Duration{0, -time.Second} {
+		p := danmuProgress(now, now.Add(-time.Second), dur)
+		if p != p { // NaN 自己不等于自己
+			t.Fatalf("dur=%v 算出了 NaN", dur)
+		}
+		if p != 1 {
+			t.Errorf("dur=%v 时进度 = %v，应为 1（当作已走完）", dur, p)
+		}
+	}
+	// 正常情形不变：走了 5 秒 / 共 10 秒 = 0.5。
+	born := now.Add(-5 * time.Second)
+	if p := danmuProgress(now, born, 10*time.Second); p < 0.45 || p > 0.55 {
+		t.Errorf("正常进度算错了：%v", p)
+	}
+}
+
+// 弹幕推动器的状态迁移必须在锁里做，且退出前要在锁里再确认一次 active。
+//
+// 原来是「active=true 再 CAS(loop false→true)」，退出时把 loop 放回 false。
+// stop→start 撞在旧 goroutine「已读到 active=false、还没跑到 defer」的窗口里，
+// CAS 失败就 return，随后旧循环退出并置 loop=false——没有任何 goroutine 在跑
+// 而 active 为 true，弹幕冻住，只能等下一次构建再拉起。
+//
+// 这条是**结构判据**，不是行为判据，而且我认这个例外：要复现它得在窗口里
+// 反复 stop/start 撞调度，测试要么靠概率、要么靠 sleep（仓库不许）。并发不变式
+// 在这里只能这样守——但别把它当行为测试看，行为那一半（弹幕真的还在推进）在
+// 没有任何 goroutine 跑的时候也「通过」。
+func TestDanmuLoopStateMigratesUnderLock(t *testing.T) {
+	body := funcBody(t, "danmu.go", "func (a *App) ensureDanmuLoop()")
+	if strings.Contains(body, "CompareAndSwap") {
+		t.Error("还在用 CAS 抢闸门：stop→start 的窗口里会留下没人跑的推动器")
+	}
+	if !strings.Contains(body, "a.danmu.startMu.Lock()") {
+		t.Error("状态迁移没有持锁")
+	}
+	// 退出路径必须在锁里再确认 active。
+	i := strings.Index(body, "a.danmu.running = false")
+	if i < 0 {
+		t.Fatal("找不到退出路径")
+	}
+	if !strings.Contains(body[:i], "if a.danmu.active.Load() {") {
+		t.Error("退出前没有在锁里再确认 active")
+	}
+
+	stop := funcBody(t, "danmu.go", "func (a *App) stopDanmuLoop()")
+	if !strings.Contains(stop, "a.danmu.startMu.Lock()") {
+		t.Error("stopDanmuLoop 没持锁")
 	}
 }
