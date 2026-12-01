@@ -38,20 +38,25 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error)
 
 ## 库文件
 
-`libmpv-2.dll` 在 `third_party/mpv/bin/`，由 `mygo.json` 的 `resources` 打进包。
+`libmpv-2.dll` 是这个包要的原生库，声明在 [mygo-plugin.json](mygo-plugin.json)：
+文件名、下载地址、sha256。`mygo build` / `mygo dev` 读它、取进用户缓存、装进应用
+资源；运行时 `ffi` 按同一份声明找文件。
 
-`libraryPath` 的搜索顺序是：`ALIVE_MPV_LIB` → 可执行文件旁边 → **仓库里的
-`third_party/mpv/bin`**（从工作目录往上最多 4 层）。第三条是开发态的那条：`go run`
-的 exe 在 Go 的构建目录里，仓库永远不可能在它旁边，少了它 `make dev` 点进直播间
-只会得到「找不到 libmpv-2.dll」。
+`libraryPath` 只剩一行：`mpvLibrary.Path()`。定位顺序全在 `ffi` 里，只有一处：
+`MYGO_NATIVE_MPV` → 应用资源（打包后就在 exe 旁边）→ exe 旁边 → 开发态
+`.mygo/native` → 用户缓存。以前这里自己搜「往上四层仓库」，靠 `make deps` 把 DLL
+摆进源码树，还得多一个 `ALIVE_MPV_LIB`；它在裸克隆、换工作目录、CI 里都会断。
+
+改版本时改三样，见 [third_party/mpv/README.md](../../third_party/mpv/README.md)。
 
 ## 测试
 
 ```sh
-make test    # 不需要 ALIVE_MPV_LIB：libraryPath 自己找得到仓库里那份
+make test    # 不需要先准备库：libraryPath 走 ffi，本机没有就跳过那一条
 ```
 
-`engine_path_test.go` 钉住上面那条搜索顺序（DLL 没下过就跳过，不把它变成 CI 的前置）。
+`engine_path_test.go` 钉住两件事：声明里的平台条目能解析、`MYGO_NATIVE_MPV` 能盖过其它位置。
+库不在本机就跳过，不把取库变成 CI 的前置。
 要补纯逻辑测试（音频门控、CPU 采样）就写 `_test.go`，不需要网络也不需要真实流。
 
 手动的真实流 / 基准测量不进仓库——真实流端到端（首帧、音频连续、**CPU 转换必须有内容

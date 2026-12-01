@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/trace"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -37,18 +36,21 @@ import (
 func main() {
 	started := time.Now()
 
-	// go run 的名字是可执行文件名（alive），会直接落进正式版目录——Windows 下
-	// %APPDATA%\alive 和 %APPDATA%\ALIVE 是同一个文件夹，所以 go run 也要
-	// 换名字。mygo dev 的构建框架已命名为 "<Name> Dev"，不要覆盖它：
-	// docs/app.md 说再调 SetName 会把两者拴回去。必须在拿锁、写日志之前。
-	if mygo.IsDev() && !strings.HasSuffix(mygo.App.Name(), " Dev") {
-		mygo.App.SetName("ALIVE Dev")
+	// go run / go test / go build 的名字是可执行文件名（alive），会直接落进正式版
+	// 目录——Windows 下 %APPDATA%\alive 和 %APPDATA%\ALIVE 是同一个文件夹，
+	// 所以这些构建也要换名字，数据目录和单实例锁才不会和正式版重叠。
+	//
+	// `mygo dev` 的构建框架已命名为 "ALIVE Dev"（third_party/mygo/docs/cli.md:118），
+	// 名字已经是目标值，不再调 SetName：third_party/mygo/docs/app.md:303 明说
+	// SetName 会把开发版和正式版拴回同一套目录。必须在拿锁、写日志之前。
+	if mygo.IsDev() && mygo.App.Name() != instanceName {
+		mygo.App.SetName(instanceName)
 	}
 	if err := appdir.Init(); err != nil {
 		fmt.Fprintf(os.Stderr, "appdir: %v\n", err)
 	}
 
-	// 日志落盘：%LOCALAPPDATA%\<name>\logs\alive-<run>.log。
+	// 日志落盘：%APPDATA%\<name>\logs\alive-<run>.log（MyGo 的 PathLogs）。
 	//
 	// 必须排在所有 slog 调用之前。双击 exe 的进程没有 stderr，不落盘就等于
 	// 不留日志——之前排「直播卡」时正因为这一点，拿不到 mpv 自己说的话。
