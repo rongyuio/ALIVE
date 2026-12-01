@@ -58,11 +58,12 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error)
 ## 测试
 
 ```sh
-make test    # 不需要先准备库：libraryPath 走 ffi，本机没有就跳过那一条
+make test    # 不需要先准备库：没有 DLL 时那一条自己跳过
 ```
 
-`engine_path_test.go` 钉住两件事：声明里的平台条目能解析、`MYGO_NATIVE_MPV` 能盖过其它位置。
-库不在本机就跳过，不把取库变成 CI 的前置。
+`engine_path_test.go` 钉住 `libraryPath` 的唯一判据：用 `App.SetPath` 把
+`PathResources` 指到临时目录，库里没有文件时错误要带「怎么补库」（`make deps`），
+放上之后拿到的必须是那个路径。不靠环境变量，也不靠工作目录往上找。
 要补纯逻辑测试（音频门控、CPU 采样）就写 `_test.go`，不需要网络也不需要真实流。
 
 手动的真实流 / 基准测量不进仓库——真实流端到端（首帧、音频连续、**CPU 转换必须有内容
