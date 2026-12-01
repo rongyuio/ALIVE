@@ -7,14 +7,14 @@
 
 ## 说明
 
-1. 基于 [MyGo](https://github.com/egoist/mygo) 自绘原生界面，无cgo，无webview。播放基于 libmpv，无需额外安装解码组件
+1. 基于 [MyGo](https://github.com/egoist/mygo) 自绘原生界面，无 cgo，无 webview。播放基于 libmpv，无需额外安装解码组件
 2. 平台接口可能有访问频率限制，过于频繁的请求会触发验证码校验，建议合理使用搜索功能
 3. 本项目仅供学习与个人使用；所有直播内容与版权都归属各个平台和主播
 
 ## 功能
 
 - 📺 平台支持：斗鱼、虎牙、bilibili、抖音四个平台的直播、分区、搜索与关注
-- 💬 弹幕显示：四个平台的弹幕归一化，支持 SC、粉丝牌、表情、屏蔽词；弹幕面板可调宽度与字号
+- 💬 弹幕显示：四个平台的弹幕归一化，支持粉丝牌、表情、屏蔽词与 SC（抖音没有 SC）；弹幕面板可调宽度与字号
 - ⭐ 主播收藏：关注列表、订阅分区，支持手动拖拽排序
 - 🔲 悲鸣观测：至多 12 间直播观测，每间独立的音量与播放态
 - 🎬 播放：断流自动重连、后台收听
@@ -30,22 +30,22 @@
 irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex
 ```
 
-安装器没有代码签名（更新包是签了名的，安装器没有），Windows 首次运行：更多信息 → 仍要运行。
+安装器没有代码签名，Windows 首次运行要过 SmartScreen：更多信息 → 仍要运行。更新包是签了名的，两件事别混。
 
-release 页上其余的 `.tar.gz` / `.delta` / `update-windows-amd64.json` 是给已装客户端自更新用的，不是下载项。从源码构建的人则直接跑 `build/windows-amd64/` 里那份（exe 和它旁边的 `libmpv-2.dll` 要在一起）。
+release 页上其余的 `alive-<版本>-windows-amd64.tar.gz`、`alive-<旧>-to-<新>-windows-amd64.delta`、`update-windows-amd64.json` 是给已装客户端自更新用的，不是下载项。从源码构建的人则直接跑 `build/windows-amd64/` 里那份（exe 和它旁边的 `libmpv-2.dll` 要在一起）。
 
 配置和登录态在 `%APPDATA%\ALIVE`，日志在同目录的 `logs`。
 
 ## 开发
 
-前置：Windows x64、Go 1.27+、make、gcc、golangci-lint。
+前置：Windows x64、Go 1.27+、make、gcc（`make race` 要）、golangci-lint v2.15.0（`make lint` 先验版本，不符就停）。
 
 ```bash
 git clone https://github.com/rongyuio/ALIVE.git
 cd ALIVE
 
 make dev       # go tool mygo dev：开发包落 .mygo/dev，名字是 ALIVE Dev
-make mock      # 假数据看界面，不联网
+make mock      # 假数据看界面：不碰平台接口，弹幕里的表情图仍从网上取
 make build     # 打包到 build/windows-amd64/（check 的最后一项就是它）
 make check     # 提交前跑
 ```
@@ -63,6 +63,7 @@ libmpv 不用先准备：`make dev` / `make build` / `make e2e` 发现
 日志与崩溃现场都在 `%APPDATA%\ALIVE\logs`：
 
 - `alive-<run>.log`：一次运行的完整结构化事件日志（`event` 键见 `internal/diag`）。
+- `recent-<run>.log`：最近 512 行的滚动副本，常驻内存并定期落盘——崩溃或卡死时上下文还在里面，`alive-<run>.log` 停在半句话上就看这份。
 - `crash-<run>.log`：崩溃时的完整 goroutine 栈，这类不在普通日志里。
 
 要一份能贴进 issue 的脱敏包，用应用内诊断页导出（`internal/support.Bundle`），别手动发原始日志。
