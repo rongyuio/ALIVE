@@ -2,9 +2,7 @@
 
 打包、跑 e2e、写日志、碰任何路径之前读这份。
 
-## 产物只有五个根，每个只有一处
-
-没有第六处。
+## 每个产物只有一处，没有第二处
 
 | 产物 | 唯一位置 | 谁产生 | 怎么清 |
 |---|---|---|---|
@@ -12,6 +10,8 @@
 | 开发包（exe、资源副本、native 库副本） | `.mygo/dev/<os>-<arch>/` | `mygo dev`（`make dev`） | 手动删，不进库 |
 | e2e 的 socket 与截图证据 | `.tmp/e2e/` | `make e2e`、`mygo-automation screenshot` | 手动删 |
 | 探针输出（要真网络/真流的实验） | `.tmp/probes/<包名>/` | 探针程序 | 手动删 |
+| 构建输入：libmpv 的运行库 | `resources/libmpv-2.dll` | `make deps`（从上游的 7z 抽出） | 手动删，下次构建重取 |
+| 下载缓存：上游的 7z | `.tmp/mpv/` | 同上 | 手动删 |
 | 用户数据：`state.json`、登录态 | `%APPDATA%\ALIVE`，开发版 `%APPDATA%\ALIVE Dev`，e2e `%APPDATA%\ALIVE E2E` | 运行时 | 卸载 |
 | 日志、崩溃现场 | `%APPDATA%\ALIVE\logs` | 运行时 | 卸载 |
 

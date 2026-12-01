@@ -412,7 +412,8 @@ const libmpvName = "libmpv-2.dll"
 //
 //   - 打包后：资源就在 exe 旁边，PathResources 就是那个目录；
 //   - `mygo dev`：CLI 把资源拷进 .mygo/dev/<os>-<arch>/，PathResources 跟着走；
-//   - `go run` / `go test`：PathResources 就是仓库的 resources/（paths.go:136）。
+//   - `go run` / `go test`：PathResources 就是仓库的 resources/（paths.go 的
+//     resourcesDir，命中 go-build 那条分支）。
 //
 // 以前这里自己搜「exe 旁边 → 工作目录往上四层仓库」，因为开发态的 exe 在 Go
 // 的构建目录里，仓库不可能在它旁边；那是把「资源在哪」又算了一遍的代价。现在
