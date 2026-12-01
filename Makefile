@@ -186,8 +186,13 @@ race:
 # 这份清单就是「规矩住在哪」，加一份文档就加一项。
 AGENTS_PROSE = docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,docs/conventions/release.md,CODING_STANDARDS.md
 
+# 组件 README 也要有人管路径。以前只验 doc/reference，于是 `doc/reference/measurements.md`
+# 被删掉后，`third_party/mpv/README.md` 里那句指向它的话一直活着——直到把这份
+# README 重写时才看见。现在它们的反引号路径也进判据。
+AGENTS_DOCS = doc/reference/mygo.md,doc/reference/onevra.md,internal/playback/README.md,third_party/mpv/README.md
+
 agents-check:
-	@go run ./tools/agentscheck -prose '$(AGENTS_PROSE)'
+	@go run ./tools/agentscheck -prose '$(AGENTS_PROSE)' -docs '$(AGENTS_DOCS)'
 
 # 能被一条命令证伪的规矩都进这里：反向依赖、平台分支、落盘路径、密钥形态。
 # 判据只写在 tools/rulescheck，CI 调的是同一个程序。

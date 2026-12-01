@@ -60,8 +60,9 @@ MyGo 给「包要的原生库」准备了那个机制：声明 url + sha256，CL
 
 1. 改 `tools/buildkit/fetch_mpv.go` 里的 `mpvURL`、`mpvArchiveSHA`、`mpvDLLSHA`；
 2. 换 `include/`；
-3. 在本机跑一遍 `doc/reference/measurements.md` 的首帧对照，再跑 `make deps` 确认
-   两道哈希都对。
+3. 在本机用真实流跑一轮：首帧、音频连续、CPU 转换的 alpha（做法见
+   [internal/playback/README.md](../../internal/playback/README.md) 的「测试」一节，
+   手动探针不进仓库），再跑 `make deps` 确认两道哈希都对。
 
 不同版本的 `MPV_RENDER_PARAM_*` 枚举与选项组可能变化；`newNative` 里对调优选项采用了
 「设不上就忽略」的策略，正是为此。
