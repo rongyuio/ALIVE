@@ -6,30 +6,34 @@
 // 上是同一个文件夹。开发版跑一次就把用户的 state.json、登录态和日志写掉了，
 // 两个进程还能同时跑（单例锁的 key 不同），互相覆盖。
 //
-// 现在只有这里算一次，main 在启动最早期调 Init。名字由 mygo.App.Name() 决定：
-// mygo build 出的是 mygo.json 的 name，go run 出的是可执行文件名。main 用
-// mygo.IsDev() 把开发版改名成 "ALIVE Dev"，名字一换，单例锁和这两个目录一起分开。
+// 现在只有这里算一次，main 在启动最早期调 Init。两个目录都走 MyGo 的
+// App.Path：名字由 mygo.App.Name() 决定——mygo build 出的是 mygo.json 的 name，
+// `mygo dev` 的是 "ALIVE Dev"（框架自己命名的），go run / e2e 的是
+// instanceName。名字一换，单例锁和这两个目录一起分开。
 package appdir
 
 import (
-	"path/filepath"
-
 	"github.com/egoist/mygo"
 )
 
 var user, logs string
 
 // Init 算一次落盘根目录。由 main 在 applog.Setup 之前调，之后 User/Logs 才有值。
+//
+// 日志走 PathLogs 而不是 PathCache：那是 MyGo 给日志定的位置
+// （docs/app.md:296「PathLogs | where to write logs」），Windows 上是
+// %APPDATA%\<name>\logs。缓存目录丢得起，日志丢不起——排障时按文档找到的必须是
+// 真正在写的那个目录。
 func Init() error {
 	u, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		return err
 	}
-	c, err := mygo.App.Path(mygo.PathCache)
+	l, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {
 		return err
 	}
-	user, logs = u, filepath.Join(c, "logs")
+	user, logs = u, l
 	return nil
 }
 

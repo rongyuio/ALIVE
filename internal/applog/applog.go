@@ -11,8 +11,8 @@
 //   - 最近 512 行常驻内存并定期写 recent-<run>.log，崩溃/卡死时仍有上下文；
 //   - 未捕获的 panic 由 debug.SetCrashOutput 写到 crash-<run>.log。
 //
-// 落点由 internal/appdir 定：dev 构建写 <name> Dev 那一套，和正式版分开。
-// 缓存和日志放同一层，丢了不丢配置。
+// 落点由 internal/appdir 定，走 MyGo 的 PathLogs：dev 构建写 <name> Dev 那一套，
+// 和正式版分开。
 package applog
 
 import (
