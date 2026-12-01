@@ -7,13 +7,16 @@
 # 判据一句话：**每一条 ignore 都必须能指出一个「唯一位置」**。
 # 指不出来的，说明东西放错了地方，该搬，不该藏。
 #
-# 取回来的第三方二进制也归在这条判据下：libmpv 现在由
-# `internal/playback/mygo-plugin.json` 声明，`mygo build` / `mygo dev` 按 sha256
-# 取进 `%LOCALAPPDATA%\mygo\natives`（用户缓存，不在仓库里），所以这里没有它的
-# 条目——源码树里根本不产生那个文件。
+# 取回来的第三方二进制也归在这条判据下：libmpv 不属于仓库，它是构建输入。
+# `go run ./tools/buildkit fetch-mpv`（`make deps`）从上游的 7z 里抽出
+# `resources/libmpv-2.dll`，两道 sha256 钉在工具里；它是应用运行时读的文件，
+# 所以落在 resources/ 而不是什么私货目录——唯一位置就是这一个。
 
 # ---------------------------------------------------------------- 生成物
 /build/
+
+# 构建输入：应用资源里的原生库（116MB），由 make deps 从上游包抽出来。
+/resources/libmpv-2.dll
 
 # mygo dev / mygo build / mygo native 的工作目录：开发包、缓存的库、staging。
 # 里面是整份开发版应用（含 116MB 的 libmpv 副本），一份都不入库。

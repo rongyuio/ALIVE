@@ -50,8 +50,9 @@ make build     # 打包到 build/windows-amd64/（check 的最后一项就是它
 make check     # 提交前跑
 ```
 
-libmpv 不需要先准备：`internal/playback/mygo-plugin.json` 声明了它，`make dev` /
-`make build` 会按 sha256 取进 `%LOCALAPPDATA%\mygo\natives` 再装进应用资源。
+libmpv 不用先准备：`make dev` / `make build` / `make e2e` 发现
+`resources/libmpv-2.dll` 不在就会先跑 `make deps`，从上游的包取出并验两道 sha256
+（地址与哈希在 `tools/buildkit` 的 `fetch_mpv.go`）。那份 DLL 不入库。
 不发版时想看更新文件（`update-windows-amd64.json`、增量包），才需要
 `MYGO_UPDATER_PRIVATE_KEY`。
 

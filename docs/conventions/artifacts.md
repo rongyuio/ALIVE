@@ -49,6 +49,20 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 
 这条由 `make rules-check` 保证：`APPDATA` / `LOCALAPPDATA` / `os.UserConfigDir` / `os.UserCacheDir` 出现在 `internal/appdir` 之外就会红。
 
+## 构建输入：resources/libmpv-2.dll
+
+它是应用运行时读的资源，所以位置只有一个：`resources/`。由 `make deps`
+（`go run ./tools/buildkit fetch-mpv`）从上游的 7z 抽出来，两道 sha256 钉在工具里，
+产物不入库。`dev` / `e2e` / `build` 发现它不在会自己跑它。
+
+原生库作为资源走 `PathResources`：`mygo build` 拷到 exe 旁边，`mygo dev` 拷进
+`.mygo/dev/<os>-<arch>/`，`go run` / `go test` 下它就是仓库的 `resources/`。
+运行时不再自己拼路径（以前那套「exe 旁边 → 往上四层仓库」已经删了）。
+
+为什么不是 MyGo 的「native libraries of packages」：那个机制只能吃一个文件的 URL，
+而 mpv 只发整个包的——取包、验包、抽单文件只能在我们这头。细节在
+[third_party/mpv/README.md](../third_party/mpv/README.md)。
+
 ## .gitignore 的判据
 
 每一条 ignore 都必须能指出一个「唯一位置」。指不出来的，说明东西放错了地方——该搬，不该藏。
@@ -61,6 +75,7 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 | 开发包落 `.mygo/dev` | `third_party/mygo/docs/cli.md:120-121「On macOS it is a real app bundle, in」` |
 | 开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev` | `third_party/mygo/docs/cli.md:118「The development app is named」` |
 | 日志走 `PathLogs` | `third_party/mygo/docs/app.md:282「where to write logs」` |
+| 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:132「At run time `App.Path(mygo.PathResources)` is where they are」` |
 | `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:607-608「go build -overlay does not apply to .syso files」` |
-| e2e 没有构建产物 | `Makefile:115「run -tags e2e」` |
+| e2e 没有构建产物 | `Makefile:121「run -tags e2e」` |
 | 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |

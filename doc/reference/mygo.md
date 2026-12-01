@@ -1,7 +1,7 @@
 # 本地这份 MyGo 与上游的差
 
 一句话：`third_party/mygo` 不是 `github.com/egoist/mygo@v0.10.0` 的原样副本。
-它是一份**本地分支**，装了三块上游没有的能力，外加一处上游后来的修。升级 MyGo 前先读这一页。
+它是一份**本地分支**，装了三块上游没有的能力。升级 MyGo 前先读这一页。
 
 ## 事实（可复跑）
 
@@ -18,7 +18,7 @@ $up = "$(go env GOMODCACHE)\github.com\egoist\mygo@v0.10.0"
 git diff --no-index --name-status -- $up third_party/mygo
 ```
 
-当前结果：**6 个文件被改，20 个文件是新增**（`2343 insertions(+), 10 deletions(-)`）。
+当前结果：**5 个文件被改，20 个文件是新增**（`2336 insertions(+), 7 deletions(-)`）。
 `go.mod` 里那句「上游代码一行未改」在过去某次改动后已经不成立，已改掉。
 
 分组如下。每组都给了「为什么」和「升级时怎么办」，原因取自代码自己的注释，
@@ -81,10 +81,11 @@ D3D11 共享纹理零拷贝路径和给截图/CPU 光栅器用的 `ReadBack`（�
 **已知欠账（本章记账，不是规范）**：`plugins/video/README.md:4,6` 指向的
 docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 
-`libmpv-2.dll` 的声明没放在 `plugins/video/` 里，也不是这个插件的补丁：应用自己带了
-`internal/playback/mygo-plugin.json`，由 `ffi` 按它定位、由 CLI 按它取件。这样 fork 的
-25 个文件不必再多一个，换 libmpv 版本也不用动 `third_party`（见
-`third_party/mpv/README.md`）。
+`libmpv-2.dll` 为什么不在这个插件里：mpv 官方不发 Windows 二进制，第三方构建
+（shinchiro）只发整个 `.7z`，而 `mygo-plugin.json` 只能吃一个文件 + sha256。所以
+我们取包、验包、抽单文件（`tools/buildkit` 的 `fetch-mpv`），产物就是应用资源
+`resources/libmpv-2.dll`；运行时只听 `App.Path(PathResources)`。写在这里是为了下一
+个人不再一次走弯路（见 `third_party/mpv/README.md`）。
 
 ## D 组：安装器文案走 LangString（2 修改）
 
@@ -96,22 +97,6 @@ docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 （`cmd/mygo/nsis.go` 的注释）。
 
 升级时：代码注释自己写了「升级 MyGo 时这处要一起搬回去」。
-
----
-
-## E 组：原生库的下载上限（1 修改，**这是上游的修，不是我们的**）
-
-| 文件 | 改了什么 |
-|---|---|
-| `internal/download/download.go` | `maxSize` 从 `const 64 << 20` 改成 `var int64 = 2 << 30`，超限时报「more than N bytes」而不是 sha256 不符 |
-
-为什么：`internal/playback/mygo-plugin.json` 要下的 `libmpv-2.dll` 是 121,789,952
-字节，盯在 64 MiB 上的 v0.10.0 会把它截断到 64 MiB，然后报一句
-「SHA-256 不对」——错误指向的是哈希，不是真正的因。这正是
-`upstream 0156e440 fix(ffi): download native libraries larger than 64 MiB (#2311)`
-修的那件事，整份文件与上游 HEAD 一致，只是把那一版拿了过来。
-
-升级时：上游已经包含这一版，重新 diff 后这组自然消失。
 
 ---
 

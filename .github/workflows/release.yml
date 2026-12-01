@@ -55,13 +55,19 @@ jobs:
       # NSIS 它自己按钉住的 3.13 取（distribution.md「The installer」），
       # libmpv 它自己按 internal/playback/mygo-plugin.json 取。
       # 以前那两步让它用上 choco 的版本，CI 产物和本机产物的工具链就不一样了。
-      - name: Cache mygo's downloads
+      # libmpv 是构建输入（116MB），由 `make deps` 从上游的 7z 取出；CI 没有
+      # make，所以直接调同一个工具（地址与两道 sha256 就在里面）。它不进库，
+      # 也不由我们自己发一份——取包、验包、抽单文件就这三步。
+      - name: Cache the build inputs
         uses: actions/cache@v6
         with:
           path: |
-            ~\AppData\Local\mygo\natives
+            resources/libmpv-2.dll
             ~\AppData\Local\mygo\nsis-*
-          key: mygo-${{ hashFiles('internal/playback/mygo-plugin.json', 'go.sum') }}
+          key: mpv-${{ hashFiles('tools/buildkit/fetch_mpv.go', 'go.sum') }}
+
+      - name: libmpv
+        run: go run ./tools/buildkit fetch-mpv
 
       # 私钥签的是更新包（Ed25519，manifest 里那一串）：缺了它 -upload 会在
       # 构建前就停下，而不是发出一个谁也更新不到的版本。
