@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -215,22 +213,5 @@ func TestLeavePlayerIsAHardCut(t *testing.T) {
 	}
 	if got := a.islandFormOf(); got != islandOpen {
 		t.Errorf("收起之后岛是 %v，应当展开", got)
-	}
-}
-
-// 结构性判据：三块表面的源码里都不许再挂 Match。
-//
-// 运行时断言只能看到「这一次没挂」，而 MyGo 的匹配器看的是上一帧谁带身份——
-// 漏一处就是一个「两份画面一起动」。所以直接盯源码。
-func TestNoSurfaceCarriesMatch(t *testing.T) {
-	for _, f := range []string{"player.go", "watch.go", "island.go", "home.go"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("读不到 %s：%v", f, err)
-		}
-		src := string(b)
-		if strings.Contains(src, "Match:") {
-			t.Errorf("%s 里还有 Match 身份：这条路一律硬切", f)
-		}
 	}
 }

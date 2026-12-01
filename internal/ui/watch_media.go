@@ -908,13 +908,19 @@ func wallPlaybackOptions(v live.Variant, key, session string) playback.Options {
 }
 
 // acceptWallEngine 把开好的引擎接到这一格上。必须在主线程调用（内部走 runOnMain）。
+//
+// closeEngine 是「就地关掉这枚没人接的引擎」的接缝：真引擎要 libmpv，测试里造
+// 不出来，换成计数壳才能断言「窗口没了，引擎真的被关、只关一次」。两条放弃的
+// 路径都走它——回调跑不起来（窗口没了），以及回调跑起来但这一格已经不作数。
+var closeEngine = func(e *playback.Engine) { _ = e.Close() }
+
 func (a *App) acceptWallEngine(s *roomSession, ctx context.Context, seq int, win *mygo.Window, e *playback.Engine, info live.Stream, v live.Variant) {
 	// 接住返回值。runOnMain 在 win 为 nil 或已销毁时返回 false，回调**永远
 	// 不会跑**——而 e.Close() 写在回调里，这一枚刚开出来的引擎就此无人管：
 	// 一条流、一个解码器、一块显存。窗口销毁/重建的间隙每走过一次就漏一个。
 	if !runOnMain(win, func() {
 		if ctx.Err() != nil || a.watch.sessions[s.key] != s || s.seq != seq {
-			_ = e.Close()
+			closeEngine(e)
 			return
 		}
 		p := ui.NewEngineVideoPlayer(e)
@@ -965,7 +971,7 @@ func (a *App) acceptWallEngine(s *roomSession, ctx context.Context, seq int, win
 	}) {
 		// 回调没跑：这个引擎是本 goroutine 刚开出来的，还没交给任何人，
 		// 就地关掉。已经在窗口销毁之后了，没有别的线程会碰它。
-		_ = e.Close()
+		closeEngine(e)
 	}
 }
 

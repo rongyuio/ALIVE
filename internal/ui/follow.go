@@ -469,7 +469,7 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed *atom
 		failed.Add(1) // 旧数据没有房间号，查不了
 		return
 	}
-	provider, ok := live.ProviderFor(live.Platform(r.Platform))
+	provider, ok := providerFor(live.Platform(r.Platform))
 	if !ok {
 		failed.Add(1)
 		return
@@ -502,7 +502,9 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed *atom
 		}
 	}
 
-	win.Update(func() {
+	// 回主线程写回：runOnMain 就是 win.Update（data.go 里同一个接缝），窗口不在时
+	// 返回 false、回调不跑；测试里换成「当场执行」，分类的账才算得清。
+	runOnMain(win, func() {
 		if a.writeFollowStatus(r.Platform, r.RoomID, patch) && patch != nil {
 			updated.Add(1)
 		} else {

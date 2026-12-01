@@ -90,7 +90,7 @@ func assertChromeGone(t *testing.T, tt *ui.Tester, a *App, when string) {
 // 指针在窗口里停住：过几秒，顶栏和控制条一起让位；动一下就全回来。
 func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 	a := newPlayingPlayerApp(t, true)
-	tt := ui.NewTester(a.Shell, 1280, 800)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 进直播间那一下指针本来就在窗口里。
 	tt.Move(640, 420)
@@ -118,7 +118,7 @@ func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 // 这次「抬手」没有对应的按下，不构成点击。
 func TestPlayerChromeHidesWhenPointerLeavesWindow(t *testing.T) {
 	a := newPlayingPlayerApp(t, true)
-	tt := ui.NewTester(a.Shell, 1280, 800)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	tt.Move(640, 420)
 	tt.Frame()
@@ -140,7 +140,7 @@ func TestPlayerChromeHidesWhenPointerLeavesWindow(t *testing.T) {
 // 暂停时浮层不让位：那是「等人操作」的状态，按钮不能自己跑掉。
 func TestPlayerChromeStaysWhilePaused(t *testing.T) {
 	a := newPlayingPlayerApp(t, false)
-	tt := ui.NewTester(a.Shell, 1280, 800)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	tt.Move(640, 420)
 	tt.Frame()

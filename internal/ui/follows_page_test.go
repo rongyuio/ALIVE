@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -106,5 +107,28 @@ func TestFollowsGridRendersDuplicateRows(t *testing.T) {
 	}
 	if !tt.HasText("另一个主播") {
 		t.Errorf("没画出来另一行，可见文本：%q", tt.Texts())
+	}
+}
+
+// 关注页在线点的元素身份必须带房间号。
+//
+// 脉冲环的 Keyframes 绑在元素身份上：身份重合的两个主播共用一份动画状态
+// （一个亮一个不亮、或者环停在缩小的半路）。原来的键是 平台|昵称|分区，
+// 同一平台同昵称不同房间的两条会撞在一起。
+func TestFollowDotKeyIncludesRoomID(t *testing.T) {
+	a := Streamer{Platform: "bilibili", RoomID: "1", Name: "甲", Category: "网游"}
+	b := Streamer{Platform: "bilibili", RoomID: "2", Name: "甲", Category: "网游"}
+
+	if followDotKey(a) == followDotKey(b) {
+		t.Fatalf("同昵称不同房间的两条拿到了同一个身份 %q", followDotKey(a))
+	}
+	// 同一间房必须稳定（否则每帧都是新身份，动画每帧重置）。
+	first, second := followDotKey(a), followDotKey(a)
+	if first != second {
+		t.Error("同一条记录两次算出的身份不同")
+	}
+	// 房间号在键里可读（不是只靠别的字段凑巧区分开）。
+	if !strings.Contains(followDotKey(a), "bilibili|1|") {
+		t.Errorf("身份里没有房间号：%q", followDotKey(a))
 	}
 }

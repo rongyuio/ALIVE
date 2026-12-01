@@ -208,3 +208,27 @@ func TestTransparentRestUnchanged(t *testing.T) {
 		t.Errorf("常态透明的 hoverSurface 现在返回了 %v", out)
 	}
 }
+
+// 空墙上的按钮（「去关注列表」「去首页」）必须有常态底色。
+//
+// 和之前那九处同一个机制：Background 是赋值不是叠加，先 Background
+// (FillTertiary) 再 Background(hoverSurface(...)) 会把常态抹成透明。
+// 这一处上一轮全仓扫描漏掉了——base 那一行和 hover 那一行之间夹了
+// .Center().Cursor().Label() 一串调用，按「相邻行」扫是扫不到的。
+func TestWatchEmptyButtonKeepsBase(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		a := newApp()
+		a.watchEmptyBtn(c, "去关注列表", func() {})
+	}, 300, 120)
+	tt.Frame()
+	btn, ok := tt.Find("去关注列表")
+	if !ok {
+		t.Fatal("找不到空墙按钮")
+	}
+	r, g, b := pixelAt(tt.Image(), int(btn.X+btn.W/2), int(btn.Y+4))
+	want := theme.FillTertiary
+	if r != want.R || g != want.G || b != want.B {
+		t.Errorf("空墙按钮底色 %d,%d,%d，应为 FillTertiary %d,%d,%d（抹成透明就是窗口底色）",
+			r, g, b, want.R, want.G, want.B)
+	}
+}

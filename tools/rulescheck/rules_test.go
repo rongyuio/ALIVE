@@ -169,6 +169,246 @@ func Wait() { time.Sleep(time.Millisecond) }
 	}
 }
 
+// 反例：playbackEngineOf 之外又写死一处引擎类型断言，判据必须真的红。
+func TestEngineAssertSingleRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/media.go", `package ui
+
+func playbackEngineOf(p Player) *playback.Engine {
+	e, _ := p.Engine().(*playback.Engine)
+	return e
+}
+
+func trackContinuity(p Player) {
+	e, _ := p.Engine().(*playback.Engine)
+	_ = e
+}
+`)
+	got, err := checkEngineAssertSingle(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1（playbackEngineOf 里那处是唯一合法的），got %d: %v", len(got), got)
+	}
+	if got[0].Rule != "engine-assert-single" || got[0].Line != 8 {
+		t.Errorf("finding 不对（应指向第 8 行那个函数）：%v", got[0])
+	}
+}
+
+// 正例：只有 playbackEngineOf 里那一处，不报。测试文件也算例外面（它可能为了
+// 断言去取引擎），这条只管生产代码。
+func TestEngineAssertSingleGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/media.go", `package ui
+
+func playbackEngineOf(p Player) *playback.Engine {
+	e, _ := p.Engine().(*playback.Engine)
+	return e
+}
+`)
+	writeFile(t, root, "internal/ui/media_test.go", `package ui
+
+func wantEngine(p Player) {
+	e, _ := p.Engine().(*playback.Engine)
+	_ = e
+}
+`)
+	got, err := checkEngineAssertSingle(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("合法的那一处和测试文件都不该报：%v", got)
+	}
+}
+
+// 反例：给元素挂了 Match 身份，判据必须真的红。
+func TestNoMatchIdentityRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/player.go", `package ui
+
+func stage(c *Context) {
+	ui.Box(c).Options(ui.Options{Match: ui.ElementTransition("stage")})
+}
+`)
+	got, err := checkNoMatchIdentity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Rule != "no-match-identity" {
+		t.Fatalf("want 1 no-match-identity，got %d: %v", len(got), got)
+	}
+}
+
+// 正例：Matchable 之类的相邻字段不算挂身份。
+func TestNoMatchIdentityGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/player.go", `package ui
+
+func stage(c *Context) {
+	ui.Box(c).Options(ui.Options{Matchable: true})
+}
+`)
+	got, err := checkNoMatchIdentity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("Matchable 不是 Match，不该报：%v", got)
+	}
+}
+
+// 反例：那台「等第二拍」的机器回来了，判据必须真的红。
+func TestNoExitArmRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/surface_motion.go", `package ui
+
+func tickExitArm() {}
+
+var exitArmAt int
+`)
+	got, err := checkNoExitArm(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2（函数名与变量名各一处），got %d: %v", len(got), got)
+	}
+	if got[0].Rule != "no-exit-arm" {
+		t.Errorf("rule 不对：%v", got[0])
+	}
+}
+
+// 正例：名字相近但不属于那台机器的不报。
+func TestNoExitArmGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/surface_motion.go", `package ui
+
+func leavePlayer() {}
+func tickLeavePlayer() {}
+`)
+	got, err := checkNoExitArm(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("leavePlayer / tickLeavePlayer 不是那台机器，不该报：%v", got)
+	}
+}
+
+// 反例：在页签的构建里直接切分区，滑块和内容会错开一帧，判据必须真的红。
+func TestFollowsTabDeferredRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/follows_page.go", `package ui
+
+func (a *App) followsSectionTab(c *Context, id string) {
+	section := followsSectionOf(id)
+	a.selectFollowsSection(section)
+}
+`)
+	got, err := checkFollowsTabDeferred(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Rule != "follows-tab-deferred" {
+		t.Fatalf("want 1 follows-tab-deferred，got %d: %v", len(got), got)
+	}
+}
+
+// 正例：经 OnClick 推迟，或者直接写这个字段以外的东西，都不报。
+func TestFollowsTabDeferredGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/follows_page.go", `package ui
+
+func (a *App) followsSectionTab(c *Context, id string) {
+	section := followsSectionOf(id)
+	tab := ui.Box(c)
+	tab.OnClick(func() { a.selectFollowsSection(section) })
+}
+`)
+	got, err := checkFollowsTabDeferred(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("OnClick 里推迟是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：别的文件里这么写不归这条判据管（只管分区页签那一个函数）。
+func TestFollowsTabDeferredOtherFileGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/elsewhere.go", `package ui
+
+func (a *App) other() { a.selectFollowsSection(1) }
+`)
+	got, err := checkFollowsTabDeferred(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("只该看 follows_page.go 的 followsSectionTab：%v", got)
+	}
+}
+
+// 反例：leavePlayer 从别的路径被调了（每多一处就多一次没人数的平台往返）。
+func TestLeavePlayerEdgeRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/surface_motion.go", `package ui
+
+func (a *App) tickLeavePlayer(onPlayer bool) {
+	if !onPlayer && a.wasOnPlayer {
+		a.leavePlayer()
+	}
+}
+
+func (a *App) home(c *Context) {
+	a.leavePlayer()
+}
+`)
+	got, err := checkLeavePlayerEdge(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2（home 里那处 + 「不止一处调用点」各一条）, got %d: %v", len(got), got)
+	}
+}
+
+// 正例：只有 tickLeavePlayer 那一处。
+func TestLeavePlayerEdgeGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/surface_motion.go", `package ui
+
+func (a *App) tickLeavePlayer(onPlayer bool) {
+	if !onPlayer && a.wasOnPlayer {
+		a.leavePlayer()
+	}
+}
+`)
+	got, err := checkLeavePlayerEdge(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("边沿里那一处是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：调用点没了（改名或整段删掉）也算红——这条判据的对象不能凭空消失。
+func TestLeavePlayerEdgeMissingRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/surface_motion.go", "package ui\n\nfunc (a *App) tickLeavePlayer(onPlayer bool) {}\n")
+	got, err := checkLeavePlayerEdge(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1（找不到调用点要报，别静默绿）, got %d: %v", len(got), got)
+	}
+}
+
 // 反例里的假密钥用拼的，不在源码里出现一个真的密钥形态——否则这道判据
 // 会先把自己的测试文件报出来。
 func TestSecretsRed(t *testing.T) {

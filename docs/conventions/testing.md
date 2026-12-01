@@ -30,6 +30,18 @@
 
 直播页每帧人气和弹幕都在变，`--settle` 永远等不到——给 `--timeout`，关键断言改用 `wait --text` 或反复 `snapshot`。PowerShell 里 ref 要写成 `'@e4'`，不加引号会被当成 splatting 吃掉。
 
+## 夹具只付判据要的那部分钱
+
+**非动画判据开 ReduceMotion，验动画的判据不许**。判据读的是最终版面或状态、不验过渡时，用 `ui.NewTesterWith` 起 tester 并打开它：
+
+```go
+tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+```
+
+**夹具别让 settle 跟着动画画满二十帧**。动画一关，`settle` 一两帧就停；不关它就会跟着动画画到二十帧。1280×800 的播放页每帧都要重算整窗那层模糊底，这一条把 `internal/ui` 的 `-race` 从 185s 压到 30s 以内（2026-12-01 实测）。
+
+反过来，验动画本身的那一类（有没有中间态、两块浮层是否同进同退）必须留着动画。`NewTester` 之后再用 `SetPreferences` 补不回来——它在 `NewTester` 的 settle 之后才生效，所以只能一开始就 `NewTesterWith`。
+
 ## 出处
 
 | 规矩 | 一手出处 |
@@ -38,5 +50,7 @@
 | 不 sleep、不按挂钟判过不过 | `third_party/mygo/docs/ui/testing.md:101-102「never sleep to let something happen, advance the clock」` |
 | 时间只走 tt.Advance | `third_party/mygo/docs/ui/testing.md:94「A tester has a clock of its own」`；`third_party/mygo/AGENTS.md:212「Tests never pass or fail on wall-clock time」` |
 | 无障碍是断言面 | `third_party/mygo/docs/ui/testing.md:139「tt.AccessByRole(role, name) returns what screen readers get」` |
+| 非动画判据开 ReduceMotion，验动画的判据不许 | `third_party/mygo/docs/ui/testing.md:69-70「a view mounted under reduced motion starts no animation in its first frames」` |
+| 夹具别让 settle 跟着动画画满二十帧 | `third_party/mygo/docs/ui/testing.md:90-91「run the frames the view asks for until it asks for no more, or 20 of them」` |
 | automation 插件 | `third_party/mygo/docs/plugins/automation.md:23-24「Keep it out of the app's release with a build tag」` |
 | MYGO_AUTOMATION=<socket 路径> | `third_party/mygo/docs/plugins/automation.md:39「It listens only when MYGO_AUTOMATION names the path of the socket」` |
