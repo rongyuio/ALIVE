@@ -54,7 +54,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 不许进结构体字段、包变量、goroutine | `third_party/mygo/docs/ui/views.md:18「Keep build values out of app state and background work.」` |
 | 持久的只有三样 | `third_party/mygo/docs/ui/migration.md:99「Store ui.Handle instead of an element」` |
 | 只有 Windows | `tools/rulescheck/rules.go:100「只有 Windows 是目标平台：我们的代码里不留别的平台的分支」` |
-| 没有 cgo | `README.md:10「无cgo，无webview」` |
+| 没有 cgo | `README.md:10「无 cgo，无 webview」` |
 | 交活的判据是 `make check` 绿 | `Makefile:151「check: fmt-check vet lint agents-check rules-check test race build」` |
 | 判据只写在这些工具里 | `Makefile:15-16「判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck」` |
 | 命令不用背，`make help` 是菜单 | `Makefile:1「所有门都在这里，make help 是菜单」` |
