@@ -5,6 +5,26 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [docs/conventions/release.md](docs/conventions/release.md)。
 
+## 0.2.5
+
+### 修正
+
+**日志换了目录。**
+
+诊断日志和崩溃现场现在写在 `%APPDATA%\ALIVE\logs`，和配置、登录态放在一起（以前在 `%LOCALAPPDATA%\ALIVE\logs`）。旧目录里的日志不会自动搬过来，要留就手动拷。
+
+**安装包和 exe 有了发布者。**
+
+文件属性、设置 → 应用里现在显示发布者 `rongyuio` 和版权，不再是空白。
+
+### 安装
+
+下载 `alive-setup-0.2.5-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.2.4
 
 ### 修复
@@ -17,7 +37,7 @@
 
 ### 安装
 
-下载 `alive-setup-0.2.4-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.2.4-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
@@ -33,7 +53,7 @@
 
 ### 安装
 
-下载 `alive-setup-0.2.3-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.2.3-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
@@ -49,7 +69,7 @@
 
 ### 安装
 
-下载 `alive-setup-0.2.2-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.2.2-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
@@ -75,7 +95,7 @@
 
 ### 安装
 
-下载 `alive-setup-0.2.1-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.2.1-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
@@ -93,7 +113,7 @@
 
 ### 安装
 
-下载 `alive-setup-0.2.0-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.2.0-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
@@ -109,7 +129,7 @@
 
 ### 安装
 
-下载 `alive-setup-0.1.1-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.1.1-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
 
@@ -125,6 +145,6 @@
 
 ### 安装
 
-下载 `alive-setup-0.1.0-amd64.exe` 安装，或用同目录的便携版 `ALIVE.exe`。
+下载 `alive-setup-0.1.0-amd64.exe` 安装。
 
 安装包没有代码签名，Windows 首次运行：更多信息 → 仍要运行。

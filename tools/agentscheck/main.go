@@ -116,7 +116,7 @@ var (
 )
 
 // 本机跑起来才有、不入库的目录：存在才查，不存在不算错。
-var runtimeDirs = []string{".tmp/", ".mygo/", "build/", "third_party/mpv/bin/"}
+var runtimeDirs = []string{".tmp/", ".mygo/", "build/"}
 
 // checkCommands：正文提到的 make 目标都得在 Makefile 里。
 //
@@ -159,8 +159,6 @@ var noRedirect = []struct {
 		"引用了 HOME——$HOME / ${HOME} / $(HOME) 三种写法都指向 %USERPROFILE%，手误一次就是静默的"},
 	{regexp.MustCompile(`\b[A-Z][A-Z0-9]*_HOME\s*[:?]?=`),
 		"变量名带 _HOME；拼错成 $(HOME) 就是 %USERPROFILE%，而且静默"},
-	{regexp.MustCompile(`\bmygo dev\b|\$\(MYGO\)\s+dev\b`),
-		"mygo dev 会建 .mygo/dev 再启动；运行一律 go run"},
 }
 
 // checkNoRedirect：Makefile 里不许再出现"把系统路径挪进项目"这件事。
@@ -173,6 +171,12 @@ var noRedirect = []struct {
 //
 // 判据只落在代码行上（recipe 行和变量定义行），注释行跳过：
 // 注释里写"为什么删掉"是有价值的教材，不算违规。
+//
+// 曾经还有一条 `mygo dev` 的禁令，理由是它会在仓库里建 .mygo/dev。那个顾虑现在
+// 由两条更好的东西接住：/.mygo/ 进了 .gitignore（tools/rulescheck 的
+// build-dir-ignored 守着），而开发入口本来就该是 `mygo dev`——它自己命名开发版、
+// 装资源、装 native 库、改文件就重编重启（third_party/mygo/docs/cli.md:90 起）。
+// 用 go run 代替它，是拿三个手写补偿去换一条禁令。
 func (c *checker) checkNoRedirect() []string {
 	raw, err := os.ReadFile(filepath.Join(c.root, "Makefile"))
 	if err != nil {

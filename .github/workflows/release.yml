@@ -50,22 +50,21 @@ jobs:
       # 是 GitHub 拼的 PR 标题列表，而 CHANGELOG 里写好的说明永远进不去。
       # 现在草稿由构建自己建，正文就是 CHANGELOG.md 里这一版的那一节。
       # 只有一个平台，也就没有「多个构建抢着建草稿」的问题。
-      - name: Tools
-        shell: pwsh
-        run: |
-          if (-not (Get-Command make -ErrorAction SilentlyContinue)) {
-            choco install make -y --no-progress
-          }
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis -y --no-progress
-          }
+      #
+      # 不装 make，也不装 NSIS：`go tool mygo build` 一条命令做完全部，
+      # NSIS 它自己按钉住的 3.13 取（distribution.md「The installer」），
+      # libmpv 它自己按 internal/playback/mygo-plugin.json 取。
+      # 以前那两步让它用上 choco 的版本，CI 产物和本机产物的工具链就不一样了。
+      - name: Cache mygo's downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~\AppData\Local\mygo\natives
+            ~\AppData\Local\mygo\nsis-*
+          key: mygo-${{ hashFiles('internal/playback/mygo-plugin.json', 'go.sum') }}
 
-      # libmpv 不入库（116MB），按 Makefile 里的 sha256 取。取件本身是 Go
-      # （tools/buildkit 的 fetch-mpv），这一行只是 Makefile 的薄封装。
-      - name: Fetch libmpv
-        shell: pwsh
-        run: make deps
-
+      # 私钥签的是更新包（Ed25519，manifest 里那一串）：缺了它 -upload 会在
+      # 构建前就停下，而不是发出一个谁也更新不到的版本。
       - name: Build and upload
         shell: pwsh
         env:

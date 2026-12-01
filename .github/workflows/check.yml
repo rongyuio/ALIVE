@@ -17,6 +17,7 @@
 #   lint           ↔ make lint        （版本钉在两边，本地不同版本会自己红）
 #   test           ↔ make test
 #   race           ↔ make race        （-race 要 cgo + gcc，所以先装 mingw）
+#   package        ↔ make build       （打包门：应用能成包、资源齐全、安装器能出）
 #
 # 改一边就同步另一边：等价表写在两边的注释里，差一个词都该看得见。
 name: check
@@ -33,15 +34,26 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 提交信息那一步要按范围看提交，浅克隆看不到范围。
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+
+      # libmpv 与 NSIS 都落在 %LOCALAPPDATA%\mygo 下，每次新 runner 都要重取
+      # （116MB + 安装器工具链）。mygo-plugin.json 变了才需要新库，所以键它；
+      # NSIS 的版本跟 go.mod 钉的 CLI 走，键 go.sum。
+      - name: Cache mygo's downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~\AppData\Local\mygo\natives
+            ~\AppData\Local\mygo\nsis-*
+          key: mygo-${{ hashFiles('internal/playback/mygo-plugin.json', 'go.sum') }}
 
       # 判据在 tools/gofmtcheck：排除 third_party / .tmp / .mygo / build 的规则
       # 只写在那里。这里不再手写 `gofmt -l .` —— 那是另一份判据，会分叉。
@@ -121,3 +133,10 @@ jobs:
       # 判据不是「代码看着没问题」，是「race detector 没报」。
       - name: race
         run: go test -tags mock ./... -race -count=1
+
+      # 打包门，对应 make build。之前只编译不打包，于是「资源缺了」「安装器做
+      # 不出来」要到打 tag 才发现——而 tag 的 ruleset 禁删除禁更新。这里跑一遍
+      # 同一行命令：设置对了、资源齐了、install.ps1 与 SHA256SUMS 出得来，才算过。
+      # 不带私钥：这一步不需要签名，签的是发布那一步（release.yml）。
+      - name: package
+        run: go tool mygo build -platform windows/amd64
