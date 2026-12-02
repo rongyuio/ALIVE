@@ -24,7 +24,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 动 triage 标签 | [docs/agents/triage-labels.md](docs/agents/triage-labels.md) |
 | 起一个领域词、或要推翻一条既有决定 | [docs/agents/domain.md](docs/agents/domain.md)（`GLOSSARY.md` 按需创建） |
 
-`third_party/mygo` 是本地分支，不是上游原样：升级它（`0.x` 的 minor bump 也算）之前读 [doc/reference/mygo.md](doc/reference/mygo.md)。技能随 CLI 版本走，`go tool mygo install-skills .` 更新。
+`third_party/mygo` 是本地分支，不是上游原样：升级它（`0.x` 的 minor bump 也算）之前读 [doc/reference/mygo.md](doc/reference/mygo.md)。技能随 CLI 版本走，`go tool mygo install-skills .` 更新——升级时漏了这一步，构建不会红，只有 agent 会读到过期的规矩，所以这件事由 `make skills-check` 盯着。
 
 某个 API 在钉住的版本（见 `go.mod`）里有没有、签名是什么：读 `third_party/mygo/ui/` 的源码或 `go doc`，别按上游文档写。
 
@@ -38,7 +38,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 
 ## 门
 
-`make check` 挨个跑：`fmt-check`、`vet`、`lint`、`agents-check`、`rules-check`、`test`、`race`、`build`——最后一项是能成包，打包坏了不该等到打 tag 才发现。它和 [.github/workflows/check.yml](.github/workflows/check.yml) 逐 step 对应，改一边就同步另一边。
+`make check` 挨个跑：`fmt-check`、`vet`、`lint`、`agents-check`、`skills-check`、`rules-check`、`test`、`race`、`build`——最后一项是能成包，打包坏了不该等到打 tag 才发现。它和 [.github/workflows/check.yml](.github/workflows/check.yml) 逐 step 对应，改一边就同步另一边。
 
 判据只写在这些工具里，别处不再写第二份：分叉的症状是「本地过了，CI 红」。哪条工具管哪件事，review 时看 [CODING_STANDARDS.md](CODING_STANDARDS.md) 那张表。
 
@@ -55,6 +55,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 持久的只有三样 | `third_party/mygo/docs/ui/migration.md:99「Store ui.Handle instead of an element」` |
 | 只有 Windows | `tools/rulescheck/rules.go:100「只有 Windows 是目标平台：我们的代码里不留别的平台的分支」` |
 | 没有 cgo | `README.md:10「无 cgo，无 webview」` |
-| 交活的判据是 `make check` 绿 | `Makefile:151「check: fmt-check vet lint agents-check rules-check test race build」` |
+| 交活的判据是 `make check` 绿 | `Makefile:153「check: fmt-check vet lint agents-check skills-check rules-check test race build」` |
 | 判据只写在这些工具里 | `Makefile:15-16「判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck」` |
+| 技能随 CLI 版本走 | `tools/skillscheck/main.go:3「技能跟着 CLI 版本走」` |
 | 命令不用背，`make help` 是菜单 | `Makefile:1「所有门都在这里，make help 是菜单」` |

@@ -192,4 +192,9 @@ worktree 与当前树上各起一次真窗口，用 automation 截同一组页�
 
 `make agents-check` 会验这一页引用的每个路径存在、每处行号在文件范围内。
 
+技能（`.agents/skills/`）是跟着 CLI 版本走的文件，升级后要 `go tool mygo install-skills .`：
+上游会顺手改技能正文，v0.11.1 就把 `mygo-native-modules` 里「`native.View` 只有 Swift 的
+`NSView`」改成「Swift 的 `NSView`/`UIView` 或 Kotlin 的 `android.view.View`」。这一步漏了
+没有任何报错，所以由 `make skills-check` 盯着——它让 CLI 自己写一份到临时目录，再逐字节比。
+
 
