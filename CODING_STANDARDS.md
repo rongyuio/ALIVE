@@ -10,7 +10,7 @@
 | 构建值逃逸（`ui.Element` / `ui.Context` / `*Parts` 进结构体、包变量、goroutine） | `go tool mygo vet .` |
 | 颜色字面量、反向依赖、`import "C"`、darwin/linux 分支、落盘路径、测试里的 `time.Sleep`、密钥形态、仓库自有代码里不再有 PowerShell、取具体引擎只许 `playbackEngineOf` 一处、界面不给元素挂 `Match`、那台「等第二拍」的换路由机器不许回来、切分区页签必须经 `OnClick` 推迟 | `make rules-check` |
 | 规矩文档的路径与出处、`make help` 与目标集一致 | `make agents-check` |
-| `.agents/skills` 与钉住的 MyGo CLI 写出来的那份一致 | `make skills-check` |
+| `.agents/skills` 与钉住的 MyGo CLI 写出来的一致，且每份技能都有 `.claude/skills` 指针 | `make skills-check` |
 | 能成包：资源齐全（含 libmpv 的运行库）、安装器与 `install.ps1` / `SHA256SUMS` 出得来 | `make build`（`make check` 的最后一项） |
 | lint 规则 | `make lint` |
 

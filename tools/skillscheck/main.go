@@ -10,6 +10,11 @@
 // CLI 自己在一个临时目录里写一遍，再拿它当基准逐文件比。抄一份映射就是等它漂，
 // 漂了的表现是「装完还是红」。
 //
+// 另一半：Claude Code 只从 .claude/skills 发现项目技能，读不到 .agents/skills，
+// 也没有「再加一个技能根」的设置。每份 .agents/skills/<name> 必须在
+// .claude/skills/<name>/SKILL.md 有一份只写 canonical 路径的指针；正文仍只有
+// 一份，技能升级时不用改指针。
+//
 // 用法（仓库根）：go run ./tools/skillscheck
 package main
 
@@ -57,16 +62,24 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+
+	stubProblems, stubs, err := checkClaudeStubs(*root)
+	if err != nil {
+		fail(err)
+	}
+	problems = append(problems, stubProblems...)
+
 	if len(problems) > 0 {
-		fmt.Printf("%d 处与钉住的 MyGo 不一致：\n", len(problems))
+		fmt.Printf("%d 处不通过：\n", len(problems))
 		for _, p := range problems {
 			fmt.Println("  -", p)
 		}
-		fmt.Println("\n跑 `go tool mygo install-skills .`（make install-skills）更新。" +
+		fmt.Println("\n技能与 CLI 不一致跑 `go tool mygo install-skills .`（make install-skills）；" +
+			"缺 Claude 指针就补 `.claude/skills/<name>/SKILL.md`，正文只写 `.agents/skills/<name>/SKILL.md`。" +
 			"判据在 tools/skillscheck——别在别处另写一份。")
 		os.Exit(1)
 	}
-	fmt.Printf("skills-check ok：%d 个技能文件与钉住的 MyGo 逐字节一致\n", files)
+	fmt.Printf("skills-check ok：%d 个技能文件与钉住的 MyGo 逐字节一致，%d 份 Claude 指针齐备\n", files, stubs)
 }
 
 func fail(err error) {
@@ -145,6 +158,53 @@ func compare(bundle, installed string) ([]string, int, error) {
 
 	sort.Strings(problems)
 	return problems, files, nil
+}
+
+// checkClaudeStubs 保证 .agents/skills 下每份技能在 .claude/skills 都有指针。
+//
+// Claude Code 只从 .claude/skills 发现项目技能，读不到 .agents/skills；它也没有
+// 「再加一个技能根」的设置。指针 stub 只写 canonical 路径，正文仍然只有一份，
+// 所以技能升级时不用改这里。少了指针没有症状：技能还在，Claude 就是看不见。
+func checkClaudeStubs(root string) ([]string, int, error) {
+	agents := filepath.Join(root, ".agents", "skills")
+	claude := filepath.Join(root, ".claude", "skills")
+	entries, err := os.ReadDir(agents)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var problems []string
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if _, err := os.Stat(filepath.Join(agents, name, "SKILL.md")); errors.Is(err, fs.ErrNotExist) {
+			continue // 没有 SKILL.md 的目录不是技能
+		} else if err != nil {
+			return nil, 0, err
+		}
+		n++
+
+		want := ".agents/skills/" + name + "/SKILL.md"
+		stub := filepath.Join(claude, name, "SKILL.md")
+		raw, err := os.ReadFile(stub)
+		if errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, ".claude/skills/"+name+"/SKILL.md：缺 Claude 指针，Claude Code 读不到 .agents/skills")
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		if !strings.Contains(string(raw), want) {
+			problems = append(problems, ".claude/skills/"+name+"/SKILL.md：没有指向 "+want)
+		}
+	}
+	return problems, n, nil
 }
 
 // skillDirs 列一个技能根下的一级目录名。

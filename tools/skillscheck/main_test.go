@@ -108,3 +108,37 @@ func TestCompareAllowsHandAuthoredStub(t *testing.T) {
 		t.Fatalf("mygo-automation 存根不该被管：%v", problems)
 	}
 }
+
+// 每份 .agents 技能都要有 .claude 指针：少了 Claude Code 看不见，而且没有症状。
+func TestCheckClaudeStubs(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, root, ".agents/skills/mygo-maintenance/SKILL.md", "x\n")
+	writeSkill(t, root, ".agents/skills/mygo-automation/SKILL.md", "y\n")
+
+	problems, n, err := checkClaudeStubs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || len(problems) != 2 {
+		t.Fatalf("want 2 份技能、2 处缺指针，got %d / %v", n, problems)
+	}
+
+	writeSkill(t, root, ".claude/skills/mygo-maintenance/SKILL.md", "read .agents/skills/mygo-maintenance/SKILL.md\n")
+	writeSkill(t, root, ".claude/skills/mygo-automation/SKILL.md", "read somewhere else\n")
+	problems, n, err = checkClaudeStubs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || len(problems) != 1 || !strings.Contains(problems[0], "没有指向") {
+		t.Fatalf("want 1 处指错，got %d / %v", n, problems)
+	}
+
+	writeSkill(t, root, ".claude/skills/mygo-automation/SKILL.md", "read .agents/skills/mygo-automation/SKILL.md\n")
+	problems, n, err = checkClaudeStubs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || len(problems) != 0 {
+		t.Fatalf("指针齐了还红：%d / %v", n, problems)
+	}
+}
