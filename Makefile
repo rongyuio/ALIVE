@@ -70,7 +70,7 @@ hooks               把 core.hooksPath 指到 .githooks
 工具
 doctor              go tool mygo doctor：这台机器缺什么
 i18n-check          go tool mygo i18n check：目录里的 zh-Hans.json
-install-skills      更新 .agents/skills/，并按它生成 .claude/skills/ 指针
+install-skills      更新 .agents/skills/，并按它生成 .claude/skills/ 副本
 migrate-ui          旧元素 API 迁移预览，不改文件
 endef
 
@@ -200,7 +200,7 @@ agents-check:
 # mygo-native-modules 里「native.View 只有 Swift」改成「Swift 或 Kotlin」），
 # 而漏装没有症状——构建不红、测试不响，只是 agent 从此读到一份过期的规矩。
 # 判据在 tools/skillscheck：让 CLI 自己在临时目录写一份，再逐字节比；.claude/skills
-# 的指针也按 .agents/skills 重新生成再逐字节比。
+# 的副本也按 .agents/skills 重新生成再逐字节比。
 skills-check:
 	@go run ./tools/skillscheck
 
