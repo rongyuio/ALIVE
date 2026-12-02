@@ -141,6 +141,9 @@ func collect(dir string, keepRun int) ([]string, error) {
 			kind = "recent"
 		case strings.HasPrefix(name, "crash-") && strings.HasSuffix(name, ".log"):
 			kind = "crash"
+		case name == "crash.log":
+			// 框架在 App 就绪前接住的那段崩溃，写的是这一份（见 applog.InstallCrash）。
+			kind = "crash"
 		case strings.HasPrefix(name, "hang-") && (strings.HasSuffix(name, ".log") || strings.HasSuffix(name, ".dmp")):
 			kind = "hang"
 		case strings.HasPrefix(name, "trace-") && strings.HasSuffix(name, ".out"):

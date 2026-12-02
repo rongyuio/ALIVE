@@ -223,6 +223,7 @@ func TestChildWalkFitsCacheLines(t *testing.T) {
 	var n node
 	offs := [...]uintptr{
 		unsafe.Offsetof(n.flags), unsafe.Offsetof(n.hidden),
+		unsafe.Offsetof(n.insetSet),
 		unsafe.Offsetof(n.first), unsafe.Offsetof(n.next),
 		unsafe.Offsetof(n.st), unsafe.Offsetof(n.laid),
 		unsafe.Offsetof(n.x), unsafe.Offsetof(n.y),
@@ -250,5 +251,15 @@ func TestChildWalkFitsCacheLines(t *testing.T) {
 	}
 	if nlines > want {
 		t.Errorf("a container's walk of its children reads %d cache lines of an element, more than %d", nlines, want)
+	}
+}
+
+// The engine allocates elements from chunks of 32 (context.go), strided by
+// the element's size: a whole number of cache lines keeps each element of a
+// chunk beginning on one, which is what lets the walk above read a child's
+// box and style in the same lines whichever child it is on.
+func TestNodeFitsCacheLines(t *testing.T) {
+	if n := unsafe.Sizeof(node{}); n%64 != 0 {
+		t.Errorf("the element is %d bytes, not a whole number of cache lines", n)
 	}
 }

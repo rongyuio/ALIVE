@@ -47,10 +47,10 @@ tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Pref
 | 规矩 | 一手出处 |
 |---|---|
 | 视图测试用 ui.NewTester | `third_party/mygo/docs/ui/testing.md:3「ui.NewTester runs a view without a window」` |
-| 不 sleep、不按挂钟判过不过 | `third_party/mygo/docs/ui/testing.md:101-102「never sleep to let something happen, advance the clock」` |
-| 时间只走 tt.Advance | `third_party/mygo/docs/ui/testing.md:94「A tester has a clock of its own」`；`third_party/mygo/AGENTS.md:212「Tests never pass or fail on wall-clock time」` |
-| 无障碍是断言面 | `third_party/mygo/docs/ui/testing.md:139「tt.AccessByRole(role, name) returns what screen readers get」` |
-| 非动画判据开 ReduceMotion，验动画的判据不许 | `third_party/mygo/docs/ui/testing.md:69-70「a view mounted under reduced motion starts no animation in its first frames」` |
-| 夹具别让 settle 跟着动画画满二十帧 | `third_party/mygo/docs/ui/testing.md:90-91「run the frames the view asks for until it asks for no more, or 20 of them」` |
+| 不 sleep、不按挂钟判过不过 | `third_party/mygo/docs/ui/testing.md:104-105「never sleep to let something happen, advance the clock」` |
+| 时间只走 tt.Advance | `third_party/mygo/docs/ui/testing.md:97「A tester has a clock of its own」`；`third_party/mygo/AGENTS.md:214「Tests never pass or fail on wall-clock time」` |
+| 无障碍是断言面 | `third_party/mygo/docs/ui/testing.md:145「tt.AccessByRole(role, name) returns what screen readers get」` |
+| 非动画判据开 ReduceMotion，验动画的判据不许 | `third_party/mygo/docs/ui/testing.md:72-73「a view mounted under reduced motion starts no animation in its first frames」` |
+| 夹具别让 settle 跟着动画画满二十帧 | `third_party/mygo/docs/ui/testing.md:93-94「run the frames the view asks for until it asks for no more, or 20 of them」` |
 | automation 插件 | `third_party/mygo/docs/plugins/automation.md:23-24「Keep it out of the app's release with a build tag」` |
 | MYGO_AUTOMATION=<socket 路径> | `third_party/mygo/docs/plugins/automation.md:39「It listens only when MYGO_AUTOMATION names the path of the socket」` |
