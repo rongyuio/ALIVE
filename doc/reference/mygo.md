@@ -117,6 +117,12 @@ docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 会被 `ui.Tester` panic（本仓库一律 `c.Key` 先给）、`AutoFocus` 收 `ui.FocusOptions`
 （本仓库按方法直接调用，编译不变）。
 
+还有一处不报错、但会悄悄坏：v0.11 让 `App.Run` 一开头就把崩溃写给 `<PathLogs>/crash.log`
+（`crash.go`）。我们的 `applog.Setup` 跑在 `Run` 之前，`debug.SetCrashOutput` 会被框架那份
+盖掉，正式版的黑匣子就从 `crash-<run>.log` 变成一份跨运行追加、1 MB 到顶重来的流水账。
+现在改成 `App.WhenReady(applog.InstallCrash)` 装（框架文档 `docs/app.md:315` 给的正规口子），
+`support` 的日志包也把 `crash.log` 认成一类崩溃证据。
+
 升级后 `third_party/mygo` 与 `@v0.11.1` 的差仍是 **5 个文件被改、20 个文件新增**
 （`2336 insertions(+), 7 deletions(-)`），和对着 v0.10.0 时逐字相同——本地补丁原样搬了回来。
 

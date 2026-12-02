@@ -9,7 +9,8 @@
 //   - 有界队列 + 单写 goroutine：解析、脱敏、编码和文件 I/O 都在写线程上，
 //     调用方只付一次拷贝入队；
 //   - 最近 512 行常驻内存并定期写 recent-<run>.log，崩溃/卡死时仍有上下文；
-//   - 未捕获的 panic 由 debug.SetCrashOutput 写到 crash-<run>.log。
+//   - 未捕获的 panic 由 debug.SetCrashOutput 写到 crash-<run>.log（就绪后装，
+//     见 InstallCrash）。
 //
 // 落点由 internal/appdir 定，走 MyGo 的 PathLogs：dev 构建写 <name> Dev 那一套，
 // 和正式版分开。
@@ -158,7 +159,6 @@ func Setup() (string, error) {
 		s.level.Store(int32(diag.LevelInfo))
 	}
 	s.rot = newRotator(f, path, s.maxBytes)
-	s.installCrash()
 
 	l := s.logger()
 	s.log.Store(l)
@@ -182,6 +182,19 @@ func Setup() (string, error) {
 		Msg("日志就绪")
 
 	return path, nil
+}
+
+// InstallCrash 把未捕获的 panic 写到本次运行的 crash-<run>.log。
+//
+// 必须在 App.WhenReady 之后装，不能跟 Setup 一起：MyGo 自 v0.11 起在 App.Run
+// 一开头就把崩溃写给 <logs>/crash.log（third_party/mygo/crash.go），而 Setup
+// 跑在 Run 之前——早装一步就被框架那份盖掉，正式版的黑匣子从 crash-<run>.log
+// 变成一份跨运行追加、1 MB 到顶就重来的流水账（README 承诺的是前者）。
+// 就绪之前崩的那一小段仍归框架那份 crash.log，所以 support bundle 也收它。
+func InstallCrash() {
+	if s := current.Load(); s != nil {
+		s.installCrash()
+	}
 }
 
 // logger 按当前级别造一个 logger。
