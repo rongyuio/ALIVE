@@ -12,7 +12,7 @@
 
 `type: 中文`（feat / fix / docs / refactor / test / chore），不写 `[skip ci]`。
 
-`.githooks/pre-commit` 拦没 gofmt 的 `.go`；`.githooks/commit-msg` 只检查提交信息格式（`type: 中文描述`、不带 `[skip ci]`），不限制一次提交的文件数——颗粒度交给工程流程和 review。钩子要装一次：`make hooks`（把 `core.hooksPath` 指到 `.githooks`）。CI 侧也校验推送范围内的提交信息格式，所以钩子没装不是逃掉的理由。
+`.githooks/pre-commit` 拦没 gofmt 的 `.go`；`.githooks/commit-msg` 把待提交的信息交给 `tools/commitmsg`（`type: 中文描述`、不带 `[skip ci]`），不限制一次提交的文件数——颗粒度交给工程流程和 review。钩子要装一次：`make hooks`（把 `core.hooksPath` 指到 `.githooks`）。判据只有那一份：钩子、`make commit-msg`、CI 的推送范围校验调的是同一个程序，所以钩子没装不是逃掉的理由。
 
 ## 多个 agent 并行时
 

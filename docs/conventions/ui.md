@@ -43,4 +43,4 @@
 | 协议代码不进 internal/ui | `internal/live/README.md:29「协议代码不进 internal/ui。」` |
 | 错误要能分类 | `internal/playback/engine.go:33「ErrUnsupported —— 这一条流解不了」` |
 | internal/playback 是薄壳 | `internal/playback/README.md:3「这一层是薄壳：真正的播放全在 mpv 里」` |
-| 一间房的元数据只认一个写入口 | `internal/ui/watch_media.go:452「applyRoomMeta 把平台刚回的这份房间元数据交给所有还在手上的那一间」` |
+| 一间房的元数据只认一个写入口 | `internal/ui/watch_media.go:466「applyRoomMeta 把平台刚回的这份房间元数据交给所有还在手上的那一间」` |

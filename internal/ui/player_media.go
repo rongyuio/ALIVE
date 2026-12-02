@@ -676,8 +676,8 @@ func (a *App) adoptLiveSession(s *roomSession) {
 	m.setErr("")
 	m.buffering = false
 	m.bufferingSince = time.Time{}
-	// 这一路的档位是墙格取到的，续期时刻按它自己的寿命算。
-	m.setRefresh(refreshAtFor(s.up))
+	// 接管来的这一路没有热切换在途，清掉上一轮可能留下的重试时刻。
+	m.setRefresh(time.Time{})
 	m.log.event().Str(diag.Event, diag.EvSessionBegin).Str("cause", "adopt").Msg("接管已在播的一路")
 }
 
@@ -954,7 +954,7 @@ func (a *App) adoptPlayback(sess playbackSession, p *ui.VideoPlayer, upstream li
 	a.media.pausedFor = 0
 	s.attachPlayer(p)
 	s.up = upstream
-	a.media.setRefresh(refreshAtFor(upstream))
+	a.media.setRefresh(time.Time{})
 	a.media.setLoading(false)
 	a.media.setErr("")
 	// 新引擎接上，按当前位置求一次呈现尺寸。墙上格子、播放页全尺寸、
@@ -1006,38 +1006,6 @@ type swapRequest struct {
 	quality  string
 	// background 说明派这次换地址时正在后台收听：没人看画面，判据换成音频时钟。
 	background bool
-}
-
-// refreshAtFor 返回「该在什么时候换地址」。**永远返回零：不按寿命提前换。**
-//
-// 平台给的 Expires 是给「下次建连」用的，不是给「这条连接还能活多久」用的。
-// HTTP-FLV 是长连接，query 里的时间戳只在建连时校验一次，连上之后 CDN 不管你。
-//
-// 一手证据是应用层实测，不是引擎探针：
-//
-//	虎牙  寿命 4m59s  在应用里跨过两次 token 过期没有断，也没有任何 swap
-//	斗鱼  寿命 5m00s  在应用里连播 15 分钟（日志里 session.begin 之后、
-//	                  下一条事件是 15 分钟后的日志心跳，中间零 swap）
-//	抖音  寿命 7 天    等于不续
-//	B站   没有 Expires 一路都没续过
-//
-// 而按 Expires 提前一分钟的做法代价很实在：开一路新流再切过去，新流从直播源
-// 的当前点起播、和旧流的时间点对不上，画面跳一下。虎牙那条路上这是每 4 分钟
-// 一次（日志里 7 次 swap_start/swap_done，准点 4 分 59 秒一轮）。而这个代价
-// 换来的是零收益——连接本来不会断。
-//
-// **别再用「开个引擎读 Position」去判这件事。** 那样量出来的「5 分钟停住」是
-// 探针自己的产物：Silent（ao=null）加上从不调 Frame() 消费帧，mpv 解码走到
-// 尽头就停在原地，position 卡住看着像断线。要判就判应用层：看日志里
-// session.begin 之后有没有 swap_start。
-//
-// 真断了还有一条路兜底：playerEnded → confirmEnded → scheduleSwap，取新地址、
-// 等新路播够 swapWarmup 再切。
-//
-// 参考实现也是一样的判断：dart_simple_live 的 huya_site / douyu_site 都只拿
-// 时间戳算签名，不做续期；重连只在播放结束之后（mediaErrorRetryCount）。
-func refreshAtFor(v live.Variant) time.Time {
-	return time.Time{}
 }
 
 // playerEnded 是播放页的「这一路自己停了」。
@@ -1232,7 +1200,7 @@ func (a *App) adoptSwap(sess playbackSession, e *playback.Engine, v live.Variant
 	s.dropEngine()
 	s.attachPlayer(p)
 	s.up = v
-	a.media.setRefresh(refreshAtFor(v))
+	a.media.setRefresh(time.Time{})
 	a.media.refreshing = false
 	a.media.swapFailures = 0
 	// 新引擎按当前位置求一次呈现尺寸：墙上是格子，播放页是全尺寸，后台
@@ -1514,10 +1482,10 @@ func (a *App) trackFirstFrame() {
 				}
 			}
 		}
-		// 到期续期这一支现在不会命中：refreshAtFor 永远返回零（见那里的实测）。
-		// 留着是因为「平台寿命真的会断连接」时要把那套接回来，一支就够。
+		// refreshAt 只可能是热切换失败后的重试时刻（见 roomSession.refreshAt）：
+		// 到点再试一次，不是按地址寿命续期。
 		if !m.refresh().IsZero() && !now.Before(m.refresh()) {
-			a.scheduleSwap("expire")
+			a.scheduleSwap("swap-retry")
 		}
 		return
 	}
@@ -1564,10 +1532,9 @@ func (a *App) trackBackground(p *ui.VideoPlayer, now time.Time) {
 		return
 	}
 	m.stillPos, m.stillAt = 0, time.Time{}
-	// 地址到期同样要续：后台没人看画面，但声音不能断。
-	// 同上，这一支现在不会命中（refreshAtFor 永远返回零）。
+	// 同一条重试时刻：后台没人看画面，但声音不能断，到点照样再试一次。
 	if !m.refresh().IsZero() && !now.Before(m.refresh()) {
-		a.scheduleSwap("expire")
+		a.scheduleSwap("swap-retry")
 		return
 	}
 	a.scheduleSwap("dead-background")

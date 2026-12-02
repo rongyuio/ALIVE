@@ -80,8 +80,8 @@ type registry struct {
 	hist     map[string]*histogram
 }
 
-// std 用原子指针而不是裸变量：Observe 在写日志的 goroutine 上跑，Reset 在
-// 测试线程上跑，裸指针一换就是数据竞争。
+// std 用原子指针而不是裸变量：Observe 在写日志的 goroutine 上跑，Snapshot 在
+// 诊断页、支持包和 hang 现场三条路上各自读，裸指针一换就是数据竞争。
 var std atomic.Pointer[registry]
 
 func init() { std.Store(newRegistry()) }
@@ -155,9 +155,6 @@ func (r *registry) snapshot() map[string]any {
 	}
 }
 
-// Reset 只给测试用。
-func Reset() { std.Store(newRegistry()) }
-
 // Observe 从一条已经序列化的事件里更新计数。drop 为真表示这行日志被丢弃了。
 //
 // 以前它是 slog.Handler 包装：在 handler 前观察记录。换成 zerolog 之后没有
@@ -186,65 +183,65 @@ func Observe(fields map[string]any) {
 	}
 
 	switch event {
-	case "session.first_frame":
+	case diag.EvSessionFirstFrame:
 		if ms > 0 {
 			r.observe("first_frame_ms", ms)
 		}
-	case "wall.first_frame":
+	case diag.EvWallFirstFrame:
 		if ms > 0 {
 			r.observe("wall_first_frame_ms", ms)
 		}
-	case "wall.open":
+	case diag.EvWallOpen:
 		r.counter("wall_open_total", 1)
 		if room != "" {
 			r.counter("wall_open."+room, 1)
 		}
-	case "wall.ready":
+	case diag.EvWallReady:
 		r.counter("wall_ready_total", 1)
-	case "wall.restart":
+	case diag.EvWallRestart:
 		r.counter("wall_restarts_total", 1)
 		if room != "" {
 			r.counter("wall_restarts."+room, 1)
 		}
-	case "wall.fail":
+	case diag.EvWallFail:
 		r.counter("wall_fail_total", 1)
 		if stage != "" {
 			r.counter("wall_fail_stage."+stage, 1)
 		}
-	case "wall.offline":
+	case diag.EvWallOffline:
 		r.counter("wall_offline_total", 1)
-	case "wall.close":
+	case diag.EvWallClose:
 		r.counter("wall_close_total", 1)
-	case "engine.open":
+	case diag.EvEngineOpen:
 		r.counter("engine_open_total", 1)
 		r.gauge("engines_open", 1)
-	case "engine.open_fail":
+	case diag.EvEngineOpenFail:
 		r.counter("engine_open_fail_total", 1)
 		if stage != "" {
 			r.counter("engine_open_fail_stage."+stage, 1)
 		}
-	case "engine.close":
+	case diag.EvEngineClose:
 		r.counter("engine_close_total", 1)
 		r.gauge("engines_open", -1)
-	case "engine.gpu_fallback":
+	case diag.EvEngineGPUFallback:
 		r.counter("engine_gpu_fallback_total", 1)
-	case "session.fail", "session.fetch_fail", "session.open_fail":
+	case diag.EvSessionFail, diag.EvSessionFetchFail, diag.EvSessionOpenFail:
 		r.counter("session_fail_total", 1)
 		if class != "" {
 			r.counter("session_fail_class."+class, 1)
 		}
-	case "session.audio_stall":
+	case diag.EvSessionAudioStop:
 		r.counter("audio_stall_total", 1)
-	case "session.video_stall":
+	case diag.EvSessionVideoStall:
 		r.counter("video_stall_total", 1)
-	case "danmaku.connect":
+	case diag.EvDanmakuConnect:
 		r.counter("danmaku_connect_total", 1)
-	case "danmaku.fail":
+	case diag.EvDanmakuFail:
 		r.counter("danmaku_fail_total", 1)
 		if class != "" {
 			r.counter("danmaku_fail_class."+class, 1)
 		}
-	case "mpv":
+	case diag.EvMpv:
 		r.counter("mpv_log_total", 1)
 		if level != "" {
 			r.counter("mpv_log_level."+level, 1)
@@ -252,11 +249,11 @@ func Observe(fields map[string]any) {
 		if module != "" {
 			r.counter("mpv_log_module."+module, 1)
 		}
-	case "state.load_fail":
+	case diag.EvStateLoadFail:
 		r.counter("state_load_fail_total", 1)
-	case "state.save_fail":
+	case diag.EvStateSaveFail:
 		r.counter("state_save_fail_total", 1)
-	case "log.dropped":
+	case diag.EvLogDropped:
 		r.counter("log_dropped_total", 1)
 	}
 }

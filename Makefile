@@ -3,8 +3,8 @@
 # 为什么 SHELL 是 sh：逻辑都在 tools/buildkit 的 Go 子命令里，recipe 只做一行
 # 薄封装。每行 recipe 仍各自一个进程，跨行状态不存在——需要多步的事写在 Go
 # 工具里。构建相关的常量（URL、哈希、lint 版本、socket 路径）各自只有一份：
-# lint 与 socket 在本文件，libmpv 的地址与两道 sha256 在 tools/buildkit 的
-# fetch_mpv.go（CI 没有 make，两边要调同一条命令）。
+# socket 在本文件，lint 版本与 libmpv 的地址、两道 sha256 在 tools/buildkit
+#（CI 没有 make，两边要调同一条命令）。
 #
 # libmpv 从上游取，不从我们自己发的任何东西取：mpv 官方不发 Windows 二进制，
 # 第三方构建（shinchiro）只发整个 .7z，所以取包、验包、抽单文件这三步在我们
@@ -14,7 +14,7 @@
 #
 # 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，AGENTS.md 的出处与
 # make help 的自洽在 tools/agentscheck，技能与 CLI 版本的一致在 tools/skillscheck，
-# lint 版本钉在下面的 LINT_VERSION。
+# lint 版本在 tools/buildkit 的 lintVersion，本地与 CI 都问它要。
 # check 与 .github/workflows/check.yml 逐 step 对应，改一边就同步另一边。
 
 SHELL := sh
@@ -24,8 +24,9 @@ SHELL := sh
 # libmpv 是构建输入，不是源码。两个目标都只调同一行命令。
 MPV_DLL := resources/libmpv-2.dll
 
-# 与 .github/workflows/check.yml 的 `version:` 是同一个值。
-LINT_VERSION ?= v2.15.0
+# 由 tools/buildkit 的 lintVersion 一处给出：本地 `make lint` 自己校验它，CI
+# 跑同一条命令取值。两边各写一份的后果是「本地绿、CI 红」，没有判据看得见。
+LINT_VERSION := $(shell go run ./tools/buildkit lint-version)
 
 E2E_SOCKET := .tmp/e2e/alive.sock
 
@@ -55,16 +56,17 @@ build               go tool mygo build -platform windows/amd64，出到 build/
 clean               删 build/（字面量，没有变量可拼错）
 
 检查：与 .github/workflows/check.yml 逐 step 对应
-check               全部：fmt-check vet lint agents-check skills-check rules-check test race build
+check               全部：fmt-check vet lint agents-check skills-check rules-check commit-msg test race build
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
-lint                golangci-lint，版本必须与 CI 钉的一致
+lint                golangci-lint，版本由 tools/buildkit 一处给出，本地与 CI 都问它要
 test                go test -tags mock ./... -count=1
 race                go test -tags mock -race（要 gcc：-race 要 cgo）
 agents-check        规矩文档集合的路径与出处，以及 make help 与目标集
 skills-check        技能与 CLI 一致，.claude 指针与 .agents 生成结果一致
 rules-check         可机械化的规矩：反向依赖、平台分支、落盘、密钥
+commit-msg          提交信息：type + 中文描述，判据在 tools/commitmsg
 hooks               把 core.hooksPath 指到 .githooks
 
 工具
@@ -76,7 +78,7 @@ endef
 
 .PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
         deps build clean \
-        check fmt-check fmt vet lint test race agents-check skills-check rules-check hooks \
+        check fmt-check fmt vet lint test race agents-check skills-check rules-check commit-msg hooks \
         doctor i18n-check install-skills migrate-ui
 
 # 用 $(info) 而不是 echo：define 里的多行文本当 shell 参数会被拆开、
@@ -150,7 +152,7 @@ clean:
 
 # ---------------------------------------------------------------- 检查
 
-check: fmt-check vet lint agents-check skills-check rules-check test race build
+check: fmt-check vet lint agents-check skills-check rules-check commit-msg test race build
 
 fmt-check:
 	@go run ./tools/gofmtcheck
@@ -185,16 +187,10 @@ race:
 	@go test -tags mock ./... -race -count=1
 
 # 出处表跟着规则走：AGENTS.md 与每份规则文档各带自己那张，判据认一个集合。
-# 这份清单就是「规矩住在哪」，加一份文档就加一项。
-AGENTS_PROSE = docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,docs/conventions/release.md,CODING_STANDARDS.md
-
-# 组件 README 也要有人管路径。以前只验 doc/reference，于是 `doc/reference/measurements.md`
-# 被删掉后，`third_party/mpv/README.md` 里那句指向它的话一直活着——直到把这份
-# README 重写时才看见。现在它们的反引号路径也进判据。
-AGENTS_DOCS = doc/reference/mygo.md,doc/reference/onevra.md,internal/playback/README.md,third_party/mpv/README.md
-
+# 集合里有哪些文档只写在 tools/agentscheck 的 -prose / -docs 默认值里：本地与
+# CI 都只跑这一条命令，加一份文档改一处。
 agents-check:
-	@go run ./tools/agentscheck -prose '$(AGENTS_PROSE)' -docs '$(AGENTS_DOCS)'
+	@go run ./tools/agentscheck
 
 # 技能是跟着 CLI 版本走的文件：升级 MyGo 时上游会顺手改技能正文（v0.11.1 就把
 # mygo-native-modules 里「native.View 只有 Swift」改成「Swift 或 Kotlin」），
@@ -208,6 +204,11 @@ skills-check:
 # 判据只写在 tools/rulescheck，CI 调的是同一个程序。
 rules-check:
 	@go run ./tools/rulescheck
+
+# 提交信息的判据只有一份：钩子、CI、make check 都调 tools/commitmsg。
+# 这里看 HEAD，CI 看这次推送 / PR 的范围。
+commit-msg:
+	@go run ./tools/commitmsg
 
 # 钩子进仓库，判据进 tools/gofmtcheck；钩子自己写一份排除列表就会和 CI 分叉。
 hooks:

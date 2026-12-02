@@ -77,5 +77,5 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 | 日志走 `PathLogs` | `third_party/mygo/docs/app.md:296「where to write logs」` |
 | 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:133「At run time `App.Path(mygo.PathResources)` is where they are」` |
 | 构建中断留下的 `mygo_windows_<arch>.syso` 由 `.gitignore` 兜底 | `third_party/mygo/cmd/mygo/build.go:621「go build -overlay does not apply to .syso files」` |
-| e2e 没有构建产物 | `Makefile:123「run -tags e2e」` |
+| e2e 没有构建产物 | `Makefile:125「run -tags e2e」` |
 | 上一次中断留下的 socket 不用清 | `third_party/mygo/docs/plugins/automation.md:46-48「A socket left at the path by an app that ended without closing it is replaced」` |

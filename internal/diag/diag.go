@@ -228,6 +228,49 @@ const (
 	EvTraceStop  = "trace.stop"
 )
 
+// Artifact 是落在日志目录里的一份运行产物的命名规则。
+//
+// 命名只写在这里：applog 按它清理旧文件，support 按它决定打包哪些证据。两处
+// 各写一份的后果不是重复，是「清了但没打包」或者「打包了但永不清理」——前者
+// 让用户交上来的包里缺最需要的那一份，后者让日志目录随运行次数无限长。
+type Artifact struct {
+	// Kind 是类别：保留份数与打包分组都按它算。
+	Kind string
+	// Name 是整名匹配；Name 为空时按 Prefix + Suffix 分段匹配。
+	Name   string
+	Prefix string
+	Suffix string
+}
+
+// Artifacts 是日志目录里可能出现的运行产物。
+var Artifacts = []Artifact{
+	{Kind: "run", Prefix: "alive-", Suffix: ".log"},
+	{Kind: "recent", Prefix: "recent-", Suffix: ".log"},
+	{Kind: "crash", Prefix: "crash-", Suffix: ".log"},
+	// 框架在 App 就绪前接住的那段崩溃写的是这一份（见 applog.InstallCrash）。
+	{Kind: "crash", Name: "crash.log"},
+	{Kind: "hang", Prefix: "hang-", Suffix: ".log"},
+	{Kind: "hang", Prefix: "hang-", Suffix: ".dmp"},
+	{Kind: "trace", Prefix: "trace-", Suffix: ".out"},
+	{Kind: "profile", Prefix: "cpu-", Suffix: ".pprof"},
+}
+
+// ArtifactKind 报告这个名字属于哪一类产物；认不出返回空串。
+func ArtifactKind(name string) string {
+	for _, a := range Artifacts {
+		if a.Name != "" {
+			if name == a.Name {
+				return a.Kind
+			}
+			continue
+		}
+		if strings.HasPrefix(name, a.Prefix) && strings.HasSuffix(name, a.Suffix) {
+			return a.Kind
+		}
+	}
+	return ""
+}
+
 // Ref 是一行日志的关联坐标。空字段不写。
 type Ref struct {
 	Sub     string
