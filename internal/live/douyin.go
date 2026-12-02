@@ -525,18 +525,7 @@ func douyinParseCount(text string) int64 {
 // wrap 把抖音的失败分成两类：风控（空响应/403/412）进入冷却，
 // 其余是上游业务错误。
 func (p *douyinProvider) wrap(op string, err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, ErrBlocked) {
-		p.lim.block(douyinBlockCooldown)
-		return ErrBlocked
-	}
-	var upstream *UpstreamError
-	if errors.As(err, &upstream) {
-		return err
-	}
-	return &UpstreamError{Platform: Douyin, Op: op, Message: err.Error()}
+	return wrapUpstream(Douyin, op, err, p.lim, douyinBlockCooldown)
 }
 
 var _ Provider = (*douyinProvider)(nil)

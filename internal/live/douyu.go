@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -238,20 +237,7 @@ func (p *douyuProvider) directory(ctx context.Context, areaID string, page int) 
 
 // wrap 区分风控与上游业务错误；风控时让整个平台冷却一段时间。
 func (p *douyuProvider) wrap(op string, err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, ErrBlocked) {
-		p.lim.block(douyuBlockCool)
-		// 去掉内层已经带上的 sentinel 文案，避免「风控: 风控」重复。
-		msg := strings.TrimPrefix(err.Error(), ErrBlocked.Error()+": ")
-		return fmt.Errorf("%w: %s: %s", ErrBlocked, op, msg)
-	}
-	var upstream *UpstreamError
-	if errors.As(err, &upstream) {
-		return err
-	}
-	return &UpstreamError{Platform: Douyu, Op: op, Message: err.Error()}
+	return wrapUpstream(Douyu, op, err, p.lim, douyuBlockCool)
 }
 
 // ---------------------------------------------------------------- 分区树

@@ -92,7 +92,7 @@ func (a *App) prefetchFirstPage(platform string) {
 	}
 	areaID := groups[0].CategoryIDs[0]
 	// 和切过去之后 feedKey 算出来的完全一致：第一个一级分区的第一个二级分区
-	key := platform + "|" + areaID + "|-1"
+	key := feedKeyOf(platform, areaID)
 	if _, ok := a.feedCache[key]; ok {
 		return
 	}
@@ -567,13 +567,18 @@ type feedEntry struct {
 	misses int
 }
 
-// feedKey 唯一标识一个列表：平台 + 二级分区 id + 三级分区。
+// feedKeyOf 唯一标识一个列表：平台 + 二级分区 id。
 //
-// 用分区 id 而不是索引：首页和订阅页要能命中同一份缓存，
-// 而订阅项只知道「哪个平台的哪个分区」，不知道它在分区树里的位置。
-func (a *App) feedKey() string {
-	return a.Platform + "|" + a.currentCategoryID()
-}
+// 首页、预取、订阅页三条路都从这里算。它们曾经各拼各的（两段对三段），后果
+// 不是报错，是预取永远命不中：切平台时该瞬时出现的列表照样闪一屏骨架，封面
+// 与头像白取一遍，缓存里还留着一颗没人读的项。
+//
+// 用分区 id 而不是索引：订阅项只知道「哪个平台的哪个分区」，不知道它在分区树
+// 里的位置。
+func feedKeyOf(platform, areaID string) string { return platform + "|" + areaID }
+
+// feedKey 是当前首页列表的缓存 key。
+func (a *App) feedKey() string { return feedKeyOf(a.Platform, a.currentCategoryID()) }
 
 func convertGroups(groups []live.CategoryGroup) []CategoryGroup {
 	out := make([]CategoryGroup, 0, len(groups))
@@ -707,9 +712,9 @@ func searchErrorText(err error) string {
 
 // ---------------------------------------------------------------- 订阅页
 
-// subFeedKey 是订阅项对应列表的缓存 key，格式与 feedKey 一致
-// （订阅永远落在二级分区维度，所以第三段是 -1）。
-func subFeedKey(sub Subscription) string { return sub.PlatformID + "|" + sub.CategoryID + "|-1" }
+// subFeedKey 是订阅项对应列表的缓存 key：同一平台同一分区就是同一条列表，
+// 和首页命中同一份缓存。
+func subFeedKey(sub Subscription) string { return feedKeyOf(sub.PlatformID, sub.CategoryID) }
 
 // subResolveRetry 是「缺分区 id」的订阅回填失败后隔多久再试。
 //

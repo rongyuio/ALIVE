@@ -156,3 +156,25 @@ func TestTopUpBackoffNeverShiftsNegative(t *testing.T) {
 		t.Errorf("退避 %v 超过封顶 %v", d, topUpBackoffMax)
 	}
 }
+
+// 首页、预取、订阅页必须算在同一个 key 空间里。
+//
+// 三条路曾经各拼各的：feedKey 两段，预取与 subFeedKey 三段（末尾 -1）。两段
+// 对三段永远不相等，于是 prefetchFirstPage 写进去的项没人读——切平台时该瞬时
+// 出现的列表照样闪一屏骨架，封面预取白做，feedCache 里每平台留一颗孤儿项。
+func TestFeedKeyIsOneKeySpace(t *testing.T) {
+	a := newApp()
+	a.Platform = "douyu"
+	a.Groups = []CategoryGroup{{
+		Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"},
+	}}
+	a.CategoryIndex = 0
+
+	home := a.feedKey()
+	prefetch := feedKeyOf("douyu", "1")
+	sub := subFeedKey(Subscription{PlatformID: "douyu", CategoryID: "1"})
+
+	if home != prefetch || home != sub {
+		t.Fatalf("同一个列表算出了三个 key：首页 %q、预取 %q、订阅 %q", home, prefetch, sub)
+	}
+}

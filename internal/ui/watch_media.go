@@ -80,16 +80,30 @@ type roomSession struct {
 
 	// openedAt 是这一路当前阶段的起点：取流阶段是开始取流，引擎开出之后
 	// 重置为引擎打开的时刻——首帧预算从后者算，取流慢不该吃掉出图的预算。
-	openedAt   time.Time
-	retryAt    time.Time
-	failures   int
+	openedAt time.Time
+	retryAt  time.Time
+	failures int
+	// refreshAt 是热切换失败后的重试时刻，零值表示没有在等的重试。
+	//
+	// 它**不是**地址寿命的到期时刻：不按 Expires 提前换。平台给的 Expires 是给
+	// 「下次建连」用的，不是给「这条连接还能活多久」用的——HTTP-FLV 是长连接，
+	// query 里的时间戳只在建连时校验一次，连上之后 CDN 不管。
+	//
+	// 一手证据是应用层实测，不是引擎探针：虎牙寿命 4m59s，在应用里跨过两次 token
+	// 过期没有断，也没有任何 swap；斗鱼 5m00s，连播 15 分钟零 swap；抖音 7 天；B 站
+	// 没有 Expires。按 Expires 提前一分钟换的代价很实在：新流从直播源当前点起播、
+	// 和旧流的时间点对不上，画面跳一下（虎牙准点 4 分 59 秒一轮），换来的是零收益。
+	//
+	// 别再开引擎读 Position 判这件事：Silent（ao=null）加从不消费帧，mpv 解码走到
+	// 尽头停在原地，position 卡住看着像断线。真断了有兜底：playerEnded →
+	// confirmEnded → scheduleSwap。
 	refreshAt  time.Time
 	firstFrame bool
 	lastPos    time.Duration
 	stillSince time.Time
 	// stalled 表示画面停住了但还没到判死阈值：这一格在缓冲。
 	stalled bool
-	// reconnecting 表示这一格正在重连（首帧超时 / 地址到期 / 用户点了重新
+	// reconnecting 表示这一格正在重连（首帧超时 / 用户点了重新
 	// 加载）。和 err 分开：err 是给用户看的失败文案，reconnecting 是"还
 	// 在努力"这个状态本身。内部原因只进日志。
 	reconnecting bool
@@ -959,7 +973,6 @@ func (a *App) acceptWallEngine(s *roomSession, ctx context.Context, seq int, win
 		s.err = ""
 		s.reconnecting = false
 		s.firstFrame = false
-		s.refreshAt = refreshAtFor(v)
 		s.stillSince = time.Now()
 		s.lastPos = 0
 		if s == a.focus {
@@ -1290,25 +1303,21 @@ func (a *App) watchReload(room Streamer) {
 // 自然播放 420 秒里「画面停、音频走」出现 0 次。音频时钟不再提供任何
 // 「还活着」的信息，反而会让一张冻住的画面永远不重连。
 //
-// 会顺手更新 lastPos / stillSince，调用方只管问。
-func watchDeadReason(ready, playing, buffering, ended bool, pos time.Duration,
-	lastPos *time.Duration, stillSince *time.Time, now time.Time) string {
+// 观测点由 observeWallStall 推进——watchTick 每拍都会先跑它，墙格与焦点格
+// 都一样。这里只判不写：两个函数都写 lastPos / stillSince 时，后者的「位置
+// 变了」分支永远进不去，判死的基准实际由前者的实现决定。
+func watchDeadReason(ready, playing, buffering, ended bool, stillSince, now time.Time) string {
 	if ended {
 		return "播放器报告结束"
 	}
 	if !ready || !playing {
-		*stillSince = now
-		return ""
-	}
-	if pos != *lastPos {
-		*lastPos, *stillSince = pos, now
 		return ""
 	}
 	limit := streamStallTimeout
 	if buffering {
 		limit = streamBufferStallTimeout
 	}
-	if !stillSince.IsZero() && now.Sub(*stillSince) > limit {
+	if !stillSince.IsZero() && now.Sub(stillSince) > limit {
 		return fmt.Sprintf("画面停住 %d 秒", int(limit/time.Second))
 	}
 	return ""
@@ -1322,7 +1331,7 @@ func wallStalled(ready, playing bool, since, now time.Time) bool {
 	return ready && playing && !since.IsZero() && now.Sub(since) > stalledThreshold
 }
 
-// watchTick 驱动墙上所有非 media 持有的会话：首帧预算、断流、地址到期、重试。
+// watchTick 驱动墙上所有非 media 持有的会话：首帧预算、断流、重试。
 //
 // active 若由 a.media 持有，不在这里驱动——playerMedia 自己的心跳管它。
 func (a *App) watchTick(now time.Time) {
@@ -1396,16 +1405,11 @@ func (a *App) watchTick(now time.Time) {
 			a.watchEnded(s, "播放器报错："+err.Error())
 			continue
 		}
-		posBefore := s.player.Position()
 		if why := watchDeadReason(
 			s.player.Ready(), s.player.Playing(), s.player.Buffering(), s.player.Ended(),
-			posBefore, &s.lastPos, &s.stillSince, now,
+			s.stillSince, now,
 		); why != "" {
 			a.watchEnded(s, why)
-			continue
-		}
-		if !s.refreshAt.IsZero() && now.After(s.refreshAt) {
-			a.watchRestart(s, "地址到期")
 			continue
 		}
 		// 引擎构建成功不等于出图：libmpv 收到 loadfile 就返回，一条死地址
@@ -1711,8 +1715,8 @@ func (a *App) watchRemove(room Streamer) {
 
 // observeWallStall 推进墙格「缓冲中…」的观测点。
 //
-// 和 watchDeadReason 里的那几行同源，但只观测、不判死：焦点那一格的
-// 断流判定归媒体层（trackFirstFrame），这里补的只是画格子需要的
+// 它是 lastPos / stillSince 唯一的写者：watchDeadReason 只读这对观测点。
+// 焦点那一格的断流判定归媒体层（trackFirstFrame），这里补的只是画格子用的
 // lastPos / stillSince，不算第二套看门狗。
 func observeWallStall(p *ui.VideoPlayer, lastPos *time.Duration, stillSince *time.Time, now time.Time) {
 	if p == nil {
