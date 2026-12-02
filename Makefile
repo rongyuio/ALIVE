@@ -13,7 +13,8 @@
 # 仓库的 resources/。运行时只听 PathResources 一个地方。
 #
 # 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，AGENTS.md 的出处与
-# make help 的自洽在 tools/agentscheck，lint 版本钉在下面的 LINT_VERSION。
+# make help 的自洽在 tools/agentscheck，技能与 CLI 版本的一致在 tools/skillscheck，
+# lint 版本钉在下面的 LINT_VERSION。
 # check 与 .github/workflows/check.yml 逐 step 对应，改一边就同步另一边。
 
 SHELL := sh
@@ -54,7 +55,7 @@ build               go tool mygo build -platform windows/amd64，出到 build/
 clean               删 build/（字面量，没有变量可拼错）
 
 检查：与 .github/workflows/check.yml 逐 step 对应
-check               全部：fmt-check vet lint agents-check rules-check test race build
+check               全部：fmt-check vet lint agents-check skills-check rules-check test race build
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
@@ -62,6 +63,7 @@ lint                golangci-lint，版本必须与 CI 钉的一致
 test                go test -tags mock ./... -count=1
 race                go test -tags mock -race（要 gcc：-race 要 cgo）
 agents-check        规矩文档集合的路径与出处，以及 make help 与目标集
+skills-check        技能文件与钉住的 MyGo CLI 写出来的一致
 rules-check         可机械化的规矩：反向依赖、平台分支、落盘、密钥
 hooks               把 core.hooksPath 指到 .githooks
 
@@ -74,7 +76,7 @@ endef
 
 .PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
         deps build clean \
-        check fmt-check fmt vet lint test race agents-check rules-check hooks \
+        check fmt-check fmt vet lint test race agents-check skills-check rules-check hooks \
         doctor i18n-check install-skills migrate-ui
 
 # 用 $(info) 而不是 echo：define 里的多行文本当 shell 参数会被拆开、
@@ -148,7 +150,7 @@ clean:
 
 # ---------------------------------------------------------------- 检查
 
-check: fmt-check vet lint agents-check rules-check test race build
+check: fmt-check vet lint agents-check skills-check rules-check test race build
 
 fmt-check:
 	@go run ./tools/gofmtcheck
@@ -193,6 +195,13 @@ AGENTS_DOCS = doc/reference/mygo.md,doc/reference/onevra.md,internal/playback/RE
 
 agents-check:
 	@go run ./tools/agentscheck -prose '$(AGENTS_PROSE)' -docs '$(AGENTS_DOCS)'
+
+# 技能是跟着 CLI 版本走的文件：升级 MyGo 时上游会顺手改技能正文（v0.11.1 就把
+# mygo-native-modules 里「native.View 只有 Swift」改成「Swift 或 Kotlin」），
+# 而漏装没有症状——构建不红、测试不响，只是 agent 从此读到一份过期的规矩。
+# 判据在 tools/skillscheck：让 CLI 自己在临时目录写一份，再逐字节比。
+skills-check:
+	@go run ./tools/skillscheck
 
 # 能被一条命令证伪的规矩都进这里：反向依赖、平台分支、落盘路径、密钥形态。
 # 判据只写在 tools/rulescheck，CI 调的是同一个程序。

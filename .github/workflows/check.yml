@@ -12,6 +12,7 @@
 #   build/vet×3    ↔ make vet         （无 tag / mock / e2e 三个构建面）
 #   mygo vet       ↔ make vet         （同上，构建值逃逸）
 #   agents-check   ↔ make agents-check
+#   skills-check   ↔ make skills-check   （技能文件与钉住的 CLI 写出来的一致，判据在 tools/skillscheck）
 #   rules-check    ↔ make rules-check   （可机械化的规矩，判据在 tools/rulescheck）
 #   commit messages ↔ .githooks/commit-msg 的格式那半（钩子要 make hooks 才装，CI 兜底）
 #   lint           ↔ make lint        （版本钉在两边，本地不同版本会自己红）
@@ -90,6 +91,11 @@ jobs:
       # AGENTS.md 与各份规则文档里，判据认一个集合。
       - name: agents-check
         run: go run ./tools/agentscheck -prose 'docs/conventions/ui.md,docs/conventions/testing.md,docs/conventions/artifacts.md,docs/conventions/boundaries.md,docs/conventions/delivery.md,docs/conventions/release.md,CODING_STANDARDS.md' -docs 'doc/reference/mygo.md,doc/reference/onevra.md,internal/playback/README.md,third_party/mpv/README.md'
+
+      # 技能跟着 CLI 版本走：升级 MyGo 时上游会顺手改技能正文，漏装的症状是
+      # 「什么都没红，agent 读到一份过期的规矩」。判据让 CLI 自己写一份再逐字节比。
+      - name: skills-check
+        run: go run ./tools/skillscheck
 
       # 能被一条命令证伪的规矩：反向依赖、平台分支、落盘路径、密钥形态。
       # 判据在 tools/rulescheck，和 make rules-check 是同一条命令。
