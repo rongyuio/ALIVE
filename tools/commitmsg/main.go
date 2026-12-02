@@ -93,7 +93,13 @@ func hasNonASCII(s string) bool {
 	return false
 }
 
+// firstLine 取一条提交信息的第一行。
+//
+// 先剥掉开头的空白：`git log --format=%B%x00 <范围>` 的每段之间还夹着一个换行，
+// 第二段起是 "\n" 开头，直接按换行切会得到空串——第一条以外的提交都被判成「缺
+// type」，而单条（HEAD 或钩子传的文件）永远碰不到这种形状。
 func firstLine(msg string) string {
+	msg = strings.TrimLeft(msg, " \t\r\n")
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {
 		return strings.TrimSpace(msg[:i])
 	}
