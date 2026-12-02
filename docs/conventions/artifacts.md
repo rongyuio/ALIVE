@@ -72,10 +72,10 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 | 规矩 | 一手出处 |
 |---|---|
 | 打包产物只落 `build/` | `third_party/mygo/docs/distribution.md:21「packages it for each platform in」` |
-| 开发包落 `.mygo/dev` | `third_party/mygo/docs/cli.md:120-121「On macOS it is a real app bundle, in」` |
-| 开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev` | `third_party/mygo/docs/cli.md:118「The development app is named」` |
-| 日志走 `PathLogs` | `third_party/mygo/docs/app.md:282「where to write logs」` |
-| 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:132「At run time `App.Path(mygo.PathResources)` is where they are」` |
-| `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:607-608「go build -overlay does not apply to .syso files」` |
+| 开发包落 `.mygo/dev` | `third_party/mygo/docs/cli.md:126-127「On macOS it is a real app bundle, in」` |
+| 开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev` | `third_party/mygo/docs/cli.md:124「The development app is named」` |
+| 日志走 `PathLogs` | `third_party/mygo/docs/app.md:296「where to write logs」` |
+| 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:133「At run time `App.Path(mygo.PathResources)` is where they are」` |
+| `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:621「go build -overlay does not apply to .syso files」` |
 | e2e 没有构建产物 | `Makefile:121「run -tags e2e」` |
 | 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |

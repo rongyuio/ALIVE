@@ -70,7 +70,7 @@ gh release edit v0.2.5 --repo rongyuio/ALIVE --draft=false
 |---|---|
 | 说明只有一份：`CHANGELOG.md` 里 `## <版本号>` 那一节 | `third_party/mygo/docs/updates.md:90-93「The release notes are the section of the version in CHANGELOG.md」` |
 | 这一节同时进 manifest 和 release 页 | `third_party/mygo/cmd/mygo/publish.go:105「notes, _ := c.releaseNotes()」` |
-| Windows 只发安装器 | `third_party/mygo/docs/distribution.md:48「My App.exe, the files of the app, and the installer」` |
+| Windows 只发安装器 | `third_party/mygo/docs/distribution.md:49「My App.exe, the files of the app, and the installer」` |
 | tag 必须逐字等于 `v` 加 `mygo.json` 的 `version` | `third_party/mygo/docs/github-actions.md:278-279「a wrong tag builds nothing」` |
-| 安装器签名走 `windows.certificate` | `third_party/mygo/docs/distribution.md:546「Unsigned apps make SmartScreen warn users」` |
+| 安装器签名走 `windows.certificate` | `third_party/mygo/docs/distribution.md:685「Unsigned apps make SmartScreen warn users」` |
 | 发布是人看一眼之后的动作 | `third_party/mygo/docs/github-actions.md:292「Publish the draft yourself after looking at it」` |

@@ -1,20 +1,20 @@
 # 本地这份 MyGo 与上游的差
 
-一句话：`third_party/mygo` 不是 `github.com/egoist/mygo@v0.10.0` 的原样副本。
+一句话：`third_party/mygo` 不是 `github.com/egoist/mygo@v0.11.1` 的原样副本。
 它是一份**本地分支**，装了三块上游没有的能力。升级 MyGo 前先读这一页。
 
 ## 事实（可复跑）
 
 ```
 go.mod:
-  require github.com/egoist/mygo v0.10.0
+  require github.com/egoist/mygo v0.11.1
   replace github.com/egoist/mygo => ./third_party/mygo
 ```
 
 核对本地改了什么：
 
 ```powershell
-$up = "$(go env GOMODCACHE)\github.com\egoist\mygo@v0.10.0"
+$up = "$(go env GOMODCACHE)\github.com\egoist\mygo@v0.11.1"
 git diff --no-index --name-status -- $up third_party/mygo
 ```
 
@@ -46,6 +46,7 @@ git diff --no-index --name-status -- $up third_party/mygo
 
 升级时：上游若把 `internal/media`、`internal/scene` 变成可命名的公开类型，删掉
 `media/`、`scene/`，把应用与 `engine_export.go` 的 import 换回上游路径；否则保留。
+（v0.11.1 查过：两处仍然是 `internal/`，保留。）
 
 ## B 组：把 GPU 画的那一帧读回来（2 新增 + 2 修改）
 
@@ -100,11 +101,31 @@ docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 
 ---
 
+## 这一跳升级记一笔（v0.10.0 → v0.11.1）
+
+上游从 v0.10.0 到 v0.11.1 动了 1048 个文件（`74249 insertions(+), 5614 deletions(-)`）。
+做法是把本地这份当补丁：v0.10.0 的上游树做 base、本地树做一提交、v0.11.1 的上游树做第三提交，
+三路合并。**只有 `ui/window.go` 冲突一处**——上游在 `makeGPU` 里加了 `h.tellOccluded()`，
+本地在同一处塞 sink，两边都留，先 tellOccluded 再 `SetFrameSink`。
+其余三个被改的上游文件（`cmd/mygo/nsis.go`、`internal/gpu/d3d11/d3d11.go`、
+`ui/video/mf_windows.go`）是自动合上的，**没冲突不等于语义对，合并后要逐处核**。
+`cmd/mygo/languages.go` 上游这次没动，本地补丁整段重放。
+
+应用侧不需要 `go tool mygo migrate-ui -write`：它在 `internal/`、`cmd/` 下一条都不报。
+但 v0.11 有三处行为变了要人看（`docs/ui/migration.md` 的 `## v0.11` 一节）：选中行不再靠
+`row.Selected()` 上强调色（改 `row.Emphasized()`；本仓库不用）、`Element.Key` 写在读状态之后
+会被 `ui.Tester` panic（本仓库一律 `c.Key` 先给）、`AutoFocus` 收 `ui.FocusOptions`
+（本仓库按方法直接调用，编译不变）。
+
+升级后 `third_party/mygo` 与 `@v0.11.1` 的差仍是 **5 个文件被改、20 个文件新增**
+（`2336 insertions(+), 7 deletions(-)`），和对着 v0.10.0 时逐字相同——本地补丁原样搬了回来。
+
 ## 上游自己的债（不是我们的，别顺手改）
 
 - `go tool mygo migrate-ui .` 会在 `third_party/mygo` 里列出 14 个文件
-  （`examples/` 3、`internal/e2e` 2、`ui/editor` 6、`website` 1、+2 条 review 提示）。
-  这是 v0.10.0 自带的形态，固定基线；它变了说明 pin 变了。
+  （`examples/` 3、`internal/e2e` 2、`ui/editor` 8、`website` 1）和 7 条 review 提示
+  （`plugins/glass` 1、`plugins/sfsymbols` 1、`ui/editor/blocks.go` 1、`ui/editor/parts.go` 4）。
+  这是 v0.11.1 自带的形态，固定基线；它变了说明 pin 变了。
 - `docs/plugins/` 只有 13 个页面，但 `plugins/` 里有 25 个插件包；`media`、`scene`
   两个公开包没有任何文档；`ui.NativeView` 没有 `docs/ui/` 页面。
   这些都记在上游账上，我们不补——补了下次升级就被覆盖。

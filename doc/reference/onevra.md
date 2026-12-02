@@ -1,7 +1,8 @@
 # Onevra
 
 `github.com/oneo-me/onevra/source`，当前钉 `v0.2026.19`。它的 `go.mod` 要 `mygo v0.10.0`，
-和 `go.mod` 一致——**引它不需要动框架版本**。
+我们钉 `v0.11.1`——MVS 取高的那个，`replace` 再把它指到 `third_party/mygo`，
+所以引它不需要动框架版本。
 
 引入它升了 7 个版本号：`purego 0.11.1→0.11.3`、`x/crypto x/image x/net x/sys x/text` 各一档。
 没有新增传递依赖。purego 那处对 `plugins/video` 的 mpv 回调只验过编译，没验运行期。
