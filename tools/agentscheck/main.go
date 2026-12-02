@@ -28,10 +28,32 @@ import (
 	"unicode"
 )
 
+var (
+	// defaultProse 是带出处表的规则文档：每份各带自己那张表。
+	defaultProse = []string{
+		"docs/conventions/ui.md",
+		"docs/conventions/testing.md",
+		"docs/conventions/artifacts.md",
+		"docs/conventions/boundaries.md",
+		"docs/conventions/delivery.md",
+		"docs/conventions/release.md",
+		"CODING_STANDARDS.md",
+	}
+	// defaultDocs 是组件 README：只验反引号里的路径与行号。
+	defaultDocs = []string{
+		"doc/reference/mygo.md",
+		"doc/reference/onevra.md",
+		"internal/playback/README.md",
+		"third_party/mpv/README.md",
+	}
+)
+
 func main() {
 	agents := flag.String("agents", "AGENTS.md", "主工程契约（必须含 ## 出处）")
-	prose := flag.String("prose", "", "一起校验的规则文档，逗号分隔；含 ## 出处 的连它那张表一起验")
-	docs := flag.String("docs", "doc/reference/mygo.md,doc/reference/onevra.md", "跟着一起验的文档")
+	// 这两份清单是「规矩住在哪」的唯一出处：Makefile 与 CI 都只是跑这一条命令，
+	// 不再各抄一份。加一份规则文档只改这里。
+	prose := flag.String("prose", strings.Join(defaultProse, ","), "一起校验的规则文档，逗号分隔；含 ## 出处 的连它那张表一起验")
+	docs := flag.String("docs", strings.Join(defaultDocs, ","), "跟着一起验的文档")
 	root := flag.String("root", ".", "仓库根")
 	mygo := flag.String("mygo", "third_party/mygo", "钉住的 MyGo 源码（相对 root）")
 	flag.Parse()

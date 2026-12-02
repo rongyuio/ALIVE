@@ -23,6 +23,9 @@ const (
 	biliSearchWait = 400 * time.Millisecond
 	biliCoverWidth = 480
 
+	// bilibiliBlockCooldown 是撞上 412/403/captcha 之后整个平台静默多久。
+	bilibiliBlockCooldown = 60 * time.Second
+
 	// biliAvatarSize 是头像请求的边长。头像最大画到 40 DIP（关注列表），
 	// 高 DPI 下 2 倍也只有 80 像素；120 留余量，同时避开上游默认的 480 宽。
 	biliAvatarSize = 120
@@ -241,6 +244,9 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Room, 
 }
 
 // wrap 把库的错误分成「风控」和「上游业务错误」两类。
+//
+// biblib 三个客户端不返回我们的 sentinel，认风控只能看文案；认出来之后换成
+// 一个真的 ErrBlocked，其余的归一与另外三家共用 wrapUpstream。
 func (p *bilibiliProvider) wrap(op string, err error) error {
 	if err == nil {
 		return nil
@@ -249,10 +255,9 @@ func (p *bilibiliProvider) wrap(op string, err error) error {
 	lower := strings.ToLower(msg)
 	if strings.Contains(msg, "412") || strings.Contains(msg, "403") ||
 		strings.Contains(lower, "captcha") || strings.Contains(msg, "风控") {
-		p.lim.block(60 * time.Second)
-		return ErrBlocked
+		err = fmt.Errorf("%w: %s", ErrBlocked, msg)
 	}
-	return &UpstreamError{Platform: Bilibili, Op: op, Message: msg}
+	return wrapUpstream(Bilibili, op, err, p.lim, bilibiliBlockCooldown)
 }
 
 // splitAreaID 把 "父_子" 拆成两个 id；只给子分区时父分区传 0（库表示不限）。

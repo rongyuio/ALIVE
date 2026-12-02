@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -206,4 +207,44 @@ func snippet(b []byte) string {
 		return string(b)
 	}
 	return string(b[:max]) + "…"
+}
+
+// ---------------------------------------------------------------- 错误归一
+
+// wrapUpstream 是四家共用的失败归一。
+//
+// 界面按错误分类决定文案（IsBlocked / ErrAuth），四家各写一份 wrap 的后果不是
+// 「重复」，是同一颗错误在不同平台给出不同答案。三条必须一致：
+//
+//   - 风控：冷却限流器，错误能 errors.Is 到 ErrBlocked，且带着 op 与首行原文；
+//   - 取消与超时：原样上抛，上层要能区分「用户切走了」和「上游出错」；
+//   - 其余：包成 UpstreamError，带着平台与 op。
+func wrapUpstream(p Platform, op string, err error, lim *limiter, cooldown time.Duration) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrBlocked) {
+		lim.block(cooldown)
+		return blockedError(op, err)
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	var upstream *UpstreamError
+	if errors.As(err, &upstream) {
+		return err
+	}
+	return &UpstreamError{Platform: p, Op: op, Message: err.Error()}
+}
+
+// blockedError 拼一条既可 errors.Is 到 ErrBlocked、又没丢掉 op 与原文的错误。
+//
+// 内层常常已经带过 op（apiClient.do 就是 `%w: op HTTP 403`），再拼一次会变成
+// 「平台风控: 列表: 列表 HTTP 403」，所以只在缺的时候补。
+func blockedError(op string, err error) error {
+	msg := strings.TrimPrefix(err.Error(), ErrBlocked.Error()+": ")
+	if !strings.Contains(msg, op) {
+		msg = op + ": " + msg
+	}
+	return fmt.Errorf("%w: %s", ErrBlocked, msg)
 }

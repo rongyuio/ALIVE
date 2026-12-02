@@ -133,24 +133,8 @@ func collect(dir string, keepRun int) ([]string, error) {
 			continue
 		}
 		name := e.Name()
-		kind := ""
-		switch {
-		case strings.HasPrefix(name, "alive-") && strings.HasSuffix(name, ".log"):
-			kind = "run"
-		case strings.HasPrefix(name, "recent-") && strings.HasSuffix(name, ".log"):
-			kind = "recent"
-		case strings.HasPrefix(name, "crash-") && strings.HasSuffix(name, ".log"):
-			kind = "crash"
-		case name == "crash.log":
-			// 框架在 App 就绪前接住的那段崩溃，写的是这一份（见 applog.InstallCrash）。
-			kind = "crash"
-		case strings.HasPrefix(name, "hang-") && (strings.HasSuffix(name, ".log") || strings.HasSuffix(name, ".dmp")):
-			kind = "hang"
-		case strings.HasPrefix(name, "trace-") && strings.HasSuffix(name, ".out"):
-			kind = "trace"
-		case strings.HasPrefix(name, "cpu-") && strings.HasSuffix(name, ".pprof"):
-			kind = "profile"
-		default:
+		kind := diag.ArtifactKind(name)
+		if kind == "" {
 			continue
 		}
 		info, err := e.Info()

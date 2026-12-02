@@ -15,7 +15,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fatal("buildkit: usage: buildkit <run|preflight|clean|fetch-mpv> [args]")
+		fatal("buildkit: usage: buildkit <run|preflight|clean|fetch-mpv|lint-version> [args]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -27,6 +27,8 @@ func main() {
 		err = cleanCmd(os.Args[2:])
 	case "fetch-mpv":
 		err = fetchMPVCmd(os.Args[2:])
+	case "lint-version":
+		err = lintVersionCmd(os.Args[2:])
 	default:
 		err = fmt.Errorf("buildkit: unknown subcommand %q", os.Args[1])
 	}

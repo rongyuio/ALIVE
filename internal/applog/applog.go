@@ -247,26 +247,13 @@ func Dir() string {
 	return ""
 }
 
-// Level 返回当前级别，SetLevel 允许运行中提高/降低详细度。
-//
-// 改级别要重建 logger 并换掉全局那一个：zerolog 的级别是构造时定下的，
-// 没有 slog.LevelVar 那种活的东西。
+// Level 返回构造时定下的级别。级别是构造时的定值，没有运行中修改的入口——
+// zerolog 的 Level 绑在 logger 上，改它要重建整个 logger。
 func Level() zerolog.Level {
 	if s := current.Load(); s != nil {
 		return zerolog.Level(s.level.Load())
 	}
 	return diag.LevelInfo
-}
-
-func SetLevel(l zerolog.Level) {
-	s := current.Load()
-	if s == nil {
-		return
-	}
-	s.level.Store(int32(l))
-	nl := s.logger()
-	s.log.Store(nl)
-	diag.SetLogger(nl)
 }
 
 // Recent 返回内存里最近若干条已格式化日志。崩溃/卡死/支持包用。
@@ -639,7 +626,8 @@ func sizeOf(f *os.File) int64 {
 // prune 按类别保留最近 keep 份运行产物。按修改时间排序，当前文件永远保留。
 //
 // 只清 alive-*.log 是不够的：recent、crash、hang（含 minidump）、trace、pprof
-// 都是一次运行留下的证据，哪一类不清理都会随运行次数无限长下去。
+// 都是一次运行留下的证据，哪一类不清理都会随运行次数无限长下去。类别与命名
+// 由 diag.Artifacts 一处给出，支持包那边读的是同一张表。
 func prune(dir string, keep int, current string) {
 	if keep < 1 {
 		keep = 1
@@ -658,21 +646,15 @@ func prune(dir string, keep int, current string) {
 			continue
 		}
 		n := e.Name()
-		cat := ""
-		for _, p := range []string{"alive-", "recent-", "crash-", "hang-", "trace-", "cpu-"} {
-			if strings.HasPrefix(n, p) {
-				cat = p
-				break
-			}
-		}
-		if cat == "" {
+		kind := diag.ArtifactKind(n)
+		if kind == "" {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		groups[cat] = append(groups[cat], fileInfo{filepath.Join(dir, n), info.ModTime()})
+		groups[kind] = append(groups[kind], fileInfo{filepath.Join(dir, n), info.ModTime()})
 	}
 	for _, files := range groups {
 		sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })

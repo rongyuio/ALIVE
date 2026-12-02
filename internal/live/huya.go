@@ -3,7 +3,6 @@ package live
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -168,22 +167,7 @@ func (p *huyaProvider) Search(ctx context.Context, keyword string) ([]Room, erro
 // wrap 把错误分成风控和上游业务错误两类。风控还要让 limiter 冷却，
 // 否则下一次刷新的并发请求会继续撞在同一个风控上。
 func (p *huyaProvider) wrap(op string, err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, ErrBlocked) {
-		p.lim.block(huyaBlockCooldown)
-		return fmt.Errorf("%w: 虎牙%s %v", ErrBlocked, op, err)
-	}
-	// 取消与超时原样上抛，上层要区分“用户切走了”和“上游出错”。
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
-	var upstream *UpstreamError
-	if errors.As(err, &upstream) {
-		return err
-	}
-	return &UpstreamError{Platform: Huya, Op: op, Message: err.Error()}
+	return wrapUpstream(Huya, op, err, p.lim, huyaBlockCooldown)
 }
 
 /* ------------------------------------------------------------- 列表解析 */

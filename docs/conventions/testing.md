@@ -39,5 +39,5 @@ tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Pref
 | 规矩 | 一手出处 |
 |---|---|
 | 时间只走 tt.Advance | `tools/rulescheck/main.go:51「test-no-sleep」` |
-| 真窗口 e2e | `Makefile:122「e2e: $(MPV_DLL)」` |
+| 真窗口 e2e | `Makefile:124「e2e: $(MPV_DLL)」` |
 | 夹具只付判据要的那部分钱 | `third_party/mygo/docs/ui/testing.md:93-94「run the frames the view asks for until it asks for no more, or 20 of them」` |
