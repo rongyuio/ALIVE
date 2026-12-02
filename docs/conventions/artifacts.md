@@ -21,13 +21,13 @@
 
 `make check` 的最后一项就是 `make build`：它能过，说明应用成包、资源齐全、安装器出得来。打包坏了不该等到打 tag 才发现。
 
-## mygo build 会往主包写一个 mygo_windows_<arch>.syso
+## 构建中断留下的 `mygo_windows_<arch>.syso` 由 `.gitignore` 兜底
 
-那是图标、清单、版本，构建结束时自己删——`go build -overlay` 管不到 `.syso`，只能落进包里再收走。只有构建被打断才留得下，`.gitignore` 兜的就是那一条。
+`mygo build` 写图标、清单、版本时往主包放一个 `.syso`，正常结束会自己删——`go build -overlay` 管不到它，只能落进包里再收走。只有构建被打断才留得下，`.gitignore` 兜的就是这一条；生成与删除的机制见 `third_party/mygo/cmd/mygo/build.go:621`。
 
-## 开发包落 .mygo/dev
+## 开发包落 `.mygo/dev`
 
-`mygo dev`（`make dev`）把开发版拷到 `.mygo/dev/windows-amd64/`：exe、资源、native 库副本都在里面，开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev`。整个应用在里面，所以它不进库（`/.mygo/` 那条 ignore）；换分支不用管它，删了下次重编。
+`make dev`（`mygo dev`）把整个开发版装进 `.mygo/dev/windows-amd64/`：exe、资源、native 库都在里面。开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev`。它不进库（`/.mygo/` 那条 ignore），换分支不用管它，删了下次重编；装包的机制见 `third_party/mygo/docs/cli.md:124-127`。
 
 ## e2e 没有构建产物
 
@@ -37,7 +37,7 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 
 ## 上一次中断留下的 socket 不用清
 
-插件自己会接管：实测杀进程留下的 0 字节 `alive.sock`，下一次起进程直接换掉，mtime 跟着新进程走。
+插件自己会接管，`make e2e` 的注释里写着这一条；机制在 `third_party/mygo/docs/plugins/automation.md:46-48`。
 
 ## 落盘路径只经 internal/appdir
 
@@ -76,6 +76,6 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 | 开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev` | `third_party/mygo/docs/cli.md:124「The development app is named」` |
 | 日志走 `PathLogs` | `third_party/mygo/docs/app.md:296「where to write logs」` |
 | 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:133「At run time `App.Path(mygo.PathResources)` is where they are」` |
-| `mygo build` 会往主包写一个 `mygo_windows_<arch>.syso` | `third_party/mygo/cmd/mygo/build.go:621「go build -overlay does not apply to .syso files」` |
+| 构建中断留下的 `mygo_windows_<arch>.syso` 由 `.gitignore` 兜底 | `third_party/mygo/cmd/mygo/build.go:621「go build -overlay does not apply to .syso files」` |
 | e2e 没有构建产物 | `Makefile:123「run -tags e2e」` |
-| 上一次中断留下的 socket 不用清 | `third_party/mygo/plugins/automation/listen.go:13-14「A socket left there by an app that ended without closing it」` |
+| 上一次中断留下的 socket 不用清 | `third_party/mygo/docs/plugins/automation.md:46-48「A socket left at the path by an app that ended without closing it is replaced」` |

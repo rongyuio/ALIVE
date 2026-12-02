@@ -30,6 +30,12 @@ import (
 // 加的技能用别的名字，不归这条管；上游不再发的 mygo-* 技能则必须是红灯。
 const skillPrefix = "mygo-"
 
+// handAuthored 是 MyGo 文档要求项目自己放的 mygo-* 技能：automation 插件要求
+// 用了它的项目在 .agents/skills/mygo-automation/ 留一份 discovery stub
+// （third_party/mygo/docs/plugins/automation.md:422-443「A skill for agents」）。
+// 它由项目手写，install-skills 不会发，所以不能按「上游已经不发」判红。
+var handAuthored = map[string]bool{"mygo-automation": true}
+
 func main() {
 	root := flag.String("root", ".", "仓库根")
 	flag.Parse()
@@ -78,8 +84,9 @@ func generate(root, dir string) ([]byte, error) {
 // compare 拿 bundle（CLI 刚写出来的）当基准比 installed（仓库里提交的那份）：
 //
 //  1. bundle 里每个文件都得在 installed 里，且逐字节相同；
-//  2. installed 里的 mygo-* 技能目录都得还在 bundle 里——上游改名或删掉的技能
-//     不会被 install-skills 带走（它只覆盖自己发的文件），留着就是一份没人管的旧规矩。
+//  2. installed 里的 mygo-* 技能目录都得还在 bundle 里（handAuthored 除外）——
+//     上游改名或删掉的技能不会被 install-skills 带走（它只覆盖自己发的文件），
+//     留着就是一份没人管的旧规矩。
 //
 // installed 里那些不属于 bundle 的文件（本仓库自己加的技能）不归这条管。
 func compare(bundle, installed string) ([]string, int, error) {
@@ -130,7 +137,7 @@ func compare(bundle, installed string) ([]string, int, error) {
 		return nil, 0, err
 	}
 	for name := range here {
-		if !strings.HasPrefix(name, skillPrefix) || bundled[name] {
+		if !strings.HasPrefix(name, skillPrefix) || bundled[name] || handAuthored[name] {
 			continue
 		}
 		problems = append(problems, ".agents/skills/"+name+"：钉住的 MyGo 已经不发这份技能了")

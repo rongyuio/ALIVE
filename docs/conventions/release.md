@@ -6,7 +6,7 @@
 
 这一节同时进 manifest 和 release 页：客户端的「检查更新」窗口显示的说明、GitHub release 页的正文，都是它。
 
-`mygo build` 读 `CHANGELOG.md`（`updates.changelog` 的默认值），把这一节写进 `update-windows-amd64.json`。文件在、这一节不在，构建直接失败。
+`mygo build` 把这一节写进更新 manifest（机制见 `third_party/mygo/docs/updates.md:90-93`）。文件在、这一节不在，构建直接失败。
 
 所以别在 release 页上手改正文。改了这一版，下一版又回到自动生成的 PR 标题列表；而且客户端更新窗口读的是 manifest，不是 release 页，手改的东西用户在更新时根本看不到。
 
@@ -18,7 +18,7 @@
 
 每节固定带一段「安装」，写三件事：装什么（`alive-setup-<版本>-amd64.exe`，可带 `install.ps1` 那一行）、安装器没签名怎么过 Windows 的提示、旧版会自己增量更新。release 页是陌生人第一眼看到的地方，让他为这几行再点进 README 就是多一个流失点。
 
-**Windows 只发安装器。** 文档的平台表里 Windows 那一行是「exe + 应用自己的文件 + 安装器，有 updates 才有 `install.ps1`」，没有压缩包；`.tar.gz` 只在 Linux 那一行，那是给 `install.sh` 用的。`-upload` 确实也会传 `alive-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json` 和增量包，但它们是给已装客户端自更新用的 payload，**不是下载项**，不要写进安装段。原文：`third_party/mygo/docs/updates.md:76「the app as installed」`。
+**Windows 只发安装器。** `-upload` 也会传 `alive-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json` 和增量包，但那是给已装客户端自更新用的 payload，**不是下载项**，不要写进安装段。平台表与只发应用文件的开关见 `third_party/mygo/docs/updates.md:76`。
 
 真要只发「应用自己的文件」，文档给的办法是 `mygo build -skip-installer`——「the build has the app's files to ship as you choose」，压成什么由分发者自己定，MyGo 不产。所以本项目不提供便携包；也别把更新包改个叫法顶上。
 

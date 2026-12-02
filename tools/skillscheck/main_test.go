@@ -93,3 +93,18 @@ func TestCompareIgnoresOwnSkill(t *testing.T) {
 		t.Fatalf("自己写的技能不该被管：%v", problems)
 	}
 }
+
+// MyGo 文档要求项目自己放的存根（mygo-automation）不是「上游已删」，不该红。
+func TestCompareAllowsHandAuthoredStub(t *testing.T) {
+	bundle, installed := t.TempDir(), t.TempDir()
+	writeSkill(t, bundle, "mygo-maintenance/SKILL.md", "x\n")
+	writeSkill(t, installed, "mygo-maintenance/SKILL.md", "x\n")
+	writeSkill(t, installed, "mygo-automation/SKILL.md", "discovery stub\n")
+	problems, _, err := compare(bundle, installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 0 {
+		t.Fatalf("mygo-automation 存根不该被管：%v", problems)
+	}
+}

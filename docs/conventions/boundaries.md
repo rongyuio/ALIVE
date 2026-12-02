@@ -18,7 +18,7 @@
 
 先读 `doc/reference/mygo.md`——它逐组列了本地改了什么、为什么、升级时怎么办。「改了哪些文件」那个数字只在那份文档里，这儿不抄一份。升级 MyGo（`0.x` 的 minor bump 也算）时按它逐组核对，并读 `third_party/mygo/docs/ui/migration.md`。
 
-`go tool mygo migrate-ui .` 在 third_party 里还会列 14 个上游文件——那是上游的账，别顺手修。
+`go tool mygo migrate-ui .` 在 `third_party` 里列出的上游文件是上游的账，别顺手修——清单与数字在 `doc/reference/mygo.md` 的「上游自己的债」一节。
 
 ## 别引依赖来解决框架已有的问题
 
