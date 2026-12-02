@@ -126,6 +126,58 @@ docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 升级后 `third_party/mygo` 与 `@v0.11.1` 的差仍是 **5 个文件被改、20 个文件新增**
 （`2336 insertions(+), 7 deletions(-)`），和对着 v0.10.0 时逐字相同——本地补丁原样搬了回来。
 
+## v0.11 的变更逐条对照
+
+一手材料：GitHub release notes `v0.11.0`（441 个提交）与 `v0.11.1`，加上
+`docs/ui/migration.md` 的 `## v0.11`。下面每条都对着我们的代码核过，「结论」那一列是判据。
+
+### 行为/破坏性变更
+
+| 变更 | 落到我们哪 | 结论 |
+|---|---|---|
+| 未聚焦的 List/Table/Outline 把选中行画成灰（`Emphasized`/`KeepAccent` 配套） | 我们没有任何列表做选择：`ListState` 只设 `NearEnd`/`EndReached`/`FollowEnd`，全仓没有 `Selected`/`Selection`（[home.go:311](internal/ui/home.go)、[pages.go:198](internal/ui/pages.go)） | 不命中 |
+| `Element.Key` 写在读状态之后会被日志报一次、`ui.Tester` 直接 panic | 全仓没有元素级 `.Key(`（只有 `c.Key(...)` 和 `ListState.Key`） | 不命中 |
+| `Element.AutoFocus` 收 `ui.FocusOptions` | 都是按方法调用（[search_overlay.go:140](internal/ui/search_overlay.go)、[category_bar.go:313](internal/ui/category_bar.go)、[follows_page.go:390](internal/ui/follows_page.go)） | 编译不变 |
+| 单行文本框独吞 Enter（改成 `Submitted` 报） | 三个输入框都在 `OnTextKey` 里自己吃 Enter（[search_overlay.go:141](internal/ui/search_overlay.go)、[category_bar.go:318](internal/ui/category_bar.go)、[follows_page.go:394](internal/ui/follows_page.go)）；`OnTextKey` 跑在输入框自己处理之前（`ui/input.go:1231-1233`） | 不命中 |
+| 禁用元素/禁用菜单项显示 tooltip；空格按下→抬起才点击按钮 | 我们不用「套一层禁用元素给提示」的写法；[shell_keys.go:42](internal/ui/shell_keys.go) 的全局空格播放/暂停照旧（焦点在按钮上时 v0.10 也是按钮先吃） | 不命中 |
+| 设 `ScrollState` 的 offset 会中断进行中的 `ScrollTo` | 没有 `ScrollTo` 调用（只在 [home.go:788](internal/ui/home.go) 注释里提过）；`danmuFilterScroll` 只存位置 | 不命中 |
+| 同一元素的多次 `Drop`/`DragOver` 收全部类型 | 我们没有拖放 | 不命中 |
+| `App.Run` 把打包版的崩溃写 `<PathLogs>/crash.log` | 命中：我们的 `applog.Setup` 在 `Run` 之前装 `crash-<run>.log`，会被它盖掉 | **已修**（见上一节） |
+| 元素身份 stage 2/3：一个身份一个 node、overlay 按 opener 归属、退出副本按离开顺序堆叠、hover/focus 不再在浮层间乱跳 | 行为层，静态查不出；见下面的像素比对 | 已验证 |
+| 页面不再 Ctrl+滚轮/Ctrl± 缩放（`PageOptions.ZoomControl` 默认关） | 全程原生 UI，没有 page | 不命中 |
+| `Clipboard.ReadText` 改成 LF 换行 | 只用 `WriteText`（[diagnostics_panel.go:74](internal/ui/diagnostics_panel.go)、[:199](internal/ui/diagnostics_panel.go)） | 不命中 |
+| `Page.Eval`、`CapturePage` 的行为收紧 | 都不用 | 不命中 |
+| updater：只跟 HTTPS 重定向、更新包只解在 app 目录内、8GB 上限、版本号按数值比、读不动的状态文件保留、`SetHTTPClient` | 只调 `updater.CheckForUpdates`，feed 是 GitHub 的 HTTPS；版本 0.2.5 | 不命中，不改代码 |
+| 安装器：装进「应用自己的文件夹」（用户选的目录里还有别的文件时）、卸载删掉那个文件夹、清 Run 项、旧文件按 POSIX 语义替换 | 用户看得见 | 下一版 `CHANGELOG.md` 的「安装」段要提一句 |
+| `mygo build -version` / `-max-size` | 可选开关，没接 | 不命中 |
+| i18n 的 `Q`/`q` 表示季度 | 不用 mygo 的日期格式 | 不命中 |
+| `audio` 解码错误语义（坏文件返回 error 不再 panic/截断） | 播放走 mpv，不用 mygo `audio` | 不命中 |
+| `ui/markdown` 的 `GFM`/`Default` 收 `ExtTagFilter`，脚本类标签被转义 | 不用 `ui/markdown` | 不命中 |
+| `ui/editor`、`ui/richtext`、`ui/command`、`ui.Table` 虚拟列、`SplitGap/limits`、`AlertDialogWith`、`RoleForm`… | 全部不用 | 不命中 |
+| 可变字体在 Windows 画中间字重；一个字体只留一份；文本重排 | 主题用系统字体，字重 400/600 之类 | 见像素比对 |
+| D3D11 与 DirectComposition 共用设备、空闲纹理回收 | 框架内部；本地 capture 补丁仍读 Present 前的后备缓冲 | 见像素比对 |
+| 单实例第二条消息等到 ready；恢复窗口夹进工作区 | 我们用 `RequestSingleInstanceLock`（[main.go:129](main.go)）与 `StateKey: "main"` | 改善，不改代码 |
+| `SetBadgeCount`（任务栏）/`SetThumbBar`/`Position`/`ConsumeActivationClick`/`SetAspectRatio`/`WasOpenedAtLogin`/`Tabs.SetTitle`/trash/Documents/`FileWatch.Poll` | 都没用 | 不命中 |
+
+### 像素比对（行为层那两条的判据）
+
+同一份 mock 数据（`-tags "e2e mock"`、`ALIVE_MOCK=danmu`），在 `06232df`（v0.10.0）的
+worktree 与当前树上各起一次真窗口，用 automation 截同一组页面逐像素比（阈值 6/255）：
+
+| 页面 | 差异像素 | 位置 |
+|---|---|---|
+| 首页网格 | 0.051% | 全在 `x[995..1144] y[20..76]`，顶栏时钟 |
+| 播放页 | 0.048% | 同上 |
+| 弹幕设置浮层（区域） | 0 | — |
+| 顶栏左段（不含时钟） | 0 | — |
+| 播放控制条 | 0.27% | 音量滑块附近的 hover 态 |
+
+截图在 `.tmp/e2e/old-*.png` 与 `up-*.png`（不入库，重跑一遍就有）。
+
+一处**非视觉**的差异要记：新构建的无障碍树节点少得多——old 里「关闭窗口」是 `@e243`，
+新构建是 `@e15`（v0.11 一个身份一个 node，退出副本不再挂在树上）。靠 ref 的 e2e 脚本
+必须每次 snapshot 现取 ref（我们的 `make e2e` 就是这么写的），不要硬编码。
+
 ## 上游自己的债（不是我们的，别顺手改）
 
 - `go tool mygo migrate-ui .` 会在 `third_party/mygo` 里列出 14 个文件
