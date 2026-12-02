@@ -63,14 +63,14 @@ lint                golangci-lint，版本必须与 CI 钉的一致
 test                go test -tags mock ./... -count=1
 race                go test -tags mock -race（要 gcc：-race 要 cgo）
 agents-check        规矩文档集合的路径与出处，以及 make help 与目标集
-skills-check        技能文件与钉住的 MyGo CLI 写出来的一致
+skills-check        技能与 CLI 一致，.claude 指针与 .agents 生成结果一致
 rules-check         可机械化的规矩：反向依赖、平台分支、落盘、密钥
 hooks               把 core.hooksPath 指到 .githooks
 
 工具
 doctor              go tool mygo doctor：这台机器缺什么
 i18n-check          go tool mygo i18n check：目录里的 zh-Hans.json
-install-skills      更新 .agents/skills/，跟着 CLI 版本走
+install-skills      更新 .agents/skills/，并按它生成 .claude/skills/ 指针
 migrate-ui          旧元素 API 迁移预览，不改文件
 endef
 
@@ -199,7 +199,8 @@ agents-check:
 # 技能是跟着 CLI 版本走的文件：升级 MyGo 时上游会顺手改技能正文（v0.11.1 就把
 # mygo-native-modules 里「native.View 只有 Swift」改成「Swift 或 Kotlin」），
 # 而漏装没有症状——构建不红、测试不响，只是 agent 从此读到一份过期的规矩。
-# 判据在 tools/skillscheck：让 CLI 自己在临时目录写一份，再逐字节比。
+# 判据在 tools/skillscheck：让 CLI 自己在临时目录写一份，再逐字节比；.claude/skills
+# 的指针也按 .agents/skills 重新生成再逐字节比。
 skills-check:
 	@go run ./tools/skillscheck
 
@@ -223,6 +224,7 @@ i18n-check:
 
 install-skills:
 	@go tool mygo install-skills .
+	@go run ./tools/skillscheck -write
 
 # 只预览。加 -write 才改文件，那是另一次决定。
 migrate-ui:

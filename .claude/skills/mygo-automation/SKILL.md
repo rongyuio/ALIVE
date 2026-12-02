@@ -1,6 +1,6 @@
 ---
 name: mygo-automation
-description: Load the MyGo automation workflow before driving a running app through mygo-automation.
+description: Use when reading a MyGo app's native UI elements and acting on them, sending pointer, wheel, key and text input, choosing items of the application menu, evaluating scripts in pages, or taking screenshots of a running MyGo app.
 ---
 
-This is a pointer, not the workflow. Read `.agents/skills/mygo-automation/SKILL.md` in the project root first; it says how to load the version-matched guide from the CLI.
+This is a pointer, not the skill. Read `.agents/skills/mygo-automation/SKILL.md` in the project root before acting; that file is the source of truth.
