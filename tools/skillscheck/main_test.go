@@ -109,44 +109,39 @@ func TestCompareAllowsHandAuthoredStub(t *testing.T) {
 	}
 }
 
-// .claude 指针由 .agents 生成：缺、漂、指向已删技能，三种都红。
-func TestCheckClaudeStubs(t *testing.T) {
+// .claude 是 .agents 的逐字节副本：缺、漂、多出无 source 的技能，三种都红。
+func TestCheckClaudeSkills(t *testing.T) {
 	root := t.TempDir()
-	writeSkill(t, root, ".agents/skills/mygo-maintenance/SKILL.md",
-		"---\nname: mygo-maintenance\ndescription: Keep MyGo UI sound.\n---\n\n# Rules\n")
-	writeSkill(t, root, ".agents/skills/mygo-automation/SKILL.md",
-		"---\nname: mygo-automation\ndescription: Drive the app.\n---\n\n# Guide\n")
+	srcA := "---\nname: mygo-maintenance\ndescription: Keep MyGo UI sound.\n---\n\n# Rules\n"
+	srcB := "---\nname: mygo-automation\ndescription: Drive the app.\n---\n\n# Guide\n"
+	writeSkill(t, root, ".agents/skills/mygo-maintenance/SKILL.md", srcA)
+	writeSkill(t, root, ".agents/skills/mygo-automation/SKILL.md", srcB)
 
-	problems, n, err := checkClaudeStubs(root, false)
+	problems, n, err := checkClaudeSkills(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 || len(problems) != 2 {
-		t.Fatalf("want 2 份技能、2 处缺指针，got %d / %v", n, problems)
+		t.Fatalf("want 2 份技能、2 处缺副本，got %d / %v", n, problems)
 	}
 
-	problems, n, err = checkClaudeStubs(root, true)
+	problems, n, err = checkClaudeSkills(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 || len(problems) != 0 {
 		t.Fatalf("生成后还红：%d / %v", n, problems)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, ".claude/skills/mygo-maintenance/SKILL.md"))
+	got, err := os.ReadFile(filepath.Join(root, ".claude/skills/mygo-maintenance/SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := string(raw)
-	if !strings.Contains(got, "description: Keep MyGo UI sound.") ||
-		!strings.Contains(got, ".agents/skills/mygo-maintenance/SKILL.md") {
-		t.Fatalf("指针没搬 frontmatter 或没写路径：%q", got)
-	}
-	if strings.Contains(got, "# Rules") {
-		t.Fatalf("正文被复制了：%q", got)
+	if string(got) != srcA {
+		t.Fatalf("不是逐字节副本：%q", got)
 	}
 
 	writeSkill(t, root, ".claude/skills/mygo-automation/SKILL.md", "stale\n")
-	problems, n, err = checkClaudeStubs(root, false)
+	problems, n, err = checkClaudeSkills(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,12 +149,12 @@ func TestCheckClaudeStubs(t *testing.T) {
 		t.Fatalf("want 1 处不一致，got %d / %v", n, problems)
 	}
 
-	writeSkill(t, root, ".claude/skills/gone/SKILL.md", claudeStubMarker+"gone/SKILL.md`\n")
-	problems, _, err = checkClaudeStubs(root, false)
+	writeSkill(t, root, ".claude/skills/gone/SKILL.md", "old\n")
+	problems, _, err = checkClaudeSkills(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(problems) != 2 {
-		t.Fatalf("want 1 处不一致 + 1 处指向已删技能，got %v", problems)
+		t.Fatalf("want 1 处不一致 + 1 处无 source，got %v", problems)
 	}
 }
