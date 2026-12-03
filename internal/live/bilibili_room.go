@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	biblib "github.com/rongyuio/bilibili"
 	bilibiliLive "github.com/rongyuio/bilibili/live"
 )
 
@@ -25,7 +24,6 @@ import (
 // getRoomBaseInfo 给的是同一批字段（标题、昵称、封面、分区、人气、
 // live_status、背景图），一次能带一百个 room_ids，所以刷新从「每房间两次
 // 请求」变成「整轮一次」。头像（face）它不给，patchFollowFrom 会保留旧值。
-const biliBaseInfoURL = "https://api.live.bilibili.com/xlive/web-room/v1/index/getRoomBaseInfo"
 
 // biliBaseInfoBatch 是一次请求最多带多少个 room_ids。
 // 实测 48 个一次成功（34KB）；留余量，超出的分片。
@@ -117,8 +115,7 @@ func (p *bilibiliProvider) roomBaseInfo(ctx context.Context, ids []int64) (map[i
 	if err != nil {
 		return nil, err
 	}
-	res, err := biblib.Execute[*bilibiliLive.GetRoomBaseInfoResult](ctx, p.api,
-		"GET", biliBaseInfoQuery(ids), nil)
+	res, err := p.lc.GetRoomBaseInfo(ctx, bilibiliLive.GetRoomBaseInfoParam{RoomIDs: ids})
 	release()
 	if err != nil {
 		return nil, p.wrap("房间详情", err)
@@ -216,23 +213,6 @@ func biliRoomFromBase(item bilibiliLive.GetRoomBaseInfoItem) Room {
 		// 房间背景图：主播自己设的那张。B 站播放页拿它铺黑边底。
 		Background: biliBackground(item.Background),
 	}
-}
-
-// biliBaseInfoQuery 拼 getRoomBaseInfo 的 query。
-//
-// 库的 GetRoomBaseInfo 这条走不通：`room_ids` 必须**重复出现**
-// （`room_ids=1&room_ids=2`），逗号形态回 `-400 请求错误`；少了 `req_biz`
-// 也是同一个 -400。两个形状都在 2026-12-03 实测过，所以这里自己拼 query，
-// 参数与网页端一致。
-func biliBaseInfoQuery(ids []int64) string {
-	var b strings.Builder
-	b.WriteString(biliBaseInfoURL)
-	b.WriteString("?req_biz=web_room_componet")
-	for _, id := range ids {
-		b.WriteString("&room_ids=")
-		b.WriteString(strconv.FormatInt(id, 10))
-	}
-	return b.String()
 }
 
 // biliBackground 是房间背景图的地址。

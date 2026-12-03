@@ -372,10 +372,12 @@ var biliRequestFn = func(ctx context.Context, api *biblib.Client, realID, qn int
 			Ptype:    8,
 			Dolby:    5,
 			Panorama: 1,
+			// 网页端固定带的三个参数。库的 GetRoomPlayInfoParam 在 v0.15.0
+			// 之前没有它们，只能靠 FillParam 手补。
+			Eotf:          "0,1,2",
+			SupportedDRMs: "0,1,2,3",
+			WebLocation:   "444.8",
 		},
-		biblib.FillParam("eotf", "0,1,2"),
-		biblib.FillParam("supported_drms", "0,1,2,3"),
-		biblib.FillParam("web_location", "444.8"),
 	)
 }
 
