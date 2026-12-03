@@ -147,15 +147,17 @@ func (s *biliDanmaku) run() {
 	defer close(s.done)
 
 	backoff := time.Second
+	attempt := 0
 	for {
 		started := time.Now()
 		err := s.connectOnce()
 		if s.ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			diag.L().Debug().Str("room", s.roomID).Dict(diag.ErrField, diag.Err(err)).Dur("retry", backoff).Msg("B 站弹幕断开")
-		}
+		// 断开与「读到干净结束」都要记：服务端不发 error 就关连接也是断开，
+		// 只记 err != nil 的那一支会把它整段漏掉。
+		attempt++
+		danmakuDrop(s.roomID, time.Since(started), attempt, backoff, err)
 		if time.Since(started) >= biliDanmuStable {
 			backoff = time.Second
 		}

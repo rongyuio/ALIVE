@@ -271,15 +271,15 @@ func (s *douyinDanmaku) run() {
 	defer close(s.done)
 
 	backoff := time.Second
+	attempt := 0
 	for {
 		started := time.Now()
 		err := s.connectOnce()
 		if s.ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			diag.L().Debug().Str("room", s.webRID).Dict(diag.ErrField, diag.Err(err)).Dur("retry", backoff).Msg("抖音弹幕断开")
-		}
+		attempt++
+		danmakuDrop(s.webRID, time.Since(started), attempt, backoff, err)
 		if time.Since(started) >= douyinDanmuStable {
 			backoff = time.Second
 		}
