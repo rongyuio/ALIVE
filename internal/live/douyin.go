@@ -81,7 +81,7 @@ func newDouyin() *douyinProvider {
 		// 关注刷新并发：前台 6，后端不限流。
 		// 抖音的单房间是两次请求（房间页 + reflow），6 并发是最激进的；
 		// 一旦拿到验证页，wrap 里的 block() 会把整个平台冷下来兜住。
-		lim: newLimiter(refreshConcurrency, 60*time.Millisecond),
+		lim: newLimiter("douyin", refreshConcurrency, 60*time.Millisecond),
 	}
 	// 护栏：万一以后又把登录接回来，会话只属于 douyin.com——
 	// reflow 在 webcast.amemv.com 上，把抖音域的 cookie 发过去会被回

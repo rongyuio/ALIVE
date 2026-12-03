@@ -48,12 +48,17 @@ type bilibiliProvider struct {
 
 func newBilibili() *bilibiliProvider {
 	api := biblib.New()
+	// 库自己的会话不可见，计时只能夹在它的 transport 上：没有这一条，
+	// B 站的每一次请求在日志里都是空白（见 nettime.go）。
+	wrapRestyTiming(api, Bilibili)
+	search := biblib.New()
+	wrapRestyTiming(search, Bilibili)
 	p := &bilibiliProvider{
 		api: api,
 		lc:  bilibiliLive.New(api),
 		// 搜索必须用独立会话：直播接口会下发 buvid3 等 Cookie，
 		// 同一会话里再搜会稳定返回空 result。
-		sc:    bilibiliSearch.New(biblib.New()),
+		sc:    bilibiliSearch.New(search),
 		areas: newCache[[]CategoryGroup](),
 		rooms: newCache[Page](),
 		uids:  newCache[biliRoomRef](),
@@ -61,7 +66,7 @@ func newBilibili() *bilibiliProvider {
 		// 平台限流器开到 6 并发，刷新时 6 个 worker 不会互相卡住。
 		// 60ms 只用来避免同一瞬间把 6 个请求一起打出去；真被风控时
 		// block() 仍会把整个平台冷下来。
-		lim: newLimiter(refreshConcurrency, 60*time.Millisecond),
+		lim: newLimiter("bilibili", refreshConcurrency, 60*time.Millisecond),
 	}
 	p.auth = newBiliAuth(p)
 	return p

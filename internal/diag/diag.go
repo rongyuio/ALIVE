@@ -95,6 +95,14 @@ const (
 	// LivedMS 是这一次连接活了多久。弹幕断开分诊的第一刀：连上几秒就断
 	// 是鉴权或风控，挂了两小时才断是链路抖动，两者处置完全不同。
 	LivedMS = "lived_ms"
+	// Status 是 HTTP 状态码。和 err.status 分开：那条属于错误分组，这条属于
+	// 一次往返本身——成功回 200 也要记。
+	Status = "status"
+	// DNS 三件套只在真的发生解析时才写（池里的连接没有这一段）。
+	// 一次 15 秒才失败的往返，靠这三个值才分得清是名字查不出来还是对端不回。
+	DNSMS    = "dns_ms"
+	DNSAddrs = "dns_addrs"
+	DNSErr   = "dns_err"
 
 	Live        = "live"
 	Quality     = "quality"
@@ -234,6 +242,17 @@ const (
 	EvHang       = "hang"
 	EvTraceStart = "trace.start"
 	EvTraceStop  = "trace.stop"
+
+	// EvNetRequest 是一次 HTTP 往返的耗时。
+	//
+	// 存在的理由是一次真实排障：日志里关注刷新精确等于「房间数 / 6 × (15s +
+	// 20s)」= 4 分 40 秒，也就是每个请求都把自己的预算耗光，而日志里没有一条
+	// 请求级记录——分不清是连不上、TLS 卡住，还是请求根本没发出去（被限流
+	// 闸门拦着）。现在每一次往返都有一条：慢的进 info，快的留在 debug。
+	EvNetRequest = "net.request"
+	// EvNetGate 是在限流闸门前等待的时间。和 EvNetRequest 分开记：等待说明
+	// 请求还没出门，跟网络抖动是两回事，处置也不同。
+	EvNetGate = "net.gate"
 )
 
 // Artifact 是落在日志目录里的一份运行产物的命名规则。

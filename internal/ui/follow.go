@@ -247,14 +247,19 @@ func (a *App) followsRetryAfterMS() int64 {
 
 // followSettle 结算一轮刷新的结果：给出下一次退避的截止时刻和新的失败轮数。
 //
-// 只有「整轮一条都没查到」才算失败一轮。部分成功不退避——数据确实新了，
-// 没查到的那几位下一轮再试。
-func followSettle(now time.Time, updated, failed, streak int) (time.Time, int) {
-	if updated == 0 && failed > 0 {
-		n := streak + 1
-		return now.Add(followsBackoff(n)), n
+// 两条退避的理由：
+//
+//   - 整轮一条都没查到——平台那边整个不通，再试也是白试；
+//   - 这一轮里有平台明确拒了我们（风控）。部分成功也要退避：7 位别的平台
+//     查到了、48 位 B 站全被拒，下一轮照样立刻再打 48 次，只是把冷却期一直
+//     踩住。2026-12-03 的现场就是每 5 分钟一轮、每轮 7 成 48 败、连着五轮，
+//     每一轮四分半——时间全花在冷却闸门上空等到超时。
+func followSettle(now time.Time, updated, failed, blocked, streak int) (time.Time, int) {
+	if blocked == 0 && (updated > 0 || failed == 0) {
+		return time.Time{}, 0
 	}
-	return time.Time{}, 0
+	n := streak + 1
+	return now.Add(followsBackoff(n)), n
 }
 
 // 自动刷新与手动刷新共用的触发原因，只进日志（diag.Reason）：
@@ -369,7 +374,7 @@ func (a *App) refreshFollows(report bool, reason string) {
 		Int(diag.Rooms, len(snapshot)).Msg("开始刷新关注状态")
 
 	go func() {
-		var updated, failed atomic.Int32
+		var updated, failed, blocked atomic.Int32
 		queue := make(chan FollowRecord)
 		var wg sync.WaitGroup
 		for i := 0; i < refreshWorkers; i++ {
@@ -377,7 +382,7 @@ func (a *App) refreshFollows(report bool, reason string) {
 			go func() {
 				defer wg.Done()
 				for r := range queue {
-					a.refreshOne(win, r, &updated, &failed)
+					a.refreshOne(win, r, &updated, &failed, &blocked)
 					// 一条处理完（无论成败）就推进一格，圆环跟着走
 					runOnMain(win, func() { a.followRefreshDone++ })
 				}
@@ -394,12 +399,13 @@ func (a *App) refreshFollows(report bool, reason string) {
 			now := time.Now()
 			a.followsRefreshedAt = now
 			a.followsRetryAt, a.followsFailStreak = followSettle(now,
-				int(updated.Load()), int(failed.Load()), a.followsFailStreak)
+				int(updated.Load()), int(failed.Load()), int(blocked.Load()), a.followsFailStreak)
 			followsLog(reason).Info().
 				Str(diag.Event, diag.EvFollowsRefreshDone).
 				Int(diag.Rooms, len(snapshot)).
 				Int("updated", int(updated.Load())).
 				Int("failed", int(failed.Load())).
+				Int("blocked", int(blocked.Load())).
 				Int64(diag.RetryMS, a.followsRetryAfterMS()).
 				Msg("关注状态刷新完成")
 			// 刷新结果也要落盘：下次冷启动直接显示上次的在线状态
@@ -464,7 +470,7 @@ func refreshSummary(updated, failed int) (string, string) {
 // 分类（updated/failed）在写回的同一个 Update 回调里做，不靠返回值：真正
 // 写回的是 writeFollowStatus，它找不到记录（刷新期间被用户取关了）返回 false，
 // 按 `patch != nil` 判会把那一条算成已刷新。
-func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed *atomic.Int32) {
+func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed, blocked *atomic.Int32) {
 	if r.RoomID == "" {
 		failed.Add(1) // 旧数据没有房间号，查不了
 		return
@@ -480,26 +486,44 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed *atom
 	// meta 是平台这一轮回的房间元数据（可能没有）。它比 FollowRecord 多
 	// 几个字段，尤其是主播背景图——播放页的黑边底只认它。
 	var meta Streamer
+	// blockedSeen 记「这一位是不是被平台明确拒了」。一条记录只记一笔：
+	// 主路径和兜底是同一次查询的两个尝试，不是两位主播。
+	blockedSeen := false
 	if infoer, isInfoer := provider.(live.RoomInfoer); isInfoer {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		room, err := infoer.RoomInfo(ctx, r.RoomID)
-		cancel()
-		if err == nil {
+		// 偶发拒绝要重试一次再判死：412 是时间性的，一次就放弃等于把这一位
+		// 主播的成功率交给运气。持续拒绝由 limiter 的连续计数冷下来。
+		room, err := live.RetryBlocked(context.Background(), func(ctx context.Context) (live.Room, error) {
+			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return infoer.RoomInfo(ctx, r.RoomID)
+		})
+		switch {
+		case err == nil:
 			patch = func(f *FollowRecord) { applyRoomInfo(f, room) }
 			meta = streamerFromRoomInfo(room)
+		case live.IsBlocked(err):
+			blockedSeen = true
 		}
 	}
 	if patch == nil {
 		// 主路径失败，或者这个平台压根没有房间信息接口：退回取流再试一次。
-		// 超时放宽到 20s——取流本来就比房间详情慢。
+		// 超时放宽到 20s——取流本来就比房间详情慢。兜底那条路也是网络请求，
+		// 同样会撞上偶发拒绝，所以一样重试一次。
 		if streamer, isStreamer := provider.(live.Streamer); isStreamer {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			stream, err := streamer.Stream(ctx, r.RoomID, "")
-			cancel()
+			stream, err := live.RetryBlocked(context.Background(), func(ctx context.Context) (live.Stream, error) {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				return streamer.Stream(ctx, r.RoomID, "")
+			})
 			if err == nil {
 				patch = func(f *FollowRecord) { applyStreamInfo(f, stream) }
+			} else if live.IsBlocked(err) {
+				blockedSeen = true
 			}
 		}
+	}
+	if blockedSeen {
+		blocked.Add(1)
 	}
 
 	// 回主线程写回：runOnMain 就是 win.Update（data.go 里同一个接缝），窗口不在时
