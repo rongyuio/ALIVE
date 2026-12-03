@@ -15,7 +15,7 @@ import (
 // 四个取用函数覆盖全部情形：
 //
 //	hoverSurface      常态透明，指针经过时铺一层底（图标按钮、行）
-//	hoverSurfaceOn    同上，但只在满足条件时铺（选中项不叠 hover 底）
+//	hoverSurfaceOn    同上，但只在满足条件时铺（选中项不叠悬停底，见下）
 //	hoverSurfaceRest  常态有色，指针经过时换成另一色（有底色的胶囊、按钮）
 //	hoverSurfaceRestOn 上一条 + 条件
 //
@@ -32,8 +32,25 @@ func hoverSurface(el ui.Element, key string, hovered bool, on ui.Color) ui.Color
 	return hoverSurfaceRestOn(el, key, hovered, true, ui.Transparent, on)
 }
 
+// hoverSurfaceOn 是「只在条件成立时铺」的版本：选中项的底由滑块画，这里不铺，
+// 而且**这一帧就透明**。
+//
+// 不能只是少调一次 AnimateColor。色值的状态是每枚控件每把 key 各存一份的
+// （mygo/ui/motion.go 的 colorMotion），不喂它，它就停在最后一次悬停的颜色上：
+//   - 选中期间不画没事，可一旦这格重新可悬停、指针又不在上面，它就从那个旧值
+//     往透明淡出——滑块已经走了，原地留下一块灰，250ms 才散；
+//   - 反过来，点中目标的那一帧如果按「上一帧的选中位」铺了底，这块底又要淡出，
+//     而滑块正往同一格滑过来。两层颜色同时在场，相邻的时候叠成一团——这就是
+//     「点中的目标和当前所处的各有一层」的来源。
+//
+// 所以状态照喂（目标透明，淡出照跑），画出来的却是常量透明：一帧都不画。
+// 代价是那 250ms 里多跑几帧，而滑块本来也在跑。
 func hoverSurfaceOn(el ui.Element, key string, hovered, enabled bool, on ui.Color) ui.Color {
-	return hoverSurfaceRestOn(el, key, hovered, enabled, ui.Transparent, on)
+	if !enabled {
+		el.AnimateColor(key, ui.Transparent, theme.HoverInk())
+		return ui.Transparent
+	}
+	return hoverSurfaceRest(el, key, hovered, ui.Transparent, on)
 }
 
 // hoverSurfaceRest 是带常态色的版本：指针不在时 rest，经过时 on。

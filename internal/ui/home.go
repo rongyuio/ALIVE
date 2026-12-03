@@ -1476,8 +1476,12 @@ func (a *App) platformTabs(c *ui.Context) {
 					// 和右边不是一套语言。
 					//
 					// 选中项不叠底：它的底由 Accent 滑块画，tab 压在上面
-					// （ZIndex 1），再铺一层就把滑块盖掉了。
-					tab.Background(hoverSurfaceOn(tab, "nav-tab-bg", tab.Hovered(), idx != selected, theme.FillTertiary))
+					// （ZIndex 1），再铺一层就把滑块盖掉了。点下去的那一帧也
+					// 不铺——这一帧滑块还停在上一格，选中态却已经交出去了；
+					// 留着这块 hover 底，它会一边淡出、一边被滑过来的滑块盖住，
+					// 屏幕上就是「点中的目标和当前所处的各有一层颜色」。
+					hovering := tab.Hovered() && !tab.Clicked()
+					tab.Background(hoverSurfaceOn(tab, "nav-tab-bg", hovering, idx != selected, theme.FillTertiary))
 					// 拖动中的那一格必须带着自己的底色走。
 					//
 					// 选中态平时由下面那枚 Accent 滑块画，滑块是兄弟节点、不跟着
