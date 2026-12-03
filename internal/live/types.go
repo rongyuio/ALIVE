@@ -100,6 +100,15 @@ type RoomInfoer interface {
 	RoomInfo(ctx context.Context, roomID string) (Room, error)
 }
 
+// RoomBasicser 是能一次查多个房间实时状态的平台。
+//
+// 关注刷新只在有批量路径时用它：一轮几十个房间逐个查，请求数正好是平台
+// 最容易拒的那种密度。实现必须自己分片、遵守 limiter，并且容忍个别房间
+// 查不到——返回值里没有就是没有，调用方按「这一位没查到」处理。
+type RoomBasicser interface {
+	RoomBasics(ctx context.Context, roomIDs []string) (map[string]Room, error)
+}
+
 // ---------------------------------------------------------------- 弹幕
 
 // DanmuKind 是弹幕的种类。

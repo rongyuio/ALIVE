@@ -24,8 +24,19 @@ const (
 	biliSearchWait = 400 * time.Millisecond
 	biliCoverWidth = 480
 
-	// bilibiliBlockCooldown 是撞上 412/403/captcha 之后整个平台静默多久。
+	// bilibiliBlockCooldown 是账号被上游点名（验证页、-352 风控校验失败）
+	// 之后整个平台静默多久。接口限速不走这一条，见 biliThrottle。
 	bilibiliBlockCooldown = 60 * time.Second
+
+	// biliThrottle 是撞上上游拒绝之后放慢节奏多久。
+	//
+	// 实测（2026-12-03，同一账号同时开着 Edge 和 Chrome，两个账号都正常进
+	// 直播间秒开）：`get_status_info_by_uids` 回
+	// `{"code":-412,"message":"request was banned","ttl":1}`，而同一瞬间
+	// get_info、getRoomBaseInfo、master/url、getRoomPlayInfo 全是 200。
+	// 按账号风控冷 60 秒会让一次接口拒绝连坐用户的主动操作：取流排在同一个
+	// 闸门后面，进直播间就变成「风控冷却中」。慢下来就够了。
+	biliThrottle = 30 * time.Second
 
 	// biliAvatarSize 是头像请求的边长。头像最大画到 40 DIP（关注列表），
 	// 高 DPI 下 2 倍也只有 80 像素；120 留余量，同时避开上游默认的 480 宽。
@@ -38,10 +49,11 @@ type bilibiliProvider struct {
 	sc    *bilibiliSearch.Client
 	areas *cache[[]CategoryGroup]
 	rooms *cache[Page]
-	// uids 缓存「房间号 → 主播 uid」。刷新关注列表时每个房间都要先 get_info
-	// 换 uid，而 uid 基本不会变：缓存住能把整轮刷新的请求数砍掉一半。
-	uids *cache[biliRoomRef]
-	lim  *limiter
+	// faces 缓存主播头像。getRoomBaseInfo 不给 face，而唯一同时给 uid 和
+	// face 的 get_status_info_by_uids 已被上游整条拦掉，头像只能按 uid 单独
+	// 取一次。头像不会变，所以这个缓存取得很长，只在进直播间那条路上补。
+	faces *cache[string]
+	lim   *limiter
 	// auth 是扫码登录；它和取流共用上面这个 api 会话。
 	auth *qrAuth
 }
@@ -61,11 +73,12 @@ func newBilibili() *bilibiliProvider {
 		sc:    bilibiliSearch.New(search),
 		areas: newCache[[]CategoryGroup](),
 		rooms: newCache[Page](),
-		uids:  newCache[biliRoomRef](),
+		faces: newCache[string](),
 		// 关注刷新并发：前台 6 个 worker，后端不限流。
 		// 平台限流器开到 6 并发，刷新时 6 个 worker 不会互相卡住。
-		// 60ms 只用来避免同一瞬间把 6 个请求一起打出去；真被风控时
-		// block() 仍会把整个平台冷下来。
+		// 60ms 只用来避免同一瞬间把 6 个请求一起打出去。撞上真风控
+		// （-352 / 验证页）时 block() 仍会把整个平台冷下来；接口限速
+		// （-412）只让 throttle() 放慢节奏，不连坐别处的请求。
 		lim: newLimiter("bilibili", refreshConcurrency, 60*time.Millisecond),
 	}
 	p.auth = newBiliAuth(p)
@@ -249,47 +262,72 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Room, 
 	return rooms, nil
 }
 
-// wrap 把库的错误分成「风控」和「上游业务错误」两类。
+// wrap 把库的错误分三类：账号被点名（冻结平台）、接口限速（放慢节奏）、
+// 上游业务错误。
 //
-// biblib 三个客户端不返回我们的 sentinel，认风控只能看它自己的结构化错误：
+// biblib 三个客户端不返回我们的 sentinel，认拒绝只能看它自己的结构化错误：
 // HTTPError 的状态码、Error 的业务码。**不要退回文案匹配**——库的传输错误
 // 是 *url.Error，文本里带着完整 URL，而 `room_id=6154037` 这种房间号本身
-// 就含 "403"：`strings.Contains(msg, "403")` 会把一次普通超时判成风控，
-// 让整个 B 站静默 60 秒。静默期里每一格取流排在同一个闸门上排队到超时
-// （格子上就是「取流失败」），关注刷新也堵在那里（圆环不走），弹幕连凭据
-// 都拿不到。2026-12-03 的日志里 175 次墙格失败有 16 次是这么来的。
+// 就含 "403"：`strings.Contains(msg, "403")` 会把一次普通超时判成风控。
 func (p *bilibiliProvider) wrap(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if biliBlocked(err) {
-		err = fmt.Errorf("%w: %s", ErrBlocked, err.Error())
+	switch biliVerdictOf(err) {
+	case biliVerdictBlocked:
+		p.lim.block(bilibiliBlockCooldown)
+		return blockedError(op, fmt.Errorf("%w: %s", ErrBlocked, err.Error()))
+	case biliVerdictThrottled:
+		p.lim.throttle(biliThrottle)
+		return blockedError(op, fmt.Errorf("%w: %s", ErrBlocked, err.Error()))
 	}
 	return wrapUpstream(Bilibili, op, err, p.lim, bilibiliBlockCooldown)
 }
 
-// biliBlocked 认 B 站的风控。
+// biliVerdict 是一次上游拒绝的性质。
 //
-// 两个结构化来源：HTTP 状态码（403 禁止 / 412 预检失败 / 419 / 429），
-// 业务码（-412 请求被拦截 / -352 风控校验失败）。剩下的验证页只存在于
-// 文案里，库没有对应的类型，只能看这两个词。
-func biliBlocked(err error) bool {
+// 分两档而不是一档，因为「该罚谁」不一样：账号被上游点名时再打只会加重，
+// 该冻结整个平台；接口嫌我们打得密时慢一点就好，而用户在别的接口上的主动
+// 操作全程无辜，不该陪葬。
+type biliVerdict int
+
+const (
+	biliVerdictOK biliVerdict = iota
+	biliVerdictBlocked
+	biliVerdictThrottled
+)
+
+// biliVerdictOf 认 B 站的拒绝，只看结构化来源。
+//
+// HTTP 412 归限速：库的 HTTPError 不带 body，只能按状态码定性质，而实测
+// get_status_info_by_uids 的 412 正文恒为
+// {"code":-412,"message":"request was banned","ttl":1}——同一个账号在同一
+// 时刻用浏览器进直播间秒开，取流接口也全 200。验证页那种 412 到不了这里：
+// 正文是 HTML，解码先失败，落进上游业务错误那一档。
+func biliVerdictOf(err error) biliVerdict {
 	var httpErr *biblib.HTTPError
 	if errors.As(err, &httpErr) {
 		switch httpErr.StatusCode {
-		case 403, 412, 419, 429:
-			return true
+		case 403, 419, 429:
+			return biliVerdictBlocked
+		case 412:
+			return biliVerdictThrottled
 		}
 	}
 	var apiErr biblib.Error
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
-		case -412, -352:
-			return true
+		case -352:
+			return biliVerdictBlocked
+		case -412:
+			return biliVerdictThrottled
 		}
 	}
 	lower := strings.ToLower(err.Error())
-	return strings.Contains(lower, "captcha") || strings.Contains(err.Error(), "风控")
+	if strings.Contains(lower, "captcha") || strings.Contains(err.Error(), "风控") {
+		return biliVerdictBlocked
+	}
+	return biliVerdictOK
 }
 
 // splitAreaID 把 "父_子" 拆成两个 id；只给子分区时父分区传 0（库表示不限）。

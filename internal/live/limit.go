@@ -19,6 +19,11 @@ const (
 	blockStrikes = 2
 	// blockWindow 是这些拒绝算作「同一串」的时间窗。
 	blockWindow = 30 * time.Second
+	// slowFactor 是限速期把请求间隔放大几倍。B 站 6 并发齐发 48 个 uid 实测
+	// 47 个被拒（-412 request was banned）；同一批改成间隔 250ms 也只捞回
+	// 一部分——那个接口后来整条被拦，所以放慢只是把压力摊开，不是解药
+	// （解药是换接口，见 bilibili_room.go）。60ms × 4 = 240ms。
+	slowFactor = 4
 )
 
 // limiter 控制一个平台的请求节奏：最多若干并发，两次请求之间至少间隔 gap；
@@ -34,6 +39,11 @@ type limiter struct {
 	next time.Time // 下一次可以发请求的时间
 	cool time.Time // 风控冷却截止时间
 
+	// slow 是「接口拒绝」的降速截止时间。-412 request was banned 这类回复
+	// 说的是某个接口这次不服务，不是账号被风控。冻结整个平台会把用户在
+	// 别的接口上的主动操作一起堵死：取流和关注刷新共用这条闸门，刷新被拒
+	// 一次，进直播间就跟着「风控」了。
+	slow time.Time
 	// lastBlock / strikes 是「被上游拒了」的连续计数：单次拒绝不冷却整个
 	// 平台，连续两次才冷。见 block。
 	lastBlock time.Time
@@ -109,9 +119,29 @@ func (l *limiter) acquire(ctx context.Context) (func(), error) {
 	}
 
 	l.mu.Lock()
-	l.next = time.Now().Add(l.gap)
+	step := l.gap
+	if time.Now().Before(l.slow) {
+		step *= slowFactor
+	}
+	l.next = time.Now().Add(step)
 	l.mu.Unlock()
 	return func() { <-l.sem }, nil
+}
+
+// throttle 放慢节奏，不冻结平台。
+//
+// 与 block 的分工是「谁该被罚」：block 罚的是账号被上游点名（-352、验证页、
+// 403），再打只会加重；throttle 罚的是我们自己打得太密的接口限速，停一下
+// 就会好，但用户在别的接口上的操作没有错，不该陪葬。
+func (l *limiter) throttle(d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if until := time.Now().Add(d); until.After(l.slow) {
+		l.slow = until
+	}
+	diag.L().Info().Str(diag.ErrPlatformField, l.name).
+		Int64(diag.RetryMS, d.Milliseconds()).
+		Msg("上游限速，放慢请求节奏")
 }
 
 // logWait 记一次排队。1 秒以下不记：正常节奏里 6 个 worker 互相错开只等几十

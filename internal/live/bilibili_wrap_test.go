@@ -38,12 +38,13 @@ func TestBiliWrapDoesNotBlockOnRoomIDDigits(t *testing.T) {
 	}
 }
 
-// 真风控的两个结构化来源都要认出来，并且让平台冷却。
-func TestBiliWrapBlocksOnStructuredErrors(t *testing.T) {
+// 账号被上游点名的两个结构化来源都要认出来，并且连续两次让平台冷却。
+// 只有这一档值得冻结：验证页和 -352 再打只会加重。
+func TestBiliWrapBlocksOnAccountLevelRejections(t *testing.T) {
 	cases := map[string]error{
-		"HTTP 412": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
-			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", StatusCode: 412}),
-		"业务码 -412": fmt.Errorf("GET https://api.live.bilibili.com/x: %w", biblib.Error{Code: -412, Message: "请求被拦截"}),
+		"HTTP 403": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
+			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", StatusCode: 403}),
+		"业务码 -352": fmt.Errorf("GET https://api.live.bilibili.com/x: %w", biblib.Error{Code: -352, Message: "风控校验失败"}),
 	}
 	for name, err := range cases {
 		p := newWrapTestProvider()
@@ -59,6 +60,36 @@ func TestBiliWrapBlocksOnStructuredErrors(t *testing.T) {
 		_ = p.wrap("房间详情", err)
 		if !p.lim.cool.After(time.Now()) {
 			t.Fatalf("%s 连续两次拒绝没有冷却限流器", name)
+		}
+	}
+}
+
+// 接口限速不是账号风控。
+//
+// 实测：48 个 uid 用 6 并发齐发，47 个吃 `-412 request was banned`；同一
+// 瞬间同一账号在 Edge 里进直播间秒开，我们自己的 master/url 和
+// getRoomPlayInfo 也是 200。按风控冻结平台会把用户的主动操作一起堵死——
+// 那才是「进直播间被解读为风控」的来路。
+func TestBiliWrapThrottlesInsteadOfBlockingOn412(t *testing.T) {
+	cases := map[string]error{
+		"HTTP 412": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
+			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", StatusCode: 412}),
+		"业务码 -412": fmt.Errorf("GET https://api.live.bilibili.com/x: %w", biblib.Error{Code: -412, Message: "request was banned"}),
+	}
+	for name, err := range cases {
+		p := newWrapTestProvider()
+		// 连打三次都不许冻结：限速是时间性的，冻结只会连坐别处的请求。
+		for range 3 {
+			got := p.wrap("房间详情", err)
+			if !IsBlocked(got) {
+				t.Fatalf("%s 没有被认成限速: %v", name, got)
+			}
+			if !p.lim.cool.IsZero() {
+				t.Fatalf("%s 让平台冷却到 %v", name, p.lim.cool)
+			}
+		}
+		if !p.lim.slow.After(time.Now()) {
+			t.Fatalf("%s 没有让限流器降速", name)
 		}
 	}
 }
