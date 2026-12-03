@@ -388,7 +388,8 @@ func (a *App) refreshFollows(report bool, reason string) {
 				}
 			}()
 		}
-		for _, r := range snapshot {
+		// 有批量接口的平台先一次拿全，命中的直接写回，剩下的才进队列。
+		for _, r := range a.prefetchFollows(win, snapshot, &updated) {
 			queue <- r
 		}
 		close(queue)
@@ -416,6 +417,89 @@ func (a *App) refreshFollows(report bool, reason string) {
 			}
 		})
 	}()
+}
+
+// prefetchFollows 用平台的批量接口先刷一轮，返回还要逐个查的记录。
+//
+// B 站 48 个房间本来是 48 个请求，全都打在 get_status_info_by_uids 上；
+// 2026-12-03 起那个接口对这类请求整条回 `-412 request was banned`
+// （正文是验证页），整轮 48 个房间全挂。它的 getRoomBaseInfo 一次能带一百个
+// 房间，于是一轮刷新从 48 个请求变成 1 个，也顺带绕开了那个接口。
+//
+// 批量失败就原样退回逐个查，不让批量路径变成新的单点：单条失败仍然由
+// refreshOne 里的兜底和平台自己的 limiter 处理。
+func (a *App) prefetchFollows(win *mygo.Window, records []FollowRecord, updated *atomic.Int32) []FollowRecord {
+	byPlatform := make(map[live.Platform][]FollowRecord, 4)
+	for _, r := range records {
+		if r.RoomID == "" {
+			continue
+		}
+		byPlatform[live.Platform(r.Platform)] = append(byPlatform[live.Platform(r.Platform)], r)
+	}
+	if len(byPlatform) == 0 {
+		return records
+	}
+
+	done := make(map[string]bool, len(records))
+	for platform, group := range byPlatform {
+		prov, ok := providerFor(platform)
+		if !ok {
+			continue
+		}
+		basicser, ok := prov.(live.RoomBasicser)
+		if !ok {
+			continue
+		}
+		ids := make([]string, 0, len(group))
+		for _, r := range group {
+			ids = append(ids, r.RoomID)
+		}
+		// 和 refreshOne 一样的预算：批量本来就该比逐个快，给它同样的 15 秒。
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		rooms, err := basicser.RoomBasics(ctx, ids)
+		cancel()
+		if err != nil {
+			followsLog("prefetch").Info().Str(diag.Event, diag.EvFollowsRefresh).
+				Str(diag.ErrPlatformField, string(platform)).
+				Dict(diag.ErrField, diag.Err(err)).
+				Msg("批量刷新失败，退回逐个查")
+			continue
+		}
+		for _, r := range group {
+			room, ok := rooms[r.RoomID]
+			if !ok {
+				continue
+			}
+			// 批量路径不请求头像：平台那个批量接口给不了 face，为了一张头像
+			// 再打几十个单房间请求，正是这条路径要摆脱的形状。所以记录里还
+			// 没头像的那几条不算命中，留给 refreshOne 走 RoomInfo 补一次
+			// （B 站那条路按 uid 取 face），补到的头像由 patchFollowFrom
+			// 写进记录，下一轮就在这里命中，不再请求。
+			if r.AvatarURL == "" && room.Avatar == "" {
+				continue
+			}
+			rec := r
+			done[rec.Platform+"|"+rec.RoomID] = true
+			runOnMain(win, func() {
+				if a.writeFollowStatus(rec.Platform, rec.RoomID, func(f *FollowRecord) {
+					applyRoomInfo(f, room)
+				}) {
+					updated.Add(1)
+				}
+				// 圆环按「查过一条」推进，批量命中的也算。
+				a.followRefreshDone++
+			})
+		}
+	}
+
+	rest := make([]FollowRecord, 0, len(records))
+	for _, r := range records {
+		if done[r.Platform+"|"+r.RoomID] {
+			continue
+		}
+		rest = append(rest, r)
+	}
+	return rest
 }
 
 // followRingProgress 是刷新按钮圆环的填充比例（0~1）。
