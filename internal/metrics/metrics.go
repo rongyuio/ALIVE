@@ -241,6 +241,11 @@ func Observe(fields map[string]any) {
 		if class != "" {
 			r.counter("danmaku_fail_class."+class, 1)
 		}
+	case diag.EvDanmakuDrop:
+		r.counter("danmaku_drop_total", 1)
+		if class != "" {
+			r.counter("danmaku_drop_class."+class, 1)
+		}
 	case diag.EvMpv:
 		r.counter("mpv_log_total", 1)
 		if level != "" {

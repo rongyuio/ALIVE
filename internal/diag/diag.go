@@ -92,6 +92,9 @@ const (
 	UptimeMS     = "uptime_ms"
 	StalledMS    = "stalled_ms"
 	RecoverMS    = "recover_ms"
+	// LivedMS 是这一次连接活了多久。弹幕断开分诊的第一刀：连上几秒就断
+	// 是鉴权或风控，挂了两小时才断是链路抖动，两者处置完全不同。
+	LivedMS = "lived_ms"
 
 	Live        = "live"
 	Quality     = "quality"
@@ -214,6 +217,11 @@ const (
 	EvDanmakuConnect = "danmaku.connect"
 	EvDanmakuFail    = "danmaku.fail"
 	EvDanmakuRecover = "danmaku.recover"
+	// EvDanmakuDrop 是一次连接断了，不是建连失败（那一条是 danmaku.fail）。
+	// 断开前活了多久、这是第几次重连、下次多久再试，都挂在这条上。
+	// 以前它只是各个平台主循环里的一句 debug 日志，而默认级别是 info——
+	// 「弹幕偶发断开连不上」因此在日志里零痕迹。
+	EvDanmakuDrop = "danmaku.drop"
 
 	EvStateLoadFail = "state.load_fail"
 	EvStateSaveFail = "state.save_fail"

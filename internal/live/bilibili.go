@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -245,19 +246,45 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Room, 
 
 // wrap 把库的错误分成「风控」和「上游业务错误」两类。
 //
-// biblib 三个客户端不返回我们的 sentinel，认风控只能看文案；认出来之后换成
-// 一个真的 ErrBlocked，其余的归一与另外三家共用 wrapUpstream。
+// biblib 三个客户端不返回我们的 sentinel，认风控只能看它自己的结构化错误：
+// HTTPError 的状态码、Error 的业务码。**不要退回文案匹配**——库的传输错误
+// 是 *url.Error，文本里带着完整 URL，而 `room_id=6154037` 这种房间号本身
+// 就含 "403"：`strings.Contains(msg, "403")` 会把一次普通超时判成风控，
+// 让整个 B 站静默 60 秒。静默期里每一格取流排在同一个闸门上排队到超时
+// （格子上就是「取流失败」），关注刷新也堵在那里（圆环不走），弹幕连凭据
+// 都拿不到。2026-12-03 的日志里 175 次墙格失败有 16 次是这么来的。
 func (p *bilibiliProvider) wrap(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	msg := err.Error()
-	lower := strings.ToLower(msg)
-	if strings.Contains(msg, "412") || strings.Contains(msg, "403") ||
-		strings.Contains(lower, "captcha") || strings.Contains(msg, "风控") {
-		err = fmt.Errorf("%w: %s", ErrBlocked, msg)
+	if biliBlocked(err) {
+		err = fmt.Errorf("%w: %s", ErrBlocked, err.Error())
 	}
 	return wrapUpstream(Bilibili, op, err, p.lim, bilibiliBlockCooldown)
+}
+
+// biliBlocked 认 B 站的风控。
+//
+// 两个结构化来源：HTTP 状态码（403 禁止 / 412 预检失败 / 419 / 429），
+// 业务码（-412 请求被拦截 / -352 风控校验失败）。剩下的验证页只存在于
+// 文案里，库没有对应的类型，只能看这两个词。
+func biliBlocked(err error) bool {
+	var httpErr *biblib.HTTPError
+	if errors.As(err, &httpErr) {
+		switch httpErr.StatusCode {
+		case 403, 412, 419, 429:
+			return true
+		}
+	}
+	var apiErr biblib.Error
+	if errors.As(err, &apiErr) {
+		switch apiErr.Code {
+		case -412, -352:
+			return true
+		}
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "captcha") || strings.Contains(err.Error(), "风控")
 }
 
 // splitAreaID 把 "父_子" 拆成两个 id；只给子分区时父分区传 0（库表示不限）。

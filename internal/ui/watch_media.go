@@ -1010,6 +1010,16 @@ func (a *App) watchFail(s *roomSession, stage, msg string, err error) {
 	s.loading = false
 	s.err = msg
 	s.firstFrame = false
+	// 这一轮到此为止：在途的取流必须停。
+	//
+	// 首帧预算 20 秒比取流预算 25 秒短，所以慢取流一定是先判首帧超时、
+	// 五秒后取流自己超时回来。不取消的话，那个 goroutine 回来时仍然通过
+	// watchOpenSession 里回调的 key/seq 守卫，同一轮被再记一次失败——一次
+	// 超时记两笔，退避从 2 秒直接跳到 8 秒。取消之后 ctx.Err() 非空，
+	// 取流回调里 `if ctx.Err() == nil` 那一层会拦掉它。
+	if s.cancel != nil {
+		s.cancel()
+	}
 	s.failures++
 	s.retryAt = time.Now().Add(watchBackoff(s.failures))
 	// 这一条以前完全不存在：用户在格子上看到「取流失败」，日志里零痕迹。

@@ -227,15 +227,15 @@ func (s *huyaDanmaku) run() {
 	defer close(s.done)
 
 	backoff := time.Second
+	attempt := 0
 	for {
 		started := time.Now()
 		err := s.connectOnce()
 		if s.ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			diag.L().Debug().Str("room", s.roomID).Dict(diag.ErrField, diag.Err(err)).Dur("retry", backoff).Msg("虎牙弹幕断开")
-		}
+		attempt++
+		danmakuDrop(s.roomID, time.Since(started), attempt, backoff, err)
 		if time.Since(started) >= huyaDanmuStable {
 			backoff = time.Second
 		}

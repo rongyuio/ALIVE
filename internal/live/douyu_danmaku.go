@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"alive/internal/diag"
 )
 
 // 斗鱼弹幕：裸 TCP + STT 私有协议。
@@ -131,15 +129,15 @@ func (s *douyuDanmaku) run() {
 	defer close(s.done)
 
 	backoff := time.Second
+	attempt := 0
 	for {
 		started := time.Now()
 		err := s.connectAndRead()
 		if s.ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			diag.L().Debug().Str("room", s.roomID).Dict(diag.ErrField, diag.Err(err)).Dur("retry", backoff).Msg("斗鱼弹幕断开")
-		}
+		attempt++
+		danmakuDrop(s.roomID, time.Since(started), attempt, backoff, err)
 		// 稳过 10s 再断说明只是抖动，下一次从 1s 重新开始
 		if time.Since(started) >= 10*time.Second {
 			backoff = time.Second
