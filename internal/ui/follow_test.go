@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -45,14 +46,44 @@ func TestFollowRefreshScoresInsideWriteback(t *testing.T) {
 	// gone 不在列表里：这一轮刷新开始时用户已经把它取关了。
 	a.Follows = []FollowRecord{kept}
 
-	var updated, failed atomic.Int32
-	a.refreshOne(nil, kept, &updated, &failed)
-	a.refreshOne(nil, gone, &updated, &failed)
+	var updated, failed, blocked atomic.Int32
+	a.refreshOne(nil, kept, &updated, &failed, &blocked)
+	a.refreshOne(nil, gone, &updated, &failed, &blocked)
 
 	if got := updated.Load(); got != 1 {
 		t.Errorf("updated = %d，应为 1：只有真的写回成功的那条算刷新成功", got)
 	}
 	if got := failed.Load(); got != 1 {
 		t.Errorf("failed = %d，应为 1：查到了但记录已被取关，这一条算失败", got)
+	}
+}
+
+// 一轮里只要有平台明确拒了我们，就要退避——哪怕别的平台查到了。
+//
+// 2026-12-03 的现场：55 位里 7 位（虎牙/斗鱼/抖音）每轮都成功，48 位 B 站
+// 全被 412。旧规则「部分成功不退避」于是每 5 分钟再打 48 次，把冷却期一直
+// 踩住，每一轮四分半。这条判据钉的就是那个缺口。
+func TestFollowSettleBacksOffWhenBlocked(t *testing.T) {
+	now := time.Now()
+
+	// 部分成功 + 有风控：退避，并且连续轮次递增。
+	at, streak := followSettle(now, 7, 48, 48, 0)
+	if !at.After(now) {
+		t.Fatalf("有风控却没有退避：retryAt=%v", at)
+	}
+	if streak != 1 {
+		t.Fatalf("失败轮数 = %d，应为 1", streak)
+	}
+
+	// 部分成功但没有风控：照旧不退避——数据确实新了，没查到的那几位下轮再试。
+	at, streak = followSettle(now, 7, 48, 0, 3)
+	if !at.IsZero() || streak != 0 {
+		t.Fatalf("没有风控却退避了：retryAt=%v streak=%d", at, streak)
+	}
+
+	// 整轮全灭仍然退避，轮数继续往上加。
+	at, streak = followSettle(now, 0, 48, 0, 2)
+	if !at.After(now) || streak != 3 {
+		t.Fatalf("全灭没有退避：retryAt=%v streak=%d", at, streak)
 	}
 }

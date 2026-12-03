@@ -49,7 +49,7 @@ type apiClient struct {
 }
 
 func newAPIClient(platform Platform, referer string) *apiClient {
-	return &apiClient{
+	c := &apiClient{
 		platform: platform,
 		// 不复用全局 DefaultClient：各平台的连接池互相隔离，
 		// 一个平台被拖慢时不影响另一个。
@@ -57,6 +57,8 @@ func newAPIClient(platform Platform, referer string) *apiClient {
 		ua:      desktopUA,
 		referer: referer,
 	}
+	withNetTiming(c.http, platform)
+	return c
 }
 
 // header 是单次请求要额外带的头，可为 nil。

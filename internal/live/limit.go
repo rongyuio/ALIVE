@@ -2,34 +2,59 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
+
+	"alive/internal/diag"
 )
 
 // refreshConcurrency 是关注列表刷新的前台 worker 数，值为 6。各平台限流器的
 // 并发不低于它，否则刷新会卡在平台闸门上——6 个 worker 要一直跑满。
 const refreshConcurrency = 6
 
+const (
+	// blockStrikes 是「连续被拒几次才冷却整个平台」。1 会让一次偶发的 412
+	// 静默整平台一分钟；无穷会让持续风控下的请求一直往外打。
+	blockStrikes = 2
+	// blockWindow 是这些拒绝算作「同一串」的时间窗。
+	blockWindow = 30 * time.Second
+)
+
 // limiter 控制一个平台的请求节奏：最多若干并发，两次请求之间至少间隔 gap；
 // 被风控后进入冷却期，冷却结束前所有请求都在这里等。
 type limiter struct {
+	// name 只用来记日志：排队排了多久必须知道是哪个平台的闸门。
+	name string
+
 	gap time.Duration
 	sem chan struct{}
 
 	mu   sync.Mutex
 	next time.Time // 下一次可以发请求的时间
 	cool time.Time // 风控冷却截止时间
+
+	// lastBlock / strikes 是「被上游拒了」的连续计数：单次拒绝不冷却整个
+	// 平台，连续两次才冷。见 block。
+	lastBlock time.Time
+	strikes   int
 }
 
-func newLimiter(concurrency int, gap time.Duration) *limiter {
+func newLimiter(name string, concurrency int, gap time.Duration) *limiter {
 	if concurrency < 1 {
 		concurrency = 1
 	}
-	return &limiter{gap: gap, sem: make(chan struct{}, concurrency)}
+	return &limiter{name: name, gap: gap, sem: make(chan struct{}, concurrency)}
 }
 
 // acquire 等到可以发请求，返回的 release 必须在请求结束后调用。
+//
+// 排队等多久要记：一次刷新精确等于「房间数 / 6 × (15s + 20s)」时，那些秒数
+// 可能全花在这道闸门上而不是网络上——两种情况在旧日志里长得一模一样。
 func (l *limiter) acquire(ctx context.Context) (func(), error) {
+	start := time.Now()
+	defer func() { l.logWait(time.Since(start)) }()
+
 	select {
 	case l.sem <- struct{}{}:
 	case <-ctx.Done():
@@ -39,12 +64,39 @@ func (l *limiter) acquire(ctx context.Context) (func(), error) {
 	for {
 		l.mu.Lock()
 		wait := time.Until(l.next)
-		if until := time.Until(l.cool); until > wait {
-			wait = until
+		cool := time.Until(l.cool)
+		if cool > wait {
+			wait = cool
 		}
 		l.mu.Unlock()
 		if wait <= 0 {
 			break
+		}
+		// 冷却比这次调用剩下的预算还长：等下去只会在预算耗尽时报一个
+		// 「超时」，然后上层把它当成网络问题重试、再等一轮。这正是关注刷新
+		// 「48 个房间 / 6 个 worker × (15s + 20s) = 4 分 40 秒」的算式——
+		// 时间全花在闸门上，一个请求都没发出去。
+		//
+		// 冷却是有截止时刻的已知状态，立刻说清楚比空等有用：上层能马上落
+		// 「风控中」而不是「超时」，用户也不必对着转圈等 15 秒。
+		//
+		// 只对带 deadline 的调用生效：无预算的后台调用没有「等不到」这回事。
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
+			<-l.sem
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			// 这一条也要落日志：日志里只看到一条 412、却有 48 个失败，读的人
+			// 会以为其余 47 个也发出去了。实际情况是那 47 个根本没出门——
+			// 「被拒一次」和「被拒四十八次」是两种病，处置也不同。
+			remain := wait.Round(time.Second)
+			diag.L().Info().Str(diag.Event, diag.EvNetGate).
+				Str(diag.ErrPlatformField, l.name).
+				Str(diag.Reason, "cooling").
+				Int64(diag.RetryMS, remain.Milliseconds()).
+				Msg("风控冷却中，请求未发出")
+			return nil, fmt.Errorf("%w: %s 风控冷却中，还需 %s",
+				ErrBlocked, l.name, remain)
 		}
 		timer := time.NewTimer(wait)
 		select {
@@ -62,11 +114,41 @@ func (l *limiter) acquire(ctx context.Context) (func(), error) {
 	return func() { <-l.sem }, nil
 }
 
+// logWait 记一次排队。1 秒以下不记：正常节奏里 6 个 worker 互相错开只等几十
+// 毫秒，那些噪音会把真正的那一条埋掉。
+func (l *limiter) logWait(d time.Duration) {
+	ms := d.Milliseconds()
+	if ms < slowMS {
+		return
+	}
+	diag.L().Info().Str(diag.Event, diag.EvNetGate).
+		Str(diag.ErrPlatformField, l.name).
+		Int64(diag.MS, ms).Msg("请求在限流闸门前排队")
+}
+
 // block 让这个平台进入冷却期（被风控时调用）。
+//
+// 单次 412 不冷整个平台。实测过：同一秒交替发两个请求，app 原样的 6 次全 200，
+// 浏览器样式的反而吃了 1 次 412——这类拒绝是偶发的，下一次就过去了。旧的
+// 「一被拒就静默一分钟」把一次抖动放大成整平台瘫痪：48 个房间全失败、取流全堵。
+//
+// 所以只有**连续**被拒才冷却（blockWindow 之内算同一串）。窗口外重新计数。
 func (l *limiter) block(d time.Duration) {
+	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if until := time.Now().Add(d); until.After(l.cool) {
+	if now.Sub(l.lastBlock) > blockWindow {
+		l.strikes = 0
+	}
+	l.lastBlock = now
+	l.strikes++
+	if l.strikes < blockStrikes {
+		diag.L().Info().Str(diag.ErrPlatformField, l.name).
+			Int(diag.Attempt, l.strikes).
+			Msg("上游拒了一次，不冷却整平台")
+		return
+	}
+	if until := now.Add(d); until.After(l.cool) {
 		l.cool = until
 	}
 }

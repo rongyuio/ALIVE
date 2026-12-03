@@ -827,6 +827,13 @@ func (a *App) startStream(keepDanmaku bool) {
 	}()
 }
 
+// streamResult 是取流的两个返回值。泛型重试只能返回一个值，而这两样又是绑在
+// 一起用的，所以先收成一个。
+type streamResult struct {
+	stream  live.Stream
+	variant live.Variant
+}
+
 // fetchStream 取这一轮要播的流。
 //
 // 平台实现了 live.PlaybackStreamer 时只解析当前选中的档位：菜单仍然是完整的，
@@ -834,7 +841,12 @@ func (a *App) startStream(keepDanmaku bool) {
 // 否则退回旧接口，整份菜单的地址一次性拿全。
 func fetchStream(ctx context.Context, prov live.Provider, roomID, line, quality string) (live.Stream, live.Variant, error) {
 	if pb, ok := prov.(live.PlaybackStreamer); ok {
-		return pb.StreamForPlayback(ctx, roomID, line, quality)
+		// 偶发拒绝重试一次：地址解析被拒一次就整轮失败，用户看到的是「取流失败」。
+		res, err := live.RetryBlocked(ctx, func(ctx context.Context) (streamResult, error) {
+			s, v, err := pb.StreamForPlayback(ctx, roomID, line, quality)
+			return streamResult{stream: s, variant: v}, err
+		})
+		return res.stream, res.variant, err
 	}
 	streamer, ok := prov.(live.Streamer)
 	if !ok {

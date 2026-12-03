@@ -14,7 +14,7 @@ import (
 // newWrapTestProvider 只搭 wrap 用得到的那两样：limiter 和平台名。
 // 不调 newBilibili：它要真的建客户端、读登录态，判据一条都不需要。
 func newWrapTestProvider() *bilibiliProvider {
-	return &bilibiliProvider{lim: newLimiter(1, 0)}
+	return &bilibiliProvider{lim: newLimiter("bilibili", 1, 0)}
 }
 
 // 库的传输错误是 *url.Error，文本里带着完整 URL。房间号 6154037 里含
@@ -51,8 +51,14 @@ func TestBiliWrapBlocksOnStructuredErrors(t *testing.T) {
 		if !IsBlocked(got) {
 			t.Fatalf("%s 没有被认成风控: %v", name, got)
 		}
+		// 单次拒绝只是抖动，不冷整个平台（见 limit.go 的 block）。
+		if !p.lim.cool.IsZero() {
+			t.Fatalf("%s 一次拒绝就冷却了整个平台: %v", name, p.lim.cool)
+		}
+		// 连续第二次才冷。
+		_ = p.wrap("房间详情", err)
 		if !p.lim.cool.After(time.Now()) {
-			t.Fatalf("%s 认成风控却没有冷却限流器", name)
+			t.Fatalf("%s 连续两次拒绝没有冷却限流器", name)
 		}
 	}
 }
