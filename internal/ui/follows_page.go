@@ -252,7 +252,9 @@ func (a *App) followsSectionTab(c *ui.Context, id string) {
 		Padding(0, groupTabPadH, 0, groupTabPadH).
 		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
 		Label(name)
-	tab.Background(hoverSurfaceOn(tab, "follows-tab-bg", tab.Hovered(), !selected, theme.FillQuaternary))
+	// 选中项的底由滑块画，点下去的那一帧也不铺：这一帧滑块还在上一格，
+	// 留着这块底就是两层颜色一起在场（见 hoverSurfaceOn）。
+	tab.Background(hoverSurfaceOn(tab, "follows-tab-bg", tab.Hovered() && !tab.Clicked(), !selected, theme.FillQuaternary))
 	// 用 OnClick 推迟：selectFollowsSection 改的是 a.FollowsSection，而这一帧
 	// 后面的内容区正是按它建的。内联改会让滑块（上面按旧值算的选中位）和内容
 	// 错开一帧：点一下，滑块在新位置、列表还是旧的。
@@ -714,7 +716,8 @@ func (a *App) followsPlatformChip(c *ui.Context, idx int, id, label string, w fl
 
 	// 选中态由滑块画：同一块材质滑过去，而不是旧的白一下、新的亮一下。
 	// 未选中不画底——底下一有颜色，就会把正在经过的滑块整块盖住。
-	chip.Background(hoverSurfaceOn(chip, "follows-chip-bg", chip.Hovered(), !active, theme.FillTertiary))
+	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	chip.Background(hoverSurfaceOn(chip, "follows-chip-bg", chip.Hovered() && !chip.Clicked(), !active, theme.FillTertiary))
 	if chip.Clicked() {
 		a.navFlip(&a.followsSeq)
 		a.FollowsPlatform = id

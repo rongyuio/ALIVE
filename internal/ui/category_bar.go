@@ -241,14 +241,13 @@ func (a *App) groupTab(c *ui.Context, i int, name string, w float32) {
 		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).Label("分区:" + name)
 	// 选中态的底色由下面的滑块画：同一块材质移过去，而不是旧的白一下、
 	// 新的亮一下。这里只留 hover 的反应，而且选中项不叠 hover 底，
-	// 否则会把滑块盖掉半块。
-	// 悬停底色和文字色用同一个动效：底色瞬间跳、文字在弹，读起来是两种反馈。
-	if !selected {
-		tab.Background(hoverSurface(tab, "group-bg", tab.Hovered(), theme.FillQuaternary))
-	}
+	// 否则会把滑块盖掉半块——点下去的那一帧也不叠，这一帧滑块还在上一格，
+	// 而选中态已经交出去了（见 hoverSurfaceOn）。
 	if tab.Clicked() {
 		a.selectGroup(i)
 	}
+	hovering := tab.Hovered() && !tab.Clicked()
+	tab.Background(hoverSurfaceOn(tab, "group-bg", hovering, !selected, theme.FillQuaternary))
 	tab.Children(func() {
 		txt := components.Text(c, name).FontSize(groupFont)
 		switch {
@@ -533,14 +532,14 @@ func (a *App) categoryChip(c *ui.Context, i int, name string, w float32) {
 		Border(1, ui.Transparent).Label("分类:" + name)
 	// 底部那层淡色底不画：滑块就在这一层下面滑过去，chip 一旦有自己的底色，
 	// 就会把正在经过的滑块整块盖住——切换时看起来像被吃掉。
-	// 高亮只由滑块这一块材质承担，未选中就什么都不画。
+	// 高亮只由滑块这一块材质承担，未选中就什么都不画；点下去的那一帧同样
+	// 不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
 	hovered := chip.Hovered()
-	if !selected {
-		chip.Background(hoverSurface(chip, "chip-bg", hovered, theme.FillTertiary))
-	}
 	if chip.Clicked() {
 		a.selectCategory(i)
 	}
+	hovering := hovered && !chip.Clicked()
+	chip.Background(hoverSurfaceOn(chip, "chip-bg", hovering, !selected, theme.FillTertiary))
 	chip.Children(func() {
 		txt := components.Text(c, name).FontSize(theme.TextSM).SingleLine()
 		switch {

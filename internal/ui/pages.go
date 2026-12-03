@@ -189,8 +189,9 @@ func (a *App) subscribeChip(c *ui.Context, idx int, chip subChip) ui.Element {
 		Cursor(ui.CursorPointer).Label("订阅分区:" + chip.Name).
 		// 平台集合是这枚 chip 的关键信息，读屏也要拿到
 		Description("订阅了 " + chipPlatforms(chip))
-	// 选中态由滑块画。未选中不画底，否则会把经过的滑块盖住。
-	el.Background(hoverSurfaceOn(el, "subs-chip-bg", el.Hovered(), !selected, theme.FillTertiary))
+	// 选中态由滑块画。未选中不画底，否则会把经过的滑块盖住；
+	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	el.Background(hoverSurfaceOn(el, "subs-chip-bg", el.Hovered() && !el.Clicked(), !selected, theme.FillTertiary))
 	if el.Clicked() {
 		if idx != a.SubIndex {
 			// 换 chip 后列表回到顶部。换的是另一套行，
