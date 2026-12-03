@@ -299,11 +299,16 @@ const (
 
 // biliVerdictOf 认 B 站的拒绝，只看结构化来源。
 //
-// HTTP 412 归限速：库的 HTTPError 不带 body，只能按状态码定性质，而实测
-// get_status_info_by_uids 的 412 正文恒为
-// {"code":-412,"message":"request was banned","ttl":1}——同一个账号在同一
-// 时刻用浏览器进直播间秒开，取流接口也全 200。验证页那种 412 到不了这里：
-// 正文是 HTML，解码先失败，落进上游业务错误那一档。
+// HTTP 412 分两档，判据是响应体：
+//   - `{"code":-412,"message":"request was banned"}` 是接口限速。这个接口这次
+//     不服务，而同一账号在同一时刻用浏览器进直播间秒开、取流接口也全 200，
+//     放慢节奏就好；冻结整个平台会把用户在别处的主动操作一起堵死。
+//   - 验证页是 HTML，解不出 -412，那是账号被点名，再打只会加重，该冻结。
+//
+// 两者的状态码完全相同，所以「库把响应体交出来」是这里的前提
+// （v0.15.0 的 HTTPError.Body）。
+//
+// 没有响应体时按限速处理：误判冻结会让用户的操作陪葬，误判限速只是多打几次。
 func biliVerdictOf(err error) biliVerdict {
 	var httpErr *biblib.HTTPError
 	if errors.As(err, &httpErr) {
@@ -311,7 +316,10 @@ func biliVerdictOf(err error) biliVerdict {
 		case 403, 419, 429:
 			return biliVerdictBlocked
 		case 412:
-			return biliVerdictThrottled
+			if bili412IsThrottle(httpErr.Body) {
+				return biliVerdictThrottled
+			}
+			return biliVerdictBlocked
 		}
 	}
 	var apiErr biblib.Error
@@ -323,11 +331,24 @@ func biliVerdictOf(err error) biliVerdict {
 			return biliVerdictThrottled
 		}
 	}
-	lower := strings.ToLower(err.Error())
-	if strings.Contains(lower, "captcha") || strings.Contains(err.Error(), "风控") {
-		return biliVerdictBlocked
-	}
 	return biliVerdictOK
+}
+
+// bili412IsThrottle 判断一个 412 是接口限速还是账号被点名。
+//
+// 上游限速的响应体恒为 JSON 信封 {"code":-412,...}；验证页是没有 code 的
+// HTML，解析必然失败。空响应体按限速处理，理由见 biliVerdictOf。
+func bili412IsThrottle(body []byte) bool {
+	if len(body) == 0 {
+		return true
+	}
+	var envelope struct {
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return false
+	}
+	return envelope.Code == -412
 }
 
 // splitAreaID 把 "父_子" 拆成两个 id；只给子分区时父分区传 0（库表示不限）。

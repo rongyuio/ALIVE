@@ -45,6 +45,9 @@ func TestBiliWrapBlocksOnAccountLevelRejections(t *testing.T) {
 		"HTTP 403": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
 			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", StatusCode: 403}),
 		"业务码 -352": fmt.Errorf("GET https://api.live.bilibili.com/x: %w", biblib.Error{Code: -352, Message: "风控校验失败"}),
+		"验证页 412": fmt.Errorf("GET https://api.live.bilibili.com/x: %w",
+			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/x", StatusCode: 412,
+				Body: []byte(`<!DOCTYPE html><html><title>验证中心</title></html>`)}),
 	}
 	for name, err := range cases {
 		p := newWrapTestProvider()
@@ -72,7 +75,10 @@ func TestBiliWrapBlocksOnAccountLevelRejections(t *testing.T) {
 // 那才是「进直播间被解读为风控」的来路。
 func TestBiliWrapThrottlesInsteadOfBlockingOn412(t *testing.T) {
 	cases := map[string]error{
-		"HTTP 412": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
+		"限流信封 412": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
+			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", StatusCode: 412,
+				Body: []byte(`{"code":-412,"message":"request was banned","ttl":1}`)}),
+		"无响应体 412": fmt.Errorf("GET https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids: %w",
 			&biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/room/v1/Room/get_status_info_by_uids", StatusCode: 412}),
 		"业务码 -412": fmt.Errorf("GET https://api.live.bilibili.com/x: %w", biblib.Error{Code: -412, Message: "request was banned"}),
 	}
@@ -90,6 +96,27 @@ func TestBiliWrapThrottlesInsteadOfBlockingOn412(t *testing.T) {
 		}
 		if !p.lim.slow.After(time.Now()) {
 			t.Fatalf("%s 没有让限流器降速", name)
+		}
+	}
+}
+
+// 412 分两档，判据只能是响应体：库在 v0.15.0 之前把它丢了，调用方只能按
+// 状态码猜，而猜成限速的代价是真风控时继续往枪口上撞。
+func TestBiliVerdictSplits412ByBody(t *testing.T) {
+	throttled := `{"code":-412,"message":"request was banned","ttl":1}`
+	cases := []struct {
+		name string
+		body string
+		want biliVerdict
+	}{
+		{"限流信封", throttled, biliVerdictThrottled},
+		{"验证页", `<!DOCTYPE html><html><title>验证中心</title></html>`, biliVerdictBlocked},
+		{"空响应体", "", biliVerdictThrottled},
+	}
+	for _, c := range cases {
+		err := &biblib.HTTPError{Method: "GET", Endpoint: "https://api.live.bilibili.com/x", StatusCode: 412, Body: []byte(c.body)}
+		if got := biliVerdictOf(err); got != c.want {
+			t.Errorf("%s: verdict = %v, want %v", c.name, got, c.want)
 		}
 	}
 }
