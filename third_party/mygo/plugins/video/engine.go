@@ -273,9 +273,15 @@ func newNative(opts Options, wake, renderWake chan struct{}) (backend, error) {
 	_ = e.option(n.handle, "cache-pause-wait", "0.2")
 	// 回退缓存：直播不能回退，这份缓存永远不会被读到。ALIVE 本地补丁，
 	// 只在调用方明确要求时关掉（观测墙一屏最多 12 路，每路各留一份纯浪费）。
-	// 前向缓存不动，抗抖动靠的是它。
+	// 这一段只管回退缓存；前向缓存由 CacheBytes 单独管。
 	if opts.NoBackBuffer {
 		_ = e.option(n.handle, "demuxer-max-back-bytes", "0")
+	}
+	// 前向缓存上限。ALIVE 本地补丁：默认 150MiB 对直播是纯浪费，会一路填满。
+	if opts.CacheBytes > 0 {
+		if err := e.err(e.option(n.handle, "demuxer-max-bytes", fmt.Sprint(opts.CacheBytes))); err != nil {
+			slog.Warn("video: demuxer-max-bytes 设不上，直播前向缓存退回 mpv 默认", "err", err)
+		}
 	}
 	// 直播流几乎都要回源请求头（B站/虎牙/斗鱼的 Referer、抖音的 UA）。mpv 自己
 	// 不会编这些，必须由调用方给。http-header-fields 是逗号分隔的列表，每个

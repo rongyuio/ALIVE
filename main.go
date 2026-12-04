@@ -26,6 +26,8 @@ import (
 	"alive/internal/diag"
 	"alive/internal/hang"
 	"alive/internal/images"
+	"alive/internal/memtrim"
+	"alive/internal/playback"
 	appui "alive/internal/ui"
 
 	// 目录里只有打包用的 mygo.* 文案，但导入它才会把应用的语言
@@ -155,6 +157,8 @@ func main() {
 	app := appui.NewApp()
 	// 诊断页的「检查更新」走这一条：界面不认识更新插件，只认识这个函数。
 	app.CheckUpdates = updater.CheckForUpdates
+	// 最后一路引擎停下后把空闲内存还给系统（关墙、退出播放页时）。
+	playback.SetIdleHook(func() { memtrim.Request(playback.Idle) })
 
 	var watcher *hang.Watcher
 	var followsPulse *time.Ticker

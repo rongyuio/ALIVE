@@ -172,8 +172,9 @@ const (
 // 命名规则：进入用动词原形（begin/open/fetch），离开用过去式或 fail/close；
 // 同一个状态机必须成对出现，只有一半的事件视为缺陷。
 const (
-	EvRunStart = "run.start"
-	EvRunStop  = "run.stop"
+	EvRunStart   = "run.start"
+	EvRunStop    = "run.stop"
+	EvMemReclaim = "mem.reclaim"
 
 	EvSessionBegin       = "session.begin"
 	EvSessionCancel      = "session.cancel"

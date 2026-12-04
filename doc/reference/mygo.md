@@ -18,7 +18,7 @@ $up = "$(go env GOMODCACHE)\github.com\egoist\mygo@v0.11.1"
 git diff --no-index --name-status -- $up third_party/mygo
 ```
 
-当前结果：**5 个文件被改，20 个文件是新增**（`2336 insertions(+), 7 deletions(-)`）。
+当前结果：**5 个文件被改，20 个文件是新增**（`2348 insertions(+), 7 deletions(-)`）。
 `go.mod` 里那句「上游代码一行未改」在过去某次改动后已经不成立，已改掉。
 
 分组如下。每组都给了「为什么」和「升级时怎么办」，原因取自代码自己的注释，
@@ -79,6 +79,13 @@ D3D11 共享纹理零拷贝路径和给截图/CPU 光栅器用的 `ReadBack`（�
 升级时：这 14 个文件是本地新增，冲突面在 `ui.NewEngineVideoPlayer` 的签名和
 `media.Engine` 接口；签名一变它们会一起编译失败，这就是最好的提醒。
 
+**2026-12-04 补一条 demuxer 缓存上限**：`plugins/video` 的 `Options.CacheBytes`
+与 `internal/playback` 的 `Options.CacheBytes` 透传到 `engine.go` 的 `newNative`，
+把 `demuxer-max-bytes` 钉在调用方给的值（直播设 32MiB）。原因是实测：mpv 默认
+150MiB 前向缓存对每一路直播都会一路填满——单路播放页七分钟从 578MB 涨到 750MB。
+墙那 1.9GB 峰值不是这个原因（非堆的 GPU 纹理/解码缓冲占大头），这项改动对墙
+只是上限兜底。这是 ALIVE 本地补丁，升级时和 C 组其余补丁一起搬。
+
 **已知欠账（本章记账，不是规范）**：`plugins/video/README.md:4,6` 指向的
 docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 
@@ -123,8 +130,9 @@ docs/plugins/video.md 与 examples/content-native，两个文件都不存在。
 现在改成 `App.WhenReady(applog.InstallCrash)` 装（框架文档 `docs/app.md:315` 给的正规口子），
 `support` 的日志包也把 `crash.log` 认成一类崩溃证据。
 
-升级后 `third_party/mygo` 与 `@v0.11.1` 的差仍是 **5 个文件被改、20 个文件新增**
+升级后 `third_party/mygo` 与 `@v0.11.1` 的差当时是 **5 个文件被改、20 个文件新增**
 （`2336 insertions(+), 7 deletions(-)`），和对着 v0.10.0 时逐字相同——本地补丁原样搬了回来。
+此后 2026-12-04 又补了 demuxer 缓存上限那一条（见 C 组），现为 2348 insertions(+)。
 
 ## v0.11 的变更逐条对照
 
