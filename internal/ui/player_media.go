@@ -17,6 +17,14 @@ import (
 	"alive/internal/playback"
 )
 
+// liveDemuxerCacheBytes 是每一路直播 demuxer 前向缓存的上限（32MiB）。
+//
+// 直播按 1× 供片，mpv 默认 150MiB 的前向缓存会一路填满：单路播放页实测七分钟
+// 从 578MB 涨到 750MB。墙的峰值不归这一层——那 1.9GB 里约 1.1GB 是 GPU 纹理与
+// 解码缓冲（6 路时 CRT 堆才 353MB）。32MiB 在 1080p 原画约三十秒、2K/4K 原画
+// 五到九秒，挡分片重连够用。
+const liveDemuxerCacheBytes = 32 << 20
+
 // 播放页的媒体层：焦点会话的取流、引擎与弹幕连接。
 //
 // 它不存房间身份。房间只有一个真相：App.focus。这里的 session() / roomKey()
@@ -893,11 +901,13 @@ func (a *App) startNativePlayback(sess playbackSession, upstream live.Variant) b
 		// 起播先静音，音量由 adoptPlayback 按 a.focusVolume() 推给播放器。不这么做，
 		// mpv 会按默认 100% 音量先出声：主线程忙一下、adopt 晚到几十毫秒，
 		// 用户就听到一声不该存在的满音量。
-		StartSilent: true,
-		Key:         sess.log.room,
-		Session:     sess.log.session,
-		Role:        "player",
-		MPVLog:      mpvLogLevel(),
+		StartSilent:  true,
+		NoBackBuffer: true,
+		CacheBytes:   liveDemuxerCacheBytes,
+		Key:          sess.log.room,
+		Session:      sess.log.session,
+		Role:         "player",
+		MPVLog:       mpvLogLevel(),
 	}
 	go func() {
 		// 引擎不挂在这一轮的取流 ctx 上：观测墙和播放页会交接同一个引擎，
@@ -1073,20 +1083,22 @@ func (a *App) scheduleSwap(reason string) {
 // 「哪一间房、哪一轮、什么角色」。少了身份字段，断流重连开出来的每一路在
 // 日志里都是匿名引擎——出故障时最需要查的正是这条路径。
 //
-// 和墙上的 wallPlaybackOptions 唯一的差别是 NoBackBuffer：墙一屏最多 12 路，
-// 播放页只有一路。（实测直播按 1× 供片，demuxer 缓存本身就只占 0.1–0.3MB，
-// 关不关回退缓存对内存没有可测差别，所以播放页不关。）
+// 和墙上的 wallPlaybackOptions 一样：NoBackBuffer 关掉用不上的回退缓存，
+// CacheBytes 把前向缓存钉在小值。直播不能回退、也读不了那么深，mpv 默认
+// 那套 150MiB 前向 + 50MiB 回退对每一路都是纯浪费。
 func hotSwapPlaybackOptions(sess playbackSession, v live.Variant) playback.Options {
 	return playback.Options{
-		Headers:     v.Headers,
-		Width:       v.Width,
-		Height:      v.Height,
-		FrameRate:   v.FrameRate,
-		StartSilent: true,
-		Key:         sess.log.room,
-		Session:     sess.log.session,
-		Role:        "player",
-		MPVLog:      mpvLogLevel(),
+		Headers:      v.Headers,
+		Width:        v.Width,
+		Height:       v.Height,
+		FrameRate:    v.FrameRate,
+		StartSilent:  true,
+		NoBackBuffer: true,
+		CacheBytes:   liveDemuxerCacheBytes,
+		Key:          sess.log.room,
+		Session:      sess.log.session,
+		Role:         "player",
+		MPVLog:       mpvLogLevel(),
 	}
 }
 

@@ -902,8 +902,8 @@ func (a *App) watchOpenSession(s *roomSession) {
 
 // wallPlaybackOptions 是墙上每一格起播时的选项。
 //
-// 和播放页唯一的差别是 NoBackBuffer：直播不能回退，回退缓存永远不会被读到，
-// 一屏 12 路各留一份是纯浪费。前向缓存不动，抗抖动靠的是它。
+// 和播放页一样：NoBackBuffer 关掉用不上的回退缓存，CacheBytes 把前向缓存
+// 钉在小值。直播不能回退、也读不了那么深。
 func wallPlaybackOptions(v live.Variant, key, session string) playback.Options {
 	return playback.Options{
 		Headers:       v.Headers,
@@ -913,6 +913,7 @@ func wallPlaybackOptions(v live.Variant, key, session string) playback.Options {
 		StartSilent:   true,
 		SkipAudioGate: true,
 		NoBackBuffer:  true,
+		CacheBytes:    liveDemuxerCacheBytes,
 		GPU:           true,
 		Key:           key,
 		Session:       session,

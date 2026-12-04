@@ -123,6 +123,10 @@ type Options struct {
 	// 缓存（抗抖动那段）不动。
 	NoBackBuffer bool
 
+	// CacheBytes 限制这一路 demuxer 的前向缓存（字节），0 = mpv 默认。
+	// 直播读不深：墙每路一份、播放页一份，默认 150MiB 会一路填满。
+	CacheBytes int
+
 	// Key 只用于日志：这一路属于哪一间房（platform|roomID）。空值也允许，
 	// 但不能用它做业务判断。
 	Key string
@@ -268,11 +272,15 @@ func waitDestroys() {
 var (
 	engineSeq  atomic.Uint64
 	liveEngine atomic.Int64
+	inflight   atomic.Int64
 )
 
-// LiveEngines 是当前存活的引擎数。只用于诊断（指标、卡死现场、support bundle），
-// 不参与任何业务判断。
+// LiveEngines 是当前存活的引擎数。用于诊断（指标、卡死现场、support bundle），
+// 也用于判断是否已经空闲。
 func LiveEngines() int { return int(liveEngine.Load()) }
+
+// Idle 报告此刻没有引擎在跑，也没有正在初始化、尚未计入 liveEngine 的一路。
+func Idle() bool { return liveEngine.Load() == 0 && inflight.Load() == 0 }
 
 // release 把这一路从存活计数里摘掉，只摘一次。
 //
@@ -281,14 +289,43 @@ func LiveEngines() int { return int(liveEngine.Load()) }
 // 却让它涨上去，卡死现场就永远对不上。
 //
 // e.live 是那道闸：谁先到谁扣，后到的一方什么都不做。
+//
+// 先解锁再通知：notifyIdle 会调到应用注入的 hook，持着 e.mu 调外部代码是死锁
+// 的种子。
 func (e *Engine) release() {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if !e.live {
+		e.mu.Unlock()
 		return
 	}
 	e.live = false
+	e.mu.Unlock()
 	liveEngine.Add(-1)
+	if liveEngine.Load() == 0 && inflight.Load() == 0 {
+		notifyIdle()
+	}
+}
+
+var (
+	idleMu   sync.Mutex
+	idleHook func()
+)
+
+// SetIdleHook 注册「最后一路引擎停下」的通知；只在这一刻调一次。去抖与回收
+// 策略归调用方（应用在 main 里接到 memtrim），这里只发信号。
+func SetIdleHook(f func()) {
+	idleMu.Lock()
+	idleHook = f
+	idleMu.Unlock()
+}
+
+func notifyIdle() {
+	idleMu.Lock()
+	f := idleHook
+	idleMu.Unlock()
+	if f != nil {
+		f()
+	}
 }
 
 // abandon 收掉一次没起来的 Open。
@@ -308,6 +345,10 @@ func (e *Engine) abandon() {
 // 返回时 mpv 已经收到 loadfile，首帧要等 Frame 第一次给出画面。
 func Open(ctx context.Context, upstream string, opts Options) (*Engine, error) {
 	id := engineSeq.Add(1)
+	// in-flight 覆盖整段初始化：此刻 liveEngine 还没记账，但引擎确实在路上，
+	// Idle 不能在这段时间里说「没人用」。
+	inflight.Add(1)
+	defer inflight.Add(-1)
 	started := time.Now()
 	fail := func(step string, err error) (*Engine, error) {
 		diag.L().Warn().
@@ -341,6 +382,7 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error) {
 		Silent:       opts.Silent,
 		ClientName:   audioClientName,
 		NoBackBuffer: opts.NoBackBuffer,
+		CacheBytes:   opts.CacheBytes,
 		GPU:          opts.GPU,
 		LogLevel:     opts.MPVLog,
 	})
