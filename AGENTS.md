@@ -1,6 +1,6 @@
 # AGENTS.md
 
-ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3D11 自绘，没有 webview），播放是 libmpv 的 DLL 经 purego 加载（没有 cgo）。入口 `main.go`，窗口内容是 `App.Shell`。产品怎么用看 [README.md](README.md)。
+ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3D11 自绘，没有 webview），播放是 libmpv 的 DLL 经 purego 加载（没有 cgo）。入口 `main.go`，窗口内容是 `App.Shell`。
 
 这份文件是导航层：每条规矩的正文只在下面指的那一份里写一遍，这里只写触发条件和判据。
 
@@ -54,7 +54,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 不许进结构体字段、包变量、goroutine | `third_party/mygo/docs/ui/views.md:18「Keep build values out of app state and background work.」` |
 | 持久的只有三样 | `third_party/mygo/docs/ui/migration.md:99「Store ui.Handle instead of an element」` |
 | 只有 Windows | `tools/rulescheck/rules.go:100「只有 Windows 是目标平台：我们的代码里不留别的平台的分支」` |
-| 没有 cgo | `README.md:10「无 cgo，无 webview」` |
+| 没有 cgo | `docs/conventions/boundaries.md:39「挡住 import "C" 的不是它，是编译器」` |
 | 交活的判据是 `make check` 绿 | `Makefile:155「check: fmt-check vet lint agents-check skills-check rules-check commit-msg test race build」` |
 | 判据只写在这些工具里 | `Makefile:15-16「判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck」` |
 | 技能随 CLI 版本走 | `tools/skillscheck/main.go:3「技能跟着 CLI 版本走」` |

@@ -16,7 +16,7 @@
 
 用户能读懂的变化，不是提交信息的复制。修掉的东西说清「以前什么样、现在什么样、为什么」。
 
-每节固定带一段「安装」，写三件事：装什么（`alive-setup-<版本>-amd64.exe`，可带 `install.ps1` 那一行）、安装器没签名怎么过 Windows 的提示、旧版会自己增量更新。release 页是陌生人第一眼看到的地方，让他为这几行再点进 README 就是多一个流失点。
+每节固定带一段「安装」，写三件事：装什么（`alive-setup-<版本>-amd64.exe`，可带 `install.ps1` 那一行）、安装器没签名怎么过 Windows 的提示、旧版会自己增量更新。release 页是陌生人第一眼看到的地方，安装要点得在这里写全，别让他再点一层才找到。
 
 **Windows 只发安装器。** `-upload` 也会传 `alive-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json` 和增量包，但那是给已装客户端自更新用的 payload，**不是下载项**，不要写进安装段。平台表与只发应用文件的开关见 `third_party/mygo/docs/updates.md:76`。
 
