@@ -797,7 +797,14 @@ func (a *App) startStream(keepDanmaku bool) {
 			// 「蓝光4M」）。默默换掉会让人以为切档没生效，所以明说一次。
 			if picked != "" && selected.Label != "" && !sameQuality(picked, selected.Label) {
 				diag.L().Info().Str("requested", picked).Str("applied", selected.Label).Msg("清晰度被平台降档")
-				a.notifyPlayback("该直播间没有「" + picked + "」，已切到「" + selected.Label + "」")
+				// 平台常把游客看不到的高档降下来（B站匿名只批到 720P，斗鱼原画同样要登录）。
+				// 只要这个平台有登录入口、且此刻没登录，降档多半是登录门槛，提示去登录比
+				// 「没有这档」靠谱；已经登录还降，那才是房间本身没这档。
+				if _, canLogin := live.AuthFor(info.Platform); canLogin && !a.authLogged[string(info.Platform)] {
+					a.notifyPlayback("「" + picked + "」需要登录「" + platformLabel(string(info.Platform)) + "」才能看，已先切到「" + selected.Label + "」")
+				} else {
+					a.notifyPlayback("该直播间没有「" + picked + "」，已切到「" + selected.Label + "」")
+				}
 			}
 		}, nil)
 
