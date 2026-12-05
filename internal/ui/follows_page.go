@@ -721,6 +721,7 @@ func (a *App) followsPlatformChip(c *ui.Context, idx int, id, label string, w fl
 	if chip.Clicked() {
 		a.navFlip(&a.followsSeq)
 		a.FollowsPlatform = id
+		a.markDirty()
 	}
 	chip.Children(func() {
 		rest, on := theme.TextSecondary, theme.TextPrimary
