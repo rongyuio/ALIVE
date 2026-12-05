@@ -1303,6 +1303,7 @@ func (a *App) switchTab(c *ui.Context, id string) {
 		if a.Router.Path() == routeFollows {
 			return
 		}
+		a.markDirty()
 		a.pushPage(routeFollows)
 		return
 	}
@@ -1313,6 +1314,7 @@ func (a *App) switchTab(c *ui.Context, id string) {
 			return
 		}
 		a.pendingSwitch = ""
+		a.markDirty()
 		a.pushPage(routeHome)
 		return
 	}
@@ -1374,6 +1376,7 @@ func (a *App) tickPlatformSwitch(c *ui.Context) {
 func (a *App) commitPlatformSwitch(id string) {
 	a.navFlip(&a.navSeq)
 	a.Platform = id
+	a.markDirty()
 	// 账号是分平台的，头像浮层里的内容会跟着换人；换 tab 就关掉，
 	// 别让上一家的二维码和昵称留在屏幕上。
 	a.AuthOpen = false

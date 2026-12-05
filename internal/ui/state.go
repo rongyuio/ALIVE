@@ -41,6 +41,14 @@ type persisted struct {
 	Palette       string   `json:"palette,omitempty"`
 	ThemeMode     string   `json:"themeMode,omitempty"` // system / dark / light
 	PlatformOrder []string `json:"platformOrder,omitempty"`
+	// Tab 是上次停在顶栏哪一格：空串 = 某个平台（见 Platform），
+	// "follows" = 关注页（含订阅分区 / 悲鸣观测）。
+	// 播放页不落盘：落的是它的来路。
+	Tab string `json:"tab,omitempty"`
+	// Platform 是上次选中的平台 tab，也用来在关注页记下「上一个平台」。
+	Platform string `json:"platform,omitempty"`
+	// FollowsPlatform 是关注页平台筛选选中的那一家；空串 = 全部。
+	FollowsPlatform string `json:"followsPlatform,omitempty"`
 	// FollowsSectionOrder 是关注页一级分区的显示顺序，
 	// FollowsSection 是上次停在哪一区（用身份串，顺序拖过也不会串）。
 	FollowsSectionOrder []string        `json:"followsSectionOrder,omitempty"`
@@ -243,6 +251,9 @@ func (a *App) stateSnapshot() ([]byte, uint64, bool) {
 		Palette:             a.PaletteID,
 		ThemeMode:           a.ThemeMode,
 		PlatformOrder:       platformOrder,
+		Tab:                 a.restoreTab(),
+		Platform:            a.Platform,
+		FollowsPlatform:     a.FollowsPlatform,
 		FollowsSectionOrder: a.followsSectionOrder(),
 		FollowsSection:      followsSectionID(a.FollowsSection),
 		FollowRecords:       &follows,
@@ -301,6 +312,21 @@ func (a *App) restore() {
 	if validFollowsSectionID(p.FollowsSection) {
 		a.FollowsSection = followsSectionOf(p.FollowsSection)
 	}
+	// 顶栏 tab 的持久化：先认上次选中的平台，再认是「关注」还是某一家。
+	// 播放页不落盘，落的是它的来路——见 restoreTab。
+	if validPlatformID(p.Platform) {
+		a.Platform = p.Platform
+	}
+	switch p.Tab {
+	case "follows":
+		if a.Router != nil {
+			a.Router.Replace(routeFollows)
+		}
+	default:
+		if validPlatformID(p.Tab) {
+			a.Platform = p.Tab
+		}
+	}
 	switch {
 	case p.FollowRecords != nil:
 		a.Follows = *p.FollowRecords
@@ -314,6 +340,11 @@ func (a *App) restore() {
 			}
 			a.Follows = append(a.Follows, FollowRecord{Platform: platform, Name: name})
 		}
+	}
+	// 关注页平台筛选：选中值跟着关注记录走，没有对应主播就收拢回「全部」。
+	if validPlatformID(p.FollowsPlatform) {
+		a.FollowsPlatform = p.FollowsPlatform
+		a.clampFollowsPlatform()
 	}
 	if p.Subs != nil {
 		a.Subs = *p.Subs
@@ -467,4 +498,37 @@ func normalizePlatformOrder(in []string) []string {
 		}
 	}
 	return out
+}
+
+// validPlatformID 报告 id 是否是认识的平台之一。
+//
+// 与 normalizePlatformOrder 同一份名单：认识的是这几个，其余一律不认。
+func validPlatformID(id string) bool {
+	switch id {
+	case "douyu", "huya", "douyin", "bilibili":
+		return true
+	}
+	return false
+}
+
+// restoreTab 是下次启动要落回顶栏哪一格。
+//
+// 播放页不落盘，落的是它的来路：从关注页（含悲鸣观测）来的落回关注，
+// 从平台列表来的落回那家平台。pendingSwitch 是点了还没换完的一格，
+// 用户要的是它。
+func (a *App) restoreTab() string {
+	if a.pendingSwitch != "" {
+		return a.pendingSwitch
+	}
+	if a.Router != nil {
+		switch a.Router.Path() {
+		case routeFollows:
+			return "follows"
+		case routePlayer:
+			if a.playerReturnRoute == routeFollows {
+				return "follows"
+			}
+		}
+	}
+	return a.Platform
 }
