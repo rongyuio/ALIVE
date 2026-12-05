@@ -38,9 +38,9 @@ func TestMediaTickKeepsOneChain(t *testing.T) {
 	}
 	defer func() { afterFunc = origAfter }()
 
-	origRun := runOnMain
-	runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
-	defer func() { runOnMain = origRun }()
+	origRun := a.runOnMain
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
+	defer func() { a.runOnMain = origRun }()
 
 	// 1. 连叫两次，只排一条。
 	a.kickMediaTick()

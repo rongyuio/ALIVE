@@ -39,9 +39,9 @@ func TestCloseFocusedSessionCancelsMediaRound(t *testing.T) {
 	}
 	// 过期结果必须被挡住。
 	ran := false
-	origRun := runOnMain
-	runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
-	defer func() { runOnMain = origRun }()
+	origRun := a.runOnMain
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
+	defer func() { a.runOnMain = origRun }()
 	a.applyMedia(sess, func() { ran = true }, nil)
 	if ran {
 		t.Error("会话已删除，这一轮的取流结果仍然通过了代次检查")

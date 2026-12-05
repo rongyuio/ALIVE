@@ -357,6 +357,11 @@ type App struct {
 	// 而不是画一个点了会 panic 的按钮。
 	CheckUpdates func()
 
+	// runOnMain 是「回窗口主线程」的接缝。挂在 App 上而不是包级变量：
+	// 测试换实现只影响自己那个 App，不会和别的测试共用一块可变状态。
+	// nil 表示走默认实现（scheduleOnMain 兜底）。
+	runOnMain func(win *mygo.Window, fn func()) bool
+
 	// 播放页所有浮层（顶栏 / 控制条 / 下拉 / 窗口按钮）的显隐：一份状态，
 	// 一个判据（syncChrome）。指针在窗口里停住 2.8 秒一起让位，指针离开
 	// 窗口立刻让位，一动就全回来。

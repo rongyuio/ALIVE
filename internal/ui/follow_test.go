@@ -33,14 +33,13 @@ func (s stubProvider) Stream(context.Context, string, string) (live.Stream, erro
 // 判据全是可观察的量：两个计数器。数据源走 providerFor、回主线程走 runOnMain，
 // 两个接缝都是仓库现成的。
 func TestFollowRefreshScoresInsideWriteback(t *testing.T) {
-	origRun, origProvider := runOnMain, providerFor
-	runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
+	a := newApp()
+	origRun, origProvider := a.runOnMain, providerFor
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
 	providerFor = func(live.Platform) (live.Provider, bool) {
 		return stubProvider{stream: live.Stream{RoomID: "1", Live: true, Nickname: "留下的"}}, true
 	}
-	t.Cleanup(func() { runOnMain, providerFor = origRun, origProvider })
-
-	a := newApp()
+	t.Cleanup(func() { a.runOnMain, providerFor = origRun, origProvider })
 	kept := FollowRecord{Platform: "bilibili", RoomID: "1", Name: "留下的"}
 	gone := FollowRecord{Platform: "bilibili", RoomID: "2", Name: "被取关的"}
 	// gone 不在列表里：这一轮刷新开始时用户已经把它取关了。

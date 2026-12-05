@@ -854,7 +854,7 @@ func (a *App) watchOpenSession(s *roomSession) {
 		info, v, err := fetchStream(fctx, prov, room.RoomID, line, quality)
 		if err != nil {
 			if ctx.Err() == nil {
-				runOnMain(win, func() {
+				a.scheduleOnMain(win, func() {
 					if a.watch.sessions[s.key] == s && s.seq == seq {
 						a.watchFail(s, "fetch", "取流失败", err)
 					}
@@ -863,7 +863,7 @@ func (a *App) watchOpenSession(s *roomSession) {
 			return
 		}
 		if !info.Live {
-			runOnMain(win, func() {
+			a.scheduleOnMain(win, func() {
 				if a.watch.sessions[s.key] == s && s.seq == seq {
 					a.watchOffline(s)
 				}
@@ -871,7 +871,7 @@ func (a *App) watchOpenSession(s *roomSession) {
 			return
 		}
 		if v.URL == "" {
-			runOnMain(win, func() {
+			a.scheduleOnMain(win, func() {
 				if a.watch.sessions[s.key] == s && s.seq == seq {
 					a.watchFail(s, "variant", "没有拿到可播放的地址", nil)
 				}
@@ -888,7 +888,7 @@ func (a *App) watchOpenSession(s *roomSession) {
 				msg = "播放组件缺失或损坏（libmpv 加载失败）"
 			}
 			if ctx.Err() == nil {
-				runOnMain(win, func() {
+				a.scheduleOnMain(win, func() {
 					if a.watch.sessions[s.key] == s && s.seq == seq {
 						a.watchFail(s, "native", msg, err)
 					}
@@ -933,7 +933,7 @@ func (a *App) acceptWallEngine(s *roomSession, ctx context.Context, seq int, win
 	// 接住返回值。runOnMain 在 win 为 nil 或已销毁时返回 false，回调**永远
 	// 不会跑**——而 e.Close() 写在回调里，这一枚刚开出来的引擎就此无人管：
 	// 一条流、一个解码器、一块显存。窗口销毁/重建的间隙每走过一次就漏一个。
-	if !runOnMain(win, func() {
+	if !a.scheduleOnMain(win, func() {
 		if ctx.Err() != nil || a.watch.sessions[s.key] != s || s.seq != seq {
 			closeEngine(e)
 			return
@@ -1146,7 +1146,7 @@ func (a *App) watchProbe(s *roomSession, now time.Time) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		room, err := ri.RoomInfo(ctx, roomID)
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			if a.watch.sessions[key] != s {
 				return
 			}
@@ -1232,7 +1232,7 @@ func (a *App) watchFirstFrameLost(s *roomSession) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		room, err := ri.RoomInfo(ctx, roomID)
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			if a.watch.sessions[key] != s {
 				return
 			}
@@ -1524,7 +1524,7 @@ func (a *App) confirmEnded(s *roomSession, why string, onLive func(*roomSession,
 				}
 			}
 		}
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			if a.watch.sessions[s.key] != s {
 				return
 			}
