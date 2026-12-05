@@ -184,7 +184,7 @@ func (a *App) loadCategories(platform string) {
 		// 走 runOnMain（= 窗口的 Update）：同一件事，测试里能换成当场执行的
 		// 桩，序号守卫才算得清。catSeq 的守卫必须在回调里、不能在 goroutine
 		// 里——回调跑在主线程，那时 a.Groups 才是这一帧的样子。
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			if seq != a.catSeq {
 				return
 			}

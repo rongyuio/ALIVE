@@ -384,7 +384,7 @@ func (a *App) refreshFollows(report bool, reason string) {
 				for r := range queue {
 					a.refreshOne(win, r, &updated, &failed, &blocked)
 					// 一条处理完（无论成败）就推进一格，圆环跟着走
-					runOnMain(win, func() { a.followRefreshDone++ })
+					a.scheduleOnMain(win, func() { a.followRefreshDone++ })
 				}
 			}()
 		}
@@ -394,7 +394,7 @@ func (a *App) refreshFollows(report bool, reason string) {
 		}
 		close(queue)
 		wg.Wait()
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			a.followsBusy = false
 			// 新鲜度和退避都在这一处结算：一次刷新只有这一个收尾。
 			now := time.Now()
@@ -480,7 +480,7 @@ func (a *App) prefetchFollows(win *mygo.Window, records []FollowRecord, updated 
 			}
 			rec := r
 			done[rec.Platform+"|"+rec.RoomID] = true
-			runOnMain(win, func() {
+			a.scheduleOnMain(win, func() {
 				if a.writeFollowStatus(rec.Platform, rec.RoomID, func(f *FollowRecord) {
 					applyRoomInfo(f, room)
 				}) {
@@ -612,7 +612,7 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed, bloc
 
 	// 回主线程写回：runOnMain 就是 win.Update（data.go 里同一个接缝），窗口不在时
 	// 返回 false、回调不跑；测试里换成「当场执行」，分类的账才算得清。
-	runOnMain(win, func() {
+	a.scheduleOnMain(win, func() {
 		if a.writeFollowStatus(r.Platform, r.RoomID, patch) && patch != nil {
 			updated.Add(1)
 		} else {

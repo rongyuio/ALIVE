@@ -352,7 +352,7 @@ func (a *App) kickMediaTick() {
 	gen := m.tickGen
 	win := a.Win
 	afterFunc(playbackHealthPollInterval, func() {
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			// 这一代已经被 stopPlayback 作废：不碰 tickPending（它早已是
 			// false，也可能已经被新的一条立起来），也不驱动、不再排。
 			if a.media.tickGen != gen {
@@ -934,7 +934,7 @@ func (a *App) startNativePlayback(sess playbackSession, upstream live.Variant) b
 				// 从上游取（`resources/libmpv-2.dll`），不靠人记一条命令。
 				msg = "播放组件缺失或损坏（libmpv 加载失败），重试无效；开发态先跑 make dev 取库"
 			}
-			runOnMain(win, func() {
+			a.scheduleOnMain(win, func() {
 				a.applyMedia(sess, func() {
 					a.media.setLoading(false)
 					a.media.setErr(msg)
@@ -943,7 +943,7 @@ func (a *App) startNativePlayback(sess playbackSession, upstream live.Variant) b
 			})
 			return
 		}
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			a.applyMedia(sess, func() {
 				// 引擎交给播放器：之后每帧由 MyGo 问 Frame(t)，我们不再自己推帧。
 				// 关播放器就关引擎，所以这里不必再挂一个 stop。
@@ -1119,7 +1119,7 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 			Str(diag.Cause, reason).
 			Dict(diag.ErrField, diag.Err(err)).
 			Msg("换地址失败")
-		runOnMain(sess.win, func() {
+		a.scheduleOnMain(sess.win, func() {
 			// 过期会话的失败不能记到新会话头上。
 			//
 			// 换房间 / closeMedia 会 cancelSession 推进代号，旧一路的
@@ -1211,7 +1211,7 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 		}
 		return
 	}
-	runOnMain(sess.win, func() {
+	a.scheduleOnMain(sess.win, func() {
 		a.applyMedia(sess, func() {
 			a.adoptSwap(sess, e, selected, reason)
 		}, func() { _ = e.Close() })
@@ -1869,7 +1869,7 @@ func (a *App) startDanmaku(ctx context.Context, seq int, prov live.Provider, pla
 		return
 	}
 	stream, err := danmakuer.Danmaku(ctx, roomID, func(d live.Danmu) {
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			if ctx.Err() == nil {
 				a.applyDanmu(seq, d)
 			}
@@ -1894,7 +1894,7 @@ func (a *App) startDanmaku(ctx context.Context, seq int, prov live.Provider, pla
 			Str(diag.Event, diag.EvDanmakuFail).
 			Dict(diag.ErrField, diag.Err(err)).
 			Msg("弹幕连接失败")
-		runOnMain(win, func() {
+		a.scheduleOnMain(win, func() {
 			if a.media.danmuSeq == seq {
 				a.media.danmuLastFail = time.Now()
 				a.media.danmuRetryAt = time.Now().Add(30 * time.Second)
@@ -1911,7 +1911,7 @@ func (a *App) startDanmaku(ctx context.Context, seq int, prov live.Provider, pla
 // attachDanmaku 的清理不依赖主线程回调被执行；取消房间即可收掉未接纳连接。
 func (a *App) attachDanmaku(ctx context.Context, win *mygo.Window, seq int, stream live.DanmakuStream, log *zerolog.Logger) {
 	stop := cleanupOnCancel(ctx, stream.Close)
-	if !runOnMain(win, func() {
+	if !a.scheduleOnMain(win, func() {
 		if ctx.Err() != nil || a.media.danmuSeq != seq {
 			stop()
 			return
@@ -1937,7 +1937,7 @@ func (a *App) attachDanmaku(ctx context.Context, win *mygo.Window, seq int, stre
 // applyMedia 只在异步回调里接纳结果；捕获的窗口和 ctx 不需要后台回读 App。
 // 资源清理由各结果的 context 守卫兜底，不能依赖关闭窗口后仍有回调。
 func (a *App) applyMedia(sess playbackSession, fn, stale func()) {
-	if runOnMain(sess.win, func() {
+	if a.scheduleOnMain(sess.win, func() {
 		if sess.expired() || a.media.seq != sess.seq {
 			if stale != nil {
 				stale()
@@ -2116,22 +2116,32 @@ var openNative = playback.Open
 // providerFor 是平台数据入口的查找；测试里替换成桩，避免发真实请求。
 var providerFor = live.ProviderFor
 
-// runOnMain 把回调排到窗口主线程。Window.Update 是异步的，返回值只说「排上了」，
-// 回调里的判断结果拿不回来——所以接纳和丢弃两侧都必须写进回调。
+// scheduleOnMain 把回调排到窗口主线程。Window.Update 是异步的，返回值只说
+// 「排上了」，回调里的判断结果拿不回来——所以接纳和丢弃两侧都必须写进回调。
 //
-// 窗口已经不在（或还没建）时返回 false，调用方立刻自己清理。抽成变量是为了
-// 在没有窗口的测试里换成可控回调队列。
-// afterFunc 是 time.AfterFunc 的接缝。
+// 窗口已经不在（或还没建）时返回 false，调用方立刻自己清理。
 //
-// 心跳链的"只许一条"没法用挂钟观察来验（仓库规矩：测试不 sleep、不按挂钟
-// 判过过），所以把排定时器这件事做成可替换的：测试拿到回调，自己决定什么
-// 时候调、调几次。
-var afterFunc = time.AfterFunc
+// 接缝挂在 App 上（a.runOnMain）而不是包级变量：没有窗口的测试可以换成同步
+// 执行，但换的只是自己那个 App，不会和别的测试共用一块可变状态。nil 走默认实现。
+func (a *App) scheduleOnMain(win *mygo.Window, fn func()) bool {
+	if a.runOnMain != nil {
+		return a.runOnMain(win, fn)
+	}
+	return runOnMainDefault(win, fn)
+}
 
-var runOnMain = func(win *mygo.Window, fn func()) bool {
+// runOnMainDefault 是生产实现：把回调交给窗口的 Update。
+func runOnMainDefault(win *mygo.Window, fn func()) bool {
 	if win == nil || win.IsDestroyed() {
 		return false
 	}
 	win.Update(fn)
 	return true
 }
+
+// afterFunc 是 time.AfterFunc 的接缝。
+//
+// 心跳链的"只许一条"没法用挂钟观察来验（仓库规矩：测试不 sleep、不按挂钟
+// 判过过），所以把排定时器这件事做成可替换的：测试拿到回调，自己决定什么
+// 时候调、调几次。
+var afterFunc = time.AfterFunc

@@ -17,13 +17,12 @@ import (
 // 412 实测是时间性的——同一秒交替发两个请求，一个 200、一个 412。旧代码一次
 // 就放弃，等于把 48 位主播的成功率交给了运气。
 func TestFollowRetriesBlockedOnce(t *testing.T) {
-	origRun, origProvider := runOnMain, providerFor
-	runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
+	a := newApp()
+	origRun, origProvider := a.runOnMain, providerFor
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool { fn(); return true }
 	flaky := &flakyInfoer{}
 	providerFor = func(live.Platform) (live.Provider, bool) { return flaky, true }
-	t.Cleanup(func() { runOnMain, providerFor = origRun, origProvider })
-
-	a := newApp()
+	t.Cleanup(func() { a.runOnMain, providerFor = origRun, origProvider })
 	rec := FollowRecord{Platform: "bilibili", RoomID: "1", Name: "旧名字"}
 	a.Follows = []FollowRecord{rec}
 
