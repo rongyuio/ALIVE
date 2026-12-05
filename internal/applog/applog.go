@@ -189,7 +189,7 @@ func Setup() (string, error) {
 // 必须在 App.WhenReady 之后装，不能跟 Setup 一起：MyGo 自 v0.11 起在 App.Run
 // 一开头就把崩溃写给 <logs>/crash.log（third_party/mygo/crash.go），而 Setup
 // 跑在 Run 之前——早装一步就被框架那份盖掉，正式版的黑匣子从 crash-<run>.log
-// 变成一份跨运行追加、1 MB 到顶就重来的流水账（README 承诺的是前者）。
+// 变成一份跨运行追加、1 MB 到顶就重来的流水账（约定的是前者）。
 // 就绪之前崩的那一小段仍归框架那份 crash.log，所以 support bundle 也收它。
 func InstallCrash() {
 	if s := current.Load(); s != nil {

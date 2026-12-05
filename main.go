@@ -74,7 +74,7 @@ func main() {
 		diag.L().Error().Dict(diag.ErrField, diag.Err(logErr)).Msg("日志落盘失败")
 	}
 
-	// 崩溃现场：crash-<run>.log（README 承诺的黑匣子）。必须等 App 就绪再装——
+	// 崩溃现场：crash-<run>.log（崩溃黑匣子）。必须等 App 就绪再装——
 	// MyGo 自 v0.11 起在 App.Run 开头先把崩溃写到 <logs>/crash.log，而上面
 	// Setup 跑在它之前，早装会被框架那份盖掉（见 applog.InstallCrash）。
 	mygo.App.WhenReady(applog.InstallCrash)
