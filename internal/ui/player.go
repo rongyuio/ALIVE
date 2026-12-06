@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
 
 	"alive/internal/images"
 	"alive/internal/theme"
@@ -421,7 +420,7 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 		// 拿封面盖住，看起来是「正在起播」而不是「播坏了」。
 	}
 	if cover != nil {
-		components.Image(c, cover).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain)
+		ui.Image(c, cover).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain)
 	}
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 		Background(theme.MediaScrimSoft)
@@ -463,7 +462,7 @@ func backdropLayers(c *ui.Context, src ui.ImageSource) {
 	// 这是 H5 的 scale(1.2)：元素本身仍占舞台那么大，只是内容被放大了。
 	pad := theme.MediaBackdropOverscan
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
-		components.Image(c, src).Absolute().Top(-pad).Left(-pad).Right(-pad).Bottom(-pad).
+		ui.Image(c, src).Absolute().Top(-pad).Left(-pad).Right(-pad).Bottom(-pad).
 			Fit(ui.Cover)
 	}).Blur(theme.MediaBackdropBlur)
 	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().
@@ -609,7 +608,7 @@ func (a *App) stageOverlay(c *ui.Context, state stageState) {
 	switch state {
 	case stageFetching:
 		a.overlayLayer(c, func() {
-			components.Spinner(c, components.SpinnerRing).Size(30, 30)
+			spinner(c, 30)
 			a.overlayText(c, "正在拉取直播流…")
 		})
 
@@ -618,7 +617,7 @@ func (a *App) stageOverlay(c *ui.Context, state stageState) {
 			a.overlayText(c, m.errText())
 			// 多线路平台失败过才提示，单线路说了也没用
 			if len(m.streamNow().Lines) > 1 {
-				components.Text(c, "可以在控制条切换线路后重试").
+				ui.Text(c, "可以在控制条切换线路后重试").
 					FontSize(theme.TextXS).TextColor(theme.White.Alpha(0.6)).
 					TextAlign(ui.Center).LineHeight(1.7)
 			}
@@ -638,10 +637,10 @@ func (a *App) stageOverlay(c *ui.Context, state stageState) {
 				Background(theme.MediaRowLine).
 				Border(1, theme.MediaHair).Center()
 			icon.Children(func() {
-				components.Icon(c, iconMonitorOff).FontSize(26).
+				ui.Icon(c, iconMonitorOff).FontSize(26).
 					TextColor(theme.MediaTextDim)
 			})
-			components.Text(c, "主播暂时没有开播").FontSize(theme.TextLG).FontWeight(600).
+			ui.Text(c, "主播暂时没有开播").FontSize(theme.TextLG).FontWeight(600).
 				TextColor(theme.White94)
 			a.overlayText(c, "主播开播后请点「立即刷新」；回到列表重新进入也会重连")
 			a.overlayButton(c, "立即刷新", a.retryStream)
@@ -665,7 +664,7 @@ func (a *App) overlayLayer(c *ui.Context, fn func()) {
 // 最大宽度取窗口的 70%。
 func (a *App) overlayText(c *ui.Context, text string) {
 	w, _ := c.Size()
-	components.Text(c, text).FontSize(theme.TextSM).
+	ui.Text(c, text).FontSize(theme.TextSM).
 		TextColor(theme.MediaTextBody).
 		LineHeight(1.7).TextAlign(ui.Center).MaxWidth(w * 0.7)
 }
@@ -687,8 +686,8 @@ func (a *App) overlayButton(c *ui.Context, label string, on func()) {
 	}
 	down := btn.Pressed()
 	btn.Children(func() {
-		components.Icon(c, iconSync).FontSize(13).TextColor(theme.MediaOverlayBtnInk)
-		components.Text(c, label).FontSize(theme.TextSM).FontWeight(600).
+		ui.Icon(c, iconSync).FontSize(13).TextColor(theme.MediaOverlayBtnInk)
+		ui.Text(c, label).FontSize(theme.TextSM).FontWeight(600).
 			TextColor(theme.MediaOverlayBtnInk)
 		pressDim(c, down, theme.RadiusFull)
 	})
@@ -709,8 +708,8 @@ func (a *App) bufferingPill(c *ui.Context) {
 		Padding(0, 12, 0, 12).Gap(7).Radius(theme.RadiusFull).
 		AlignItems(ui.Center).
 		Background(playerBarBg).Border(1, playerBarBorder).Children(func() {
-		components.Spinner(c, components.SpinnerRing).Size(14, 14)
-		components.Text(c, "缓冲中…").FontSize(theme.TextXS).TextColor(playerIcon)
+		spinner(c, 14)
+		ui.Text(c, "缓冲中…").FontSize(theme.TextXS).TextColor(playerIcon)
 	})
 }
 
@@ -729,7 +728,7 @@ func (a *App) noticePill(c *ui.Context) {
 		ui.Row(c).Height(30).Padding(0, 14, 0, 14).Radius(theme.RadiusFull).
 			AlignItems(ui.Center).
 			Background(playerBarBg).Border(1, playerBarBorder).Children(func() {
-			components.Text(c, a.media.notice).FontSize(theme.TextXS).TextColor(playerIcon)
+			ui.Text(c, a.media.notice).FontSize(theme.TextXS).TextColor(playerIcon)
 		})
 	})
 }
@@ -784,7 +783,7 @@ func (a *App) playerTopbar(c *ui.Context) {
 			a.collapsePlayer()
 		}
 		back.Children(func() {
-			components.Icon(c, iconPlayerCollapse).FontSize(19).TextColor(theme.MediaText)
+			ui.Icon(c, iconPlayerCollapse).FontSize(19).TextColor(theme.MediaText)
 		})
 	})
 }
@@ -1059,7 +1058,7 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 		})
 
 		if m.showPercent {
-			components.Text(c, fmt.Sprintf("%d%%", int(a.focusVolume()*100+0.5))).
+			ui.Text(c, fmt.Sprintf("%d%%", int(a.focusVolume()*100+0.5))).
 				FontSize(theme.TextXS).TextColor(theme.MediaTextDim).
 				FontFeatures("tnum").Width(36).TextAlign(ui.End)
 		}
@@ -1152,9 +1151,9 @@ func (a *App) playerDropdown(c *ui.Context, label string, options []string, valu
 		if lit {
 			col = playerIconOn
 		}
-		components.Text(c, value).FontSize(theme.TextXS).TextColor(col)
+		ui.Text(c, value).FontSize(theme.TextXS).TextColor(col)
 		caret := btn.AnimateTo("dd-"+label, caretAngle(*open), theme.Chrome())
-		components.Icon(c, iconChevron).FontSize(12).TextColor(col).Rotate(caret)
+		ui.Icon(c, iconChevron).FontSize(12).TextColor(col).Rotate(caret)
 	})
 
 	ui.PopoverBase(c, btn, open, func(panel ui.Element) {
@@ -1207,13 +1206,13 @@ func (a *App) playerDropdownItem(c *ui.Context, opt string, value string, open *
 		if active {
 			col = theme.Accent
 		}
-		components.Text(c, opt).FontSize(theme.TextSM).TextColor(col).NoWrap()
+		ui.Text(c, opt).FontSize(theme.TextSM).TextColor(col).NoWrap()
 		// 弹性空间交给空 Box，不能让文本自己 Grow：MyGo 的 Grow 从 0
 		// 尺寸起步、允许缩到内容宽度以下，最宽的那项（「自动（720P 超清）」）
 		// 会被压成两行。
 		ui.Box(c).Grow(1)
 		if active {
-			components.Icon(c, iconCheck).FontSize(12).TextColor(theme.Accent)
+			ui.Icon(c, iconCheck).FontSize(12).TextColor(theme.Accent)
 		}
 	})
 }
@@ -1239,7 +1238,7 @@ func (a *App) iconBtnSized(c *ui.Context, ico *ui.SVG, size, hit float32, active
 	col := playerIconColor(btn, active)
 	down := btn.Pressed()
 	btn.Children(func() {
-		components.Icon(c, ico).FontSize(size).TextColor(col)
+		ui.Icon(c, ico).FontSize(size).TextColor(col)
 		pressDim(c, down, hit/2)
 	})
 }

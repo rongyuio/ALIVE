@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
 
 	"alive/internal/images"
 	"alive/internal/live"
@@ -189,18 +189,21 @@ type App struct {
 	DanmuSettingsOpen bool
 	// 颜色 / 描边的取色浮层各自一个开关。取色器比设置面板大，指针得挪到
 	// 面板外面去用，所以设置面板的 hover 关门逻辑要把这两个算进去。
-	DanmuFont     float32
-	DanmuDur      time.Duration
-	DanmuArea     float32
-	DanmuOpacity  float32
-	DanmuColorful bool
-	DanmuColor    ui.Color
-	DanmuStroke   ui.Color
+	DanmuColorOpen  bool
+	DanmuStrokeOpen bool
+	DanmuFont       float32
+	DanmuDur        time.Duration
+	DanmuArea       float32
+	DanmuOpacity    float32
+	DanmuColorful   bool
+	DanmuColor      ui.Color
+	DanmuStroke     ui.Color
 
 	// 弹幕屏蔽词（控制条漏斗面板）：命中的弹幕不上屏、也不进右侧历史。
 	// 面板只有点击才开，所以不需要 hoverClose。
 	DanmuFilters      []string
 	DanmuFilterOpen   bool
+	DanmuFilterQuery  string
 	danmuFilterScroll ui.ScrollState
 
 	// 右侧弹幕列表
@@ -209,7 +212,7 @@ type App struct {
 	// PanelList 是弹幕列表。FollowEnd 让它贴底：新弹幕把底推上来，用户上滑就
 	// 脱离、滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。行的身份是每条
 	// 弹幕的序号（danmuLine.Seq）。
-	PanelList components.ListState
+	PanelList ui.ListState
 	panelSeen int
 	// panelMark 是上次结算时日志里最后一条的身份。日志满 danmuLogMax 后
 	// 长度恒定，只有回看「上次看到哪一条」才能数出新弹幕（见 panelNewDanmu）。
@@ -312,7 +315,7 @@ type App struct {
 	SubList  ui.ListState
 	// FollowsGrid 是关注页主播行的网格：虚拟化，只建可见的行；滚动位置和
 	// 行的身份都由它自己保持。
-	FollowsGrid components.GridState
+	FollowsGrid ui.GridState
 	scrollKey   string
 
 	// gridPrefetchKey 是上一次预取时的网格身份（平台/列数/可见行/长度）：
@@ -489,7 +492,7 @@ func newApp() *App {
 		clock:               time.Now,
 		DanmuOn:             true,
 		// 弹幕面板贴底：新弹幕推着底走，用户上滑就脱离。
-		PanelList:     components.ListState{FollowEnd: true},
+		PanelList:     ui.ListState{FollowEnd: true},
 		DanmuFont:     20,
 		DanmuDur:      10 * time.Second,
 		DanmuArea:     0.5,
@@ -749,14 +752,9 @@ func (a *App) Shell(c *ui.Context) {
 		// 通知：先认领本帧排队的条目，再画视口。视口挂在 MyGo 的 overlay
 		// 层上，排在整棵视图之后——不管当前是哪个表面、模态开没开，它都
 		// 在最上面。视口常驻，最后一条也要把退场过渡播完。
-		//
-		// 长相与入场交给 Onevra 的 Toasts：它建自己的 ToastViewportBase，
-		// 所以这里不能再包一层（toast.go:69-70：先建的视口保留自己的样子）。
-		// 队列、计时、悬停暂停、Esc 与读屏播报仍然由 MyGo 管。
 		a.flushToasts(c)
-		components.Toasts(c, components.ToastOptions{
-			Placement: components.ToastBottomEnd,
-			Inset:     18,
+		ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
+			a.toastViewport(c, viewport, toasts)
 		})
 		// 播放页的快捷键说明
 		if a.ShortcutsOpen {
@@ -821,7 +819,7 @@ func (a *App) categoryBarSkeleton(c *ui.Context) {
 	ui.Row(c).Height(52).Padding(0, 16, 0, 16).Radius(theme.RadiusXL).
 		Background(theme.BgSecondary).Gap(10).
 		AlignItems(ui.Center).Children(func() {
-		components.Text(c, "正在加载分区…").FontSize(theme.TextSM).
+		ui.Text(c, "正在加载分区…").FontSize(theme.TextSM).
 			TextColor(theme.TextTertiary)
 	})
 }
@@ -868,18 +866,25 @@ func (a *App) errorBar(c *ui.Context, text string, onRetry func()) {
 	ui.Row(c).Padding(10, 14, 10, 14).Gap(12).Radius(theme.RadiusMD).
 		AlignItems(ui.Center).Background(theme.BgSecondary.Mix(theme.Danger, 0.08)).
 		Children(func() {
-			components.Text(c, text).FontSize(theme.TextSM).TextColor(theme.TextPrimary).Grow(1)
-			retry := components.Button(c, "", components.ButtonOutline)
-			retry.Height(30).Padding(0, 14).Radius(theme.RadiusFull).
-				FontSize(theme.TextXS).Label("重试")
+			ui.Text(c, text).FontSize(theme.TextSM).TextColor(theme.TextPrimary).Grow(1)
+			t := c.Theme()
+			retry := ui.Row(c).Height(30).Padding(0, 14, 0, 14).Gap(6).
+				Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).Label("重试").
+				Border(1, t.Border)
+			rbg := ui.Color{}
+			if retry.Pressed() {
+				rbg = t.SurfacePressed
+			} else if retry.Hovered() {
+				rbg = t.SurfaceHover
+			}
+			retry.Background(rbg)
 			if retry.Clicked() && onRetry != nil {
 				onRetry()
 			}
 			retry.Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, iconSync).FontSize(12).TextColor(theme.DangerInk)
-					components.Text(c, "重试").FontWeight(600).TextColor(theme.DangerInk)
-				})
+				ui.Icon(c, iconSync).FontSize(12).TextColor(theme.DangerInk)
+				ui.Text(c, "重试").FontSize(theme.TextXS).FontWeight(600).
+					TextColor(theme.DangerInk)
 			})
 		})
 }
@@ -980,7 +985,7 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 			ui.Box(c).Grow(1)
 			return
 		}
-		components.ScrollView(c, components.ScrollViewOptions{}).Grow(1).Children(func() {
+		ui.Scroll(c).Grow(1).Children(func() {
 			a.emptyGrid(c, view)
 		})
 		return
@@ -1071,29 +1076,54 @@ func (a *App) emptyGrid(c *ui.Context, view gridView) {
 		}
 	}
 	ui.Column(c).Padding(88, 16, 88, 16).Gap(8).Center().Children(func() {
-		components.Text(c, "这里还没有直播间").FontSize(theme.TextMD).FontWeight(600).
+		ui.Text(c, "这里还没有直播间").FontSize(theme.TextMD).FontWeight(600).
 			TextColor(theme.TextSecondary)
-		components.Text(c, hint).FontSize(theme.TextSM).
+		ui.Text(c, hint).FontSize(theme.TextSM).
 			TextColor(theme.TextTertiary)
 		ui.Row(c).Gap(10).Padding(10, 0, 0, 0).Children(func() {
 			if view.allCategories {
-				// 按钮交给 Onevra：尺寸、圆角、字号都在返回的元素上覆盖，
-				// 字色与底色来自主题（Primary 就是 Accent + AccentText）。
-				// 换掉的是悬停反馈：原来走 hoverSurfaceRest 的弹簧渐亮，
-				// Onevra 在构造期把 hover 面定稿，这里是瞬时切换。
-				clear := components.Button(c, "查看全部分区", components.ButtonPrimary)
-				clear.Height(34).Padding(0, 16).Radius(theme.RadiusFull).FontSize(theme.TextSM)
+				// 品牌色底走 hoverSurfaceRest：先 Background(Accent) 再
+				// Background(hoverSurface(...)) 会把常态抹成透明，
+				// 这颗主按钮就只剩一行深色字浮在背景上。
+				t := c.Theme()
+				clear := ui.Row(c).Height(34).Padding(0, 16, 0, 16).Gap(6).
+					Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
+					Label("查看全部分区")
+				cbg := t.Accent
+				if clear.Pressed() {
+					cbg = t.AccentPressed
+				} else if clear.Hovered() {
+					cbg = t.AccentHover
+				}
+				clear.Background(cbg).Border(1, cbg)
 				if clear.Clicked() {
 					// 换到「全部」是换了一份列表：必须重新取。
 					a.reloadRooms()
 				}
+				clear.Children(func() {
+					ui.Text(c, "查看全部分区").FontSize(theme.TextSM).FontWeight(600).
+						TextColor(theme.AccentText)
+				})
 			}
 
-			retry := components.Button(c, "重新加载", components.ButtonSecondary)
-			retry.Height(34).Padding(0, 16).Radius(theme.RadiusFull).FontSize(theme.TextSM)
+			rt := c.Theme()
+			retry := ui.Row(c).Height(34).Padding(0, 16, 0, 16).Gap(6).
+				Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
+				Label("重试").Border(1, rt.Border)
+			sbg := rt.Background.Mix(rt.Text, .08)
+			if retry.Pressed() {
+				sbg = rt.Background.Mix(rt.Text, .18)
+			} else if retry.Hovered() {
+				sbg = rt.Background.Mix(rt.Text, .12)
+			}
+			retry.Background(sbg)
 			if retry.Clicked() && view.retry != nil {
 				view.retry()
 			}
+			retry.Children(func() {
+				ui.Text(c, "重新加载").FontSize(theme.TextSM).FontWeight(600).
+					TextColor(theme.TextSecondary)
+			})
 		})
 	})
 }
@@ -1106,15 +1136,15 @@ func (a *App) gridFooter(c *ui.Context, avail float32, n int, view gridView) {
 			switch {
 			case view.loadingMore:
 				ui.Row(c).Gap(8).Center().Children(func() {
-					components.Spinner(c, components.SpinnerRing).Size(14, 14)
-					components.Text(c, "正在加载更多…").FontSize(theme.TextSM).
+					spinner(c, 14)
+					ui.Text(c, "正在加载更多…").FontSize(theme.TextSM).
 						TextColor(theme.TextSecondary)
 				})
 			case view.hasMore:
-				components.Text(c, "继续下滑加载更多").FontSize(theme.TextXS).
+				ui.Text(c, "继续下滑加载更多").FontSize(theme.TextXS).
 					LetterSpacing(0.02).TextColor(theme.TextTertiary)
 			default:
-				components.Text(c, fmt.Sprintf("已显示最近 %d 条", n)).FontSize(theme.TextXS).
+				ui.Text(c, fmt.Sprintf("已显示最近 %d 条", n)).FontSize(theme.TextXS).
 					LetterSpacing(0.02).TextColor(theme.TextTertiary)
 			}
 		})
@@ -1270,6 +1300,110 @@ const (
 	toastInfo    = "info"
 	toastError   = "error"
 )
+
+// toastIcon 是每种色调左侧的那枚图标。
+func toastIcon(tone string) *ui.SVG {
+	switch tone {
+	case toastSuccess:
+		return iconCircleCheck
+	case toastError:
+		return iconCircleX
+	}
+	return iconInfo
+}
+
+// toastIconColor 是图标颜色，用主题的状态色。
+func toastIconColor(c *ui.Context, tone string) ui.Color {
+	switch tone {
+	case toastSuccess:
+		return c.Theme().Success
+	case toastError:
+		return c.Theme().Danger
+	}
+	return c.Theme().Accent
+}
+
+// toastViewport 画窗口角上的通知栈。
+//
+// 玻璃底、18 圆角、12/8/12/16 内距、1px 描边与 16 模糊投影；新通知在最前，
+// 旧的往后缩一点、每层露出 14px，指针停在栈上时展开。MyGo 管队列、计时、
+// 悬停暂停、读屏播报与 Esc 关闭；这里只负责长相和进出场。
+func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toast) {
+	t := c.Theme()
+	width, _ := c.Size()
+	margin := t.Space(4)
+	gap, peek := t.Space(2), t.Space(3.5)
+	padY := t.Space(3)
+	spring := ui.Snappy
+	motion := ui.ElementTransition{Animation: &spring, Size: true,
+		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
+	viewport.Padding(margin, margin, margin+18, margin).AlignItems(ui.End)
+	stack := ui.Box(c).Key("alive.toasts").Width(min(max(0, width-2*margin), t.Space(90)))
+	expanded := stack.Hovered() || stack.FocusWithin()
+	n := len(toasts)
+	roots := make([]ui.Element, n)
+	heights := make([]float32, n)
+	stack.Children(func() {
+		for i, toast := range toasts {
+			parts := ui.ToastBase(c, toast)
+			roots[i] = parts.Root.Absolute().Left(0).Right(0).Clip().
+				Padding(padY, t.Space(2), padY, t.Space(4)).Radius(t.Radius*1.5).
+				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).TextColor(t.Text).
+				Border(1, t.Border).Shadow(0, t.Space(1), t.Space(4), 0, ui.RGBA(0, 0, 0, .14)).
+				Transition(motion).TransformOrigin(.5, 0).Bottom(0)
+			fade := float32(0)
+			if i < n-1 && !expanded {
+				fade = 1
+			}
+			roots[i].Children(func() {
+				content := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(3)).
+					AnimatePose(ui.Pose{Fade: fade}, spring)
+				content.Children(func() {
+					ui.Icon(c, toastIcon(toast.Type)).Size(t.Rem(1.125), t.Rem(1.125)).Shrink(0).
+						TextColor(toastIconColor(c, toast.Type)).Role(ui.RoleNone)
+					ui.Text(c, toast.Title).FontWeight(500).Grow(1).SingleLine()
+					if toast.Action != "" {
+						act := ui.ButtonBase(c).Padding(t.Space(1.5), t.Space(3.5)).
+							Radius(t.Radius).Background(t.Background.Mix(t.Text, .08)).
+							TextColor(t.Text).Border(1, t.Border).Label(toast.Action).Shrink(0)
+						act.Children(func() { ui.Text(c, toast.Action).SingleLine() })
+					}
+					size := t.Space(6)
+					close := ui.ButtonBase(c).Label("关闭").Size(size, size).Padding(0).Shrink(0).
+						TextColor(t.TextMuted)
+					close.Children(func() {
+						ui.Icon(c, iconX).Size(t.Rem(.875), t.Rem(.875))
+					})
+				})
+				if h := content.LayoutBounds().H; h > 0 {
+					heights[i] = h + 2*padY + 2
+				}
+			})
+		}
+	})
+	var front float32
+	for i := n - 1; i >= 0 && front == 0; i-- {
+		front = heights[i]
+	}
+	stackHeight := front + peek*float32(max(0, n-1))
+	var offset float32
+	for i := n - 1; i >= 0; i-- {
+		depth := float32(n - 1 - i)
+		pose := ui.Pose{Y: -offset}
+		offset += heights[i] + gap
+		if depth > 0 && !expanded {
+			pose = ui.Pose{Y: -peek * depth, Scale: 1 - .05*depth}
+			if front > 0 {
+				roots[i].Height(front)
+			}
+		}
+		roots[i].AnimatePose(pose, spring)
+	}
+	if expanded {
+		stackHeight = max(0, offset-gap)
+	}
+	stack.Height(stackHeight)
+}
 
 // activeTab 返回顶栏该高亮的 tab。
 //
@@ -1524,10 +1658,10 @@ func (a *App) platformTabs(c *ui.Context) {
 							if idx == selected {
 								ico = iconStarFilled
 							}
-							components.Icon(c, ico).FontSize(14).TextColor(col)
+							ui.Icon(c, ico).FontSize(14).TextColor(col)
 							return
 						}
-						txt := components.Text(c, t.label).FontSize(theme.TextSM).TextColor(col)
+						txt := ui.Text(c, t.label).FontSize(theme.TextSM).TextColor(col)
 						if idx == selected {
 							txt.FontWeight(600)
 						} else {
@@ -1559,7 +1693,7 @@ func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
 		if hovered {
 			col = theme.TextPrimary
 		}
-		components.Icon(c, ico).FontSize(18).TextColor(col)
+		ui.Icon(c, ico).FontSize(18).TextColor(col)
 	})
 }
 
@@ -1616,7 +1750,7 @@ func (a *App) caption(c *ui.Context, ico *ui.SVG, label string, danger bool, on 
 				col = theme.TextPrimary
 			}
 		}
-		components.Icon(c, ico).FontSize(16).TextColor(col)
+		ui.Icon(c, ico).FontSize(16).TextColor(col)
 		pressDim(c, down, theme.RadiusFull)
 	})
 }

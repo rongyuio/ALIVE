@@ -5,6 +5,20 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [docs/conventions/release.md](docs/conventions/release.md)。
 
+## 0.2.15
+
+### 优化
+
+**界面里的基础控件改为项目自研实现。** 开关、滑杆、取色面板、屏蔽词输入、通知、对话框这些控件以前来自第三方组件库，现在换回项目自己的实现。外观和操作都保持不变：位置、尺寸、配色与交互和上一版一致。
+
+### 安装
+
+下载 `alive-setup-0.2.15-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.2.14
 
 ### 修复

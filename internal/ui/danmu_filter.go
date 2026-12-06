@@ -5,19 +5,20 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
 
 	"alive/internal/theme"
 )
 
-// 过滤面板的尺寸。宽度和弹幕设置面板对齐（232）；标签区最高 168，
-// 词多了在面板里滚，不把浮层顶出窗口。
-const danmuFilterMaxH float32 = 168
+// 过滤面板的尺寸。宽度和弹幕设置面板对齐（232）；输入框 34 高，
+// 列表最高 168——词多了在面板里滚，不把浮层顶出窗口。
+const (
+	danmuFilterMaxH float32 = 168
+)
 
 // danmuFilterButton 是控制台里的弹幕过滤入口（漏斗图标）。
 //
 // 只有点击才开，不做 hover 打开：面板里有输入框，指针路过就弹出来会打断
-// 正在打字的操作，也不像个能久留的面板。关闭交给 Popover 自己处理——
+// 正在打字的操作，也不像个能久留的面板。关闭交给 PopoverBase 自己处理——
 // 点面板外面、按 Esc、再点一次按钮都收得回去。
 func (a *App) danmuFilterButton(c *ui.Context) {
 	btn := ui.Box(c).Size(30, 30).Center().Cursor(ui.CursorPointer).Label("弹幕屏蔽")
@@ -27,7 +28,7 @@ func (a *App) danmuFilterButton(c *ui.Context) {
 	col := playerIconColor(btn, a.DanmuFilterOpen)
 	btn.Children(func() { danmuTVIcon(c, iconDanmuBadgeFilter, col, col) })
 
-	components.Popover(c, btn, &a.DanmuFilterOpen, func(panel ui.Element) {
+	ui.PopoverBase(c, btn, &a.DanmuFilterOpen, func(panel ui.Element) {
 		panel.Width(danmuPanelW).Padding(14, 16, 14, 16).Radius(16).
 			Border(1, theme.MediaHair).
 			Shadow(0, 18, 40, 0, theme.MediaShadow).
@@ -38,18 +39,12 @@ func (a *App) danmuFilterButton(c *ui.Context) {
 			ui.Column(c).Gap(12).Children(func() {
 				a.danmuFilterHeader(c)
 				// 输入框与已加的词语合成一个标签输入：回车 / 逗号 / 失焦提交，
-				// 点药丸上的叉删除，去重忽略大小写（tag_input.go:176 的
-				// slices.IndexFunc + EqualFold）——和原来 addDanmuFilter 那套
-				// 「同一个词不重复加」是同一条规则，只是搬进了组件。
-				//
-				// 词多的时候在面板里滚：TagInput 自己不限高，套一层 Scroll
-				// 才顶得住长列表。
-				components.ScrollView(c, components.ScrollViewOptions{}).FillWidth().MaxHeight(danmuFilterMaxH).
+				// 点药丸上的叉删除，去重忽略大小写。词多时在面板里滚。
+				ui.Scroll(c).FillWidth().MaxHeight(danmuFilterMaxH).
 					TrackScroll(&a.danmuFilterScroll).Children(func() {
-					tag := components.TagInput(c, &a.DanmuFilters)
-					tag.Label("弹幕屏蔽词").Placeholder("输入关键词，回车添加")
+					tag, changed := danmuTagInput(c, &a.DanmuFilters, "弹幕屏蔽词", "输入关键词，回车添加")
 					tag.Background(theme.MediaRow).Border(1, theme.MediaRowLine)
-					if tag.Changed() {
+					if *changed {
 						a.markDirty()
 					}
 				})
@@ -60,9 +55,9 @@ func (a *App) danmuFilterButton(c *ui.Context) {
 
 func (a *App) danmuFilterHeader(c *ui.Context) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		components.Text(c, "屏蔽词").FontSize(theme.TextXS).FontWeight(600).
+		ui.Text(c, "屏蔽词").FontSize(theme.TextXS).FontWeight(600).
 			TextColor(theme.MediaText).Grow(1)
-		components.Text(c, fmt.Sprintf("%d 个", len(a.DanmuFilters))).
+		ui.Text(c, fmt.Sprintf("%d 个", len(a.DanmuFilters))).
 			FontSize(theme.Text2XS).TextColor(theme.Accent)
 	})
 }

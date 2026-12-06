@@ -42,7 +42,6 @@ var (
 	// defaultDocs 是组件 README：只验反引号里的路径与行号。
 	defaultDocs = []string{
 		"doc/reference/mygo.md",
-		"doc/reference/onevra.md",
 		"internal/playback/README.md",
 		"third_party/mpv/README.md",
 	}
