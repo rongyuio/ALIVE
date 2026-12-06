@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
 
 	"alive/internal/theme"
 )
@@ -25,8 +25,9 @@ const (
 	// 颜色 / 描边的色块就是胶囊本身：38×24、圆角 8，颜色铺到边上。
 	// 不用 ui.ColorWell 的现成外观——它内部固定 36×20 的内芯，外面还带
 	// 4px padding 和 1px 边，塞进 38×24 时内芯比内容盒还大，色块会被挤歪。
-	danmuWellW float32 = 38
-	danmuWellH float32 = 24
+	danmuWellW       float32 = 38
+	danmuWellH       float32 = 24
+	danmuWellChecker float32 = 6
 )
 
 // danmuSettingsButton 是控制台里的弹幕设置入口。
@@ -35,6 +36,11 @@ const (
 // 操作，也不像个能久留的面板。关闭交给 PopoverBase——点面板外面、按 Esc、
 // 再点一次按钮都收得回去。清晰度 / 线路那两个是纯选项列表，仍然是 hover。
 func (a *App) danmuSettingsButton(c *ui.Context) {
+	// 面板关着时取色浮层也一起收掉：它挂在面板子树里，留着开关状态，
+	// 下次打开面板会先莫名弹出一个取色器。
+	if !a.DanmuSettingsOpen {
+		a.DanmuColorOpen, a.DanmuStrokeOpen = false, false
+	}
 	// 和其它控制条按钮同一套：30×30 无底色，只变色
 	btn := ui.Box(c).Size(30, 30).Center().Cursor(ui.CursorPointer).Label("弹幕设置")
 	if btn.Clicked() {
@@ -43,7 +49,7 @@ func (a *App) danmuSettingsButton(c *ui.Context) {
 	col := playerIconColor(btn, a.DanmuSettingsOpen)
 	btn.Children(func() { danmuTVIcon(c, iconDanmuBadgeSettings, col, col) })
 
-	components.Popover(c, btn, &a.DanmuSettingsOpen, func(panel ui.Element) {
+	ui.PopoverBase(c, btn, &a.DanmuSettingsOpen, func(panel ui.Element) {
 		panel.Width(danmuPanelW).Padding(14, 16, 14, 16).Radius(16).
 			Border(1, theme.MediaHair).
 			Shadow(0, 18, 40, 0, theme.MediaShadow).
@@ -52,8 +58,8 @@ func (a *App) danmuSettingsButton(c *ui.Context) {
 		panel = mediaPanel(c, panel)
 		panel.Children(func() {
 			ui.Column(c).Gap(12).Children(func() {
-				a.danmuColorRow(c, "颜色", &a.DanmuColor)
-				a.danmuColorRow(c, "描边", &a.DanmuStroke)
+				a.danmuColorRow(c, "颜色", &a.DanmuColor, &a.DanmuColorOpen)
+				a.danmuColorRow(c, "描边", &a.DanmuStroke, &a.DanmuStrokeOpen)
 				a.danmuSwitchRow(c, "彩色弹幕", &a.DanmuColorful)
 				a.danmuSliderRow(c, "字体", fmt.Sprintf("%.0fpx", a.DanmuFont),
 					float64(a.DanmuFont), 14, 30, 2, func(v float64) {
@@ -85,44 +91,57 @@ func danmuRow(c *ui.Context) ui.Element {
 }
 
 func danmuLabel(c *ui.Context, text string) ui.Element {
-	return components.Text(c, text).FontSize(theme.TextXS).
+	return ui.Text(c, text).FontSize(theme.TextXS).
 		TextColor(theme.White.Alpha(danmuLabelAlp))
 }
 
-func (a *App) danmuColorRow(c *ui.Context, label string, color *ui.Color) {
+func (a *App) danmuColorRow(c *ui.Context, label string, color *ui.Color, open *bool) {
 	row := danmuRow(c)
 	row.Children(func() {
 		danmuLabel(c, label).Grow(1)
-		a.danmuColorWell(c, label, color)
+		a.danmuColorWell(c, label, color, open)
 	})
 }
 
 // danmuColorWell 是「颜色」「描边」右侧的色块：38×24 的胶囊铺满颜色，
-// 点一下弹 Onevra 的取色面板。
+// 点一下在下方开 ui.ColorPicker。
 //
-// 尺寸和圆角仍然按这里的规格给：components.ColorPicker 的默认是
-// t.Space(12)×t.Space(8) = 48×32、圆角 t.Radius/2 = 6（color.go:331），
-// 文档说 Size/Border/Radius/Padding 都可以在返回的元素上定制，所以
-// 38×24 与 RadiusXS 是盖得回去的。
-//
-// 盖不回去的有两处，都记在这里：
-//   - 内芯那个 Box 的圆角写死 t.Radius/2（color.go:339），外壳 8 内芯 6；
-//   - 棋盘格是「白 + RGB(205,205,205)」（color.go:311-318），原来是
-//     「白 + 黑 12%」。
-//
-// 描边还是用 danmuWellRing 按色块亮度算一次传进去：组件只在构造时收一个
-// Border，不给每帧重算的出口。
-//
-// Padding(0) 是必须的：ColorPicker 自带 Padding(t.Space(1)) = 4（color.go:331），
-// 那是给 48×32 的默认尺寸留的气口。缩到 38×24 之后它还留着，四周各吃掉 4，
-// 色块只剩 30×16，看着就是个没填满的方块。
-func (a *App) danmuColorWell(c *ui.Context, label string, color *ui.Color) {
-	well := components.ColorPicker(c, color)
-	well.Size(danmuWellW, danmuWellH).Padding(0).Radius(theme.RadiusXS).
-		Border(1, danmuWellRing(*color)).Label(label)
-	if well.Changed() {
-		a.markDirty()
+// 外观自己画，只有取色器还用 MyGo 的 ui.ColorPicker：ColorWell 的内芯
+// 写死 36×20，再加 4px padding 和 1px 边，比这里 38×24 的容器还大，
+// 内芯会被顶出容器，颜色也填不满。
+func (a *App) danmuColorWell(c *ui.Context, label string, color *ui.Color, open *bool) {
+	well := ui.Box(c).Size(danmuWellW, danmuWellH).Radius(theme.RadiusXS).
+		Focusable().Cursor(ui.CursorPointer).
+		Label(label).Role(ui.RoleColorWell)
+	inner := c.Theme().Radius / 2
+	well.Draw(func(p *ui.Painter, r ui.Rect) {
+		// 棋盘格垫底：描边色可能带 alpha，没有它看不出深浅。不透明的颜色
+		// 会把格子全盖住，那就不画。
+		if color.A < 255 {
+			danmuWellCheckers(p, r, inner)
+		}
+		p.Fill(r, *color, inner)
+		// Stroke 本来就画在矩形内侧，必须用同一个 r 和同一个半径：
+		// 手动内缩再减半径会让两条弧线对不齐，圆角上多出一圈错位的
+		// 描边（高 DPI 下看着是一排小点）。
+		p.Stroke(r, danmuWellRing(*color), inner, 1)
+	})
+	if well.Clicked() {
+		*open = !*open
 	}
+	ui.PopoverBase(c, well, open, func(panel ui.Element) {
+		t := c.Theme()
+		panel.Column().Padding(t.Space(4)).Gap(t.Space(3)).Margin(t.Space(1), 0, 0, 0).
+			Radius(t.Radius*1.5).
+			Material(glass.Glass{Tint: t.Background.Alpha(.92)}).
+			TextColor(t.Text).Border(1, t.Border).
+			Shadow(0, t.Space(1), t.Space(4), 0, ui.RGBA(0, 0, 0, .14)).
+			Padding(t.Space(3)).MaxWidthPercent(100)
+		_, changed := danmuColorView(c, color)
+		if *changed {
+			a.markDirty()
+		}
+	})
 }
 
 // danmuWellRing 返回色块那圈 1px 描边。
@@ -139,38 +158,77 @@ func danmuWellRing(c ui.Color) ui.Color {
 	return theme.MediaTrackFill
 }
 
-// danmuSwitchRow 是一行开关。
-//
-// 开关交给 components.Switch。尺寸拿不到 34×18 —— 它锚在
-// t.Space(10)/t.Space(5)，也就是 40×20（compact 是 30×16），而这两个值只在
-// switch.go:58-69 内部算轨道与拇指行程，SwitchOptions 只有 HideLabel 和
-// Compact 两个开关，没有尺寸出口。拇指也从 14 圆点变成 1.3 倍高的胶囊。
-//
-// 换来的是真的开关语义：ui.SwitchBase 带 Focusable 和 RoleSwitch，
-// 键盘 Space/Enter 能切；原来这颗 Box 既进不了 Tab，读屏也只当它是分组。
-func (a *App) danmuSwitchRow(c *ui.Context, label string, on *bool) {
-	row := danmuRow(c)
-	row.Children(func() {
-		danmuLabel(c, label).Grow(1)
-		// Switch 在构造期就把值写回 *on，所以比前后即可 —— 它返回的外层
-		// Row 拿不到 Changed（那个标记挂在内层的 SwitchBase 上）。
-		before := *on
-		components.Switch(c, on, label, components.SwitchOptions{HideLabel: true})
-		if *on != before {
-			a.markDirty()
+// danmuWellCheckers 是色块底下的灰白棋盘格。
+func danmuWellCheckers(p *ui.Painter, r ui.Rect, radius float32) {
+	p.Fill(r, theme.White, radius)
+	p.Clip(r, radius, func() {
+		for y, row := r.Y, 0; y < r.Y+r.H; y, row = y+danmuWellChecker, row+1 {
+			for x, col := r.X, 0; x < r.X+r.W; x, col = x+danmuWellChecker, col+1 {
+				if (row+col)%2 == 0 {
+					continue
+				}
+				p.Fill(ui.Rect{X: x, Y: y,
+					W: min(danmuWellChecker, r.X+r.W-x),
+					H: min(danmuWellChecker, r.Y+r.H-y)}, ui.RGB(205, 205, 205), 0)
+			}
 		}
 	})
 }
 
-// danmuSliderRow 是一行滑杆：标题 + 右侧当前值 + 轨道。
+func (a *App) danmuSwitchRow(c *ui.Context, label string, on *bool) {
+	row := danmuRow(c)
+	row.Children(func() {
+		danmuLabel(c, label).Grow(1)
+		t := c.Theme()
+		w, h := t.Space(10), t.Space(5)
+		in := t.Space(0.5)
+		kh := h - 2*in
+		kw := 1.3 * kh
+		travel := w - 2*in - kw
+
+		value := *on
+		sw := ui.SwitchBase(c, &value).Size(w, h).Radius(h / 2).Label(label)
+		if value != *on {
+			*on = value
+			a.markDirty()
+			sw.SetChanged()
+		}
+		sw.Checked(*on)
+		pos := sw.AnimateTo("knob", boolToFloat(*on),
+			ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseInOut})
+		off := t.Border.Mix(t.Text, 0.15)
+		sw.Background(off.Mix(t.Accent, pos))
+		_, _, held := sw.Dragged()
+		grow := sw.Animate(0, boolToFloat(held && !sw.IsDisabled()), 150*time.Millisecond)
+		sw.Draw(func(p *ui.Painter, r ui.Rect) {
+			cx := r.X + in + kw/2 + pos*travel
+			cy := r.Y + r.H/2
+			k := ui.Rect{
+				X: cx - kw*(1+0.15*grow)/2, Y: cy - kh*(1+0.15*grow)/2,
+				W: kw * (1 + 0.15*grow), H: kh * (1 + 0.15*grow),
+			}
+			rad := min(k.W, k.H) / 2
+			p.Shadow(k, rad, 0, 1.5, 7, 0, ui.RGBA(0, 0, 0, .1))
+			p.Fill(k, theme.White, rad)
+		})
+	})
+}
+
+func boolToFloat(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// danmuSliderRow 是一行滑杆：标题 + 右侧当前值 + 4px 轨道（accent 进度 + 白色拇指）。
 //
-// 行为仍然来自 ui.SliderBase（拖动、方向键、Home/End、Step 吸附、
-// role=slider 与 aria-valuenow），components.Slider 的单值路径就是
-// ui.SliderBase(c,value,lo,hi).Step(o.Step)（slider.go:92），没有另起一套。
+// 滑杆本身用 MyGo 的 ui.SliderBase——「没有外观的滑杆」（third_party/mygo/ui/base.go:182）。
+// 拖动、方向键、Home/End、Step 吸附、以及无障碍树里的 role=slider 和
+// aria-valuemin/valuemax/valuenow 全由它提供，外观仍然自己画。
 //
-// 外观换成 Onevra 的：宽 180 照旧，但轨道画在 r.Y+t.Space(2.5) = +10
-// （slider.go:127），拇指是 20×16 的胶囊而不是 14 圆点，最小宽 80
-// （slider.go:98）。原来那条「4px 轨道 + 白色圆拇指」的自绘没有了。
+// 这里原来是手搓的 4px Box + Label：屏幕上看着一模一样，读屏只会念「字体」，
+// 念不出 20px，方向键按了也没反应——和音量条当年那个坑是同一个。
 func (a *App) danmuSliderRow(c *ui.Context, label, value string, cur, lo, hi, step float64, set func(float64)) {
 	row := ui.Column(c).Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH).
 		Gap(danmuRowGap).Radius(danmuRowRad).
@@ -179,13 +237,57 @@ func (a *App) danmuSliderRow(c *ui.Context, label, value string, cur, lo, hi, st
 	row.Children(func() {
 		ui.Row(c).FillWidth().Children(func() {
 			danmuLabel(c, label).Grow(1)
-			components.Text(c, value).FontSize(theme.TextXS).TextColor(theme.Accent)
+			ui.Text(c, value).FontSize(theme.TextXS).TextColor(theme.Accent)
 		})
 
 		// 局部副本：控件通过指针写回的写法见 views.md，值变了才回写模型。
 		v := cur
-		track := components.Slider(c, &v, lo, hi, components.SliderOptions{Step: step})
-		track.Width(danmuSliderW).Label(label)
+		t := c.Theme()
+		thumbW, thumbH := t.Space(5), t.Space(4)
+		track := ui.SliderBase(c, &v, lo, hi).Step(step).
+			Width(danmuSliderW).Height(t.Space(7)).PaddingX(thumbW / 2).FocusRing(false).Label(label)
+		_, _, held := track.Dragged()
+		grow := float32(0)
+		if held && !track.IsDisabled() {
+			grow = track.Animate(0, 1, 150*time.Millisecond)
+		}
+		focus := track.FocusVisible()
+		track.Draw(func(p *ui.Painter, r ui.Rect) {
+			frac := float32(0)
+			if hi > lo {
+				frac = float32(max(0, min(1, (v-lo)/(hi-lo))))
+			}
+			h, cy := t.Space(1), r.Y+t.Space(2.5)
+			tx, tw := r.X+thumbW/2, max(float32(0), r.W-thumbW)
+			x1 := tx + tw*frac
+			p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: tw, H: h}, t.Border, h/2)
+			if x1 > tx {
+				p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: x1 - tx, H: h}, t.Accent, h/2)
+			}
+			// 刻度：步数太多就不画点，吸附不变。
+			if step > 0 && hi > lo {
+				count := float64(int((hi - lo) / step))
+				if count < 61 {
+					for i := 0; i <= int(count); i++ {
+						x := tx + tw*float32((lo+float64(i)*step-lo)/(hi-lo))
+						p.Fill(ui.Rect{
+							X: x - t.Space(0.25), Y: cy + t.Space(3),
+							W: t.Space(0.5), H: t.Space(0.5),
+						}, t.Border, t.Space(0.25))
+					}
+				}
+			}
+			k := ui.Rect{
+				X: x1 - thumbW*(1+0.35*grow)/2, Y: cy - thumbH*(1+0.35*grow)/2,
+				W: thumbW * (1 + 0.35*grow), H: thumbH * (1 + 0.35*grow),
+			}
+			rad := min(k.W, k.H) / 2
+			p.Shadow(k, rad, 0, 1.5, 7, 0, ui.RGBA(0, 0, 0, .1))
+			p.Fill(k, theme.White, rad)
+			if focus {
+				p.FocusRing(k, [4]float32{rad, rad, rad, rad})
+			}
+		})
 		if track.Changed() {
 			set(v)
 			a.markDirty()

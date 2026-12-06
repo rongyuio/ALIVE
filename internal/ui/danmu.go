@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
 
 	"alive/internal/images"
 	"alive/internal/live"
@@ -514,7 +513,7 @@ func (a *App) danmuLayer(c *ui.Context) {
 
 			if d.imageOnly() {
 				if src := images.Image(c, d.Emotes[0].URL, imgW); src != nil {
-					components.Image(c, src).Size(imgW, imgH).
+					ui.Image(c, src).Size(imgW, imgH).
 						Opacity(a.DanmuOpacity).
 						Absolute().Left(x).Top(y)
 				}
@@ -531,7 +530,7 @@ func (a *App) danmuLayer(c *ui.Context) {
 				continue
 			}
 
-			components.Text(c, d.Text).FontSize(a.DanmuFont).FontWeight(700).
+			ui.Text(c, d.Text).FontSize(a.DanmuFont).FontWeight(700).
 				TextColor(fg).
 				TextStroke(1, a.DanmuStroke).
 				SingleLine().Opacity(a.DanmuOpacity).
