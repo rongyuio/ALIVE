@@ -8,9 +8,10 @@
 //   - 唯一脱敏出口，URL query、token、用户名目录不会原样落盘；
 //   - 有界队列 + 单写 goroutine：解析、脱敏、编码和文件 I/O 都在写线程上，
 //     调用方只付一次拷贝入队；
-//   - 最近 512 行常驻内存并定期写 recent-<run>.log，崩溃/卡死时仍有上下文；
-//   - 未捕获的 panic 由 debug.SetCrashOutput 写到 crash-<run>.log（就绪后装，
-//     见 InstallCrash）。
+//   - 最近 512 行常驻内存，卡死探针直接取一份（hang-<run>-<stamp>.log）；
+//   - 未捕获的 panic 由 debug.SetCrashOutput 追加到本次的主日志末尾（就绪后
+//     装，见 InstallCrash）——崩溃栈就在出事那股日志的尾巴上，不需要第二个
+//     文件，也就不会每次运行都留一个空的 crash 文件。
 //
 // 落点由 internal/appdir 定，走 MyGo 的 PathLogs：dev 构建写 <name> Dev 那一套，
 // 和正式版分开。
@@ -44,10 +45,13 @@ import (
 
 const (
 	defaultMaxBytes = int64(8 << 20)
-	defaultKeep     = 5
+	// 保留最近 7 天的运行产物，另外按 50 组封顶。只按次数计数是不够的：
+	// 开发期一天重启四五次，第五次就把上午的日志滚掉了，而「今天出过几次」
+	// 正是日志该能回答的问题之一。
+	defaultKeepDays = 7
+	defaultKeepMax  = 50
 	queueSize       = 4096
 	ringSize        = 512
-	recentEvery     = 2 * time.Second
 )
 
 type sink struct {
@@ -66,7 +70,8 @@ type sink struct {
 	log atomic.Pointer[zerolog.Logger]
 
 	maxBytes int64
-	keep     int
+	keepAge  time.Duration
+	keepMax  int
 
 	mu     sync.Mutex
 	closed atomic.Bool
@@ -77,14 +82,6 @@ type sink struct {
 	ring    *ring
 
 	rot *rotator
-
-	recentPath string
-	stopRecent chan struct{}
-	recentDone chan struct{}
-	// recentMu 让 ticker 和 Close 不会同时写同一个 .tmp 再 rename。
-	recentMu sync.Mutex
-
-	crashPath string
 }
 
 var current atomic.Pointer[sink]
@@ -145,13 +142,11 @@ func Setup() (string, error) {
 		components: parseComponents(os.Getenv("ALIVE_LOG_COMPONENTS")),
 		logMygo:    os.Getenv("ALIVE_LOG_MYGO") != "",
 		maxBytes:   int64(envInt("ALIVE_LOG_MAX_MB", int(defaultMaxBytes>>20))) << 20,
-		keep:       envInt("ALIVE_LOG_KEEP", defaultKeep),
+		keepAge:    time.Duration(envInt("ALIVE_LOG_KEEP_DAYS", defaultKeepDays)) * 24 * time.Hour,
+		keepMax:    envInt("ALIVE_LOG_KEEP_MAX", defaultKeepMax),
 		queue:      make(chan []byte, queueSize),
 		done:       make(chan struct{}),
 		ring:       newRing(ringSize),
-		stopRecent: make(chan struct{}),
-		recentDone: make(chan struct{}),
-		recentPath: filepath.Join(dir, "recent-"+run+".log"),
 	}
 	if lvl, ok := diag.ParseLevel(os.Getenv("ALIVE_LOG_LEVEL")); ok {
 		s.level.Store(int32(lvl))
@@ -166,8 +161,7 @@ func Setup() (string, error) {
 
 	current.Store(s)
 	go s.runWriter()
-	go s.runRecent()
-	prune(dir, s.keep, path)
+	prune(dir, s.keepAge, s.keepMax, path)
 	// MyGo 走标准库 log，plugins/video 走 slog。两者都不会自己找到这个文件，
 	// 必须在这里接进来——换 zerolog 时漏掉这一步，mpv 的警告和帧统计就只剩
 	// stderr，而双击启动的 GUI 进程没有 stderr。
@@ -177,19 +171,20 @@ func Setup() (string, error) {
 		Str(diag.Path, path).
 		Str(diag.LevelKey, Level().String()).
 		Int64("max_bytes", s.maxBytes).
-		Int("keep", s.keep).
+		Str("keep_age", s.keepAge.String()).
+		Int("keep_max", s.keepMax).
 		Str("components", strings.Join(componentList(s.components), ",")).
 		Msg("日志就绪")
 
 	return path, nil
 }
 
-// InstallCrash 把未捕获的 panic 写到本次运行的 crash-<run>.log。
+// InstallCrash 把未捕获的 panic 追加到本次运行的主日志末尾。
 //
 // 必须在 App.WhenReady 之后装，不能跟 Setup 一起：MyGo 自 v0.11 起在 App.Run
 // 一开头就把崩溃写给 <logs>/crash.log（third_party/mygo/crash.go），而 Setup
-// 跑在 Run 之前——早装一步就被框架那份盖掉，正式版的黑匣子从 crash-<run>.log
-// 变成一份跨运行追加、1 MB 到顶就重来的流水账（约定的是前者）。
+// 跑在 Run 之前——早装一步就被框架那份盖掉，崩溃栈会跑到一份跨运行追加、
+// 1 MB 到顶就重来的流水账里。
 // 就绪之前崩的那一小段仍归框架那份 crash.log，所以 support bundle 也收它。
 func InstallCrash() {
 	if s := current.Load(); s != nil {
@@ -264,7 +259,7 @@ func Recent() []string {
 	return nil
 }
 
-// Close 刷完队列、写好 recent、关掉文件。进程退出时不必调，测试里要。
+// Close 刷完队列、关掉文件。进程退出时不必调，测试里要。
 func Close() {
 	s := current.Swap(nil)
 	if s == nil {
@@ -280,12 +275,7 @@ func Close() {
 	s.closed.Store(true)
 	close(s.queue)
 	s.mu.Unlock()
-	// 先等 writer 把队列刷完，再停 recent。反过来的话 ticker 可能正卡在
-	// flushRecent 里，和最后的刷写抢同一个 .tmp。
 	<-s.done
-	close(s.stopRecent)
-	<-s.recentDone
-	_ = s.flushRecent()
 	_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
 	s.rot.close()
 	restoreStd()
@@ -404,61 +394,28 @@ func (s *sink) consume(raw []byte) {
 	s.rot.write(b)
 }
 
-func (s *sink) runRecent() {
-	defer close(s.recentDone)
-	t := time.NewTicker(recentEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-t.C:
-			_ = s.flushRecent()
-		case <-s.stopRecent:
-			return
-		}
+// installCrash 把未捕获的 panic 追加到主日志末尾，并让 rotator 在轮转后回来
+// 重装一次：轮转会把主日志改名成 <run>.1.log，崩溃发生时的那个 fd 仍指着
+// 改名前的 inode，不重装的话栈会落进一份已经轮出去的文件里。
+func (s *sink) installCrash() {
+	if s.setCrashOutput() != nil {
+		return
 	}
+	s.rot.setOnRotate(s.setCrashOutput)
 }
 
-// flushRecent 把最近 N 行写成单独的黑匣子文件。崩溃时主日志可能还没刷，
-// 这份文件是「出事前最后两秒」的唯一现场。
-func (s *sink) flushRecent() error {
-	s.recentMu.Lock()
-	defer s.recentMu.Unlock()
-
-	lines := s.ring.snapshot()
-	if len(lines) == 0 {
-		return nil
-	}
-	data := []byte(strings.Join(lines, ""))
-	const cap = 256 << 10
-	if len(data) > cap {
-		// 从尾部切会落在某一行中间：活下来的第一行就是半条 JSON，读侧只能
-		// 丢掉。往后找到第一个换行，保证每一行都是完整的。
-		cut := data[len(data)-cap:]
-		if i := bytes.IndexByte(cut, '\n'); i >= 0 {
-			cut = cut[i+1:]
-		}
-		data = cut
-	}
-	tmp := s.recentPath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+// setCrashOutput 拿一个主日志的独立 fd 交给 runtime。SetCrashOutput 自己会
+// dup，这份句柄可以直接关。
+//
+// 独立文件曾经是 crash-<run>.log：一次运行绝大多数时候根本不崩，那个文件却
+// 每次都要建，用户目录里那堆 0 字节 crash 就是这么来的。
+func (s *sink) setCrashOutput() error {
+	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.recentPath)
-}
-
-func (s *sink) installCrash() {
-	path := filepath.Join(s.dir, "crash-"+s.run+".log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return
-	}
-	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
-		_ = f.Close()
-		return
-	}
-	// SetCrashOutput 复制了文件描述符，调用方可以立刻关。
-	_ = f.Close()
-	s.crashPath = path
+	defer func() { _ = f.Close() }()
+	return debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
 // ---------------------------------------------------------------- ring
@@ -503,6 +460,16 @@ type rotator struct {
 	path string
 	n    int64
 	max  int64
+	// onRotate 在每次成功轮转后调用，把指向旧文件的句柄重装一遍。
+	onRotate func() error
+}
+
+// setOnRotate 装轮转后的回调。installCrash 是在 writer 已经跑起来之后才装
+// 的，所以要经锁；读它的 rotateLocked 也持同一把锁。
+func (r *rotator) setOnRotate(fn func() error) {
+	r.mu.Lock()
+	r.onRotate = fn
+	r.mu.Unlock()
 }
 
 func newRotator(f *os.File, path string, max int64) *rotator {
@@ -551,6 +518,9 @@ func (r *rotator) rotateLocked() {
 		return
 	}
 	r.f, r.n = f, 0
+	if r.onRotate != nil {
+		_ = r.onRotate()
+	}
 	marker := fmt.Sprintf("time=%s level=INFO msg=日志轮转 event=%s file=%s\n",
 		time.Now().Format(time.RFC3339Nano), diag.EvLogRotate, filepath.Base(backup))
 	if n, err := f.WriteString(marker); err == nil {
@@ -623,53 +593,104 @@ func sizeOf(f *os.File) int64 {
 	return 0
 }
 
-// prune 按类别保留最近 keep 份运行产物。按修改时间排序，当前文件永远保留。
+// prune 按「类别 + 一次运行」清理旧产物。
 //
-// 只清 alive-*.log 是不够的：recent、crash、hang（含 minidump）、trace、pprof
-// 都是一次运行留下的证据，哪一类不清理都会随运行次数无限长下去。类别与命名
-// 由 diag.Artifacts 一处给出，支持包那边读的是同一张表。
-func prune(dir string, keep int, current string) {
-	if keep < 1 {
-		keep = 1
+// 保留取两条规则的并集：
+//   - 最近 keepAge 内的组全留。按次数单独计数不够——开发期一天重启四五次，
+//     第五次就把上午的日志滚掉了，而「今天出过几次」正是日志该回答的问题；
+//   - 最新的 keepMax 组。时间那条只在运行稀疏时起作用，高频重启靠它封顶。
+//
+// 同一次运行落下的文件一起活、一起走：以前是按类别各留几份，同一次运行的几个
+// 文件在同一个池子里各自排序、各自淘汰，于是留下过没有主日志可配的孤儿。
+//
+// 只清 alive-*.log 是不够的：crash、hang（含 minidump）、trace、pprof、导出的
+// 诊断包都是一次运行留下的证据，哪一类不清理都会随次数无限长下去。类别与
+// 命名由 diag.Artifacts 一处给出，支持包那边读的是同一张表。
+func prune(dir string, keepAge time.Duration, keepMax int, current string) {
+	if keepMax < 1 {
+		keepMax = 1
+	}
+	now := time.Now()
+	currentRun := ""
+	if a, run := diag.ArtifactOf(filepath.Base(current)); a != nil {
+		currentRun = run
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	type fileInfo struct {
-		name string
-		mod  time.Time
+	type runGroup struct {
+		run   string
+		mod   time.Time
+		paths []string
 	}
-	groups := map[string][]fileInfo{}
+	groups := map[string][]*runGroup{}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
 		}
-		n := e.Name()
-		kind := diag.ArtifactKind(n)
-		if kind == "" {
+		name := e.Name()
+		path := filepath.Join(dir, name)
+		a, run := diag.ArtifactOf(name)
+		if a == nil {
+			continue
+		}
+		if a.Obsolete {
+			// 当前版本不再产生、也不会再读的文件：清掉，别让它躺在目录里。
+			remove(path)
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		groups[kind] = append(groups[kind], fileInfo{filepath.Join(dir, n), info.ModTime()})
-	}
-	for _, files := range groups {
-		sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-		kept := 0
-		for _, f := range files {
-			if f.name == current {
-				kept++
-				continue
-			}
-			if kept >= keep {
-				_ = os.Remove(f.name)
-				continue
-			}
-			kept++
+		// 崩溃栈已经并进主日志，空 crash 文件只是壳。有内容的那份是真崩过。
+		if a.Kind == "crash" && run != "" && info.Size() == 0 {
+			remove(path)
+			continue
 		}
+		if run == "" {
+			run = name // 跨运行的整名产物，自己一组
+		}
+		var g *runGroup
+		for _, c := range groups[a.Kind] {
+			if c.run == run {
+				g = c
+				break
+			}
+		}
+		if g == nil {
+			g = &runGroup{run: run}
+			groups[a.Kind] = append(groups[a.Kind], g)
+		}
+		g.paths = append(g.paths, path)
+		if info.ModTime().After(g.mod) {
+			g.mod = info.ModTime()
+		}
+	}
+	for _, list := range groups {
+		sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
+		seen := 0
+		for _, g := range list {
+			if g.run == currentRun {
+				continue // 正在写的这次永远保留，也不占配额
+			}
+			seen++
+			if now.Sub(g.mod) <= keepAge || seen <= keepMax {
+				continue
+			}
+			for _, p := range g.paths {
+				remove(p)
+			}
+		}
+	}
+}
+
+// remove 删一个过期产物。删不掉要落一句：以前这里是 `_ =`，结果是该清的
+// 没清，而目录里那堆文件谁也不知道为什么清不掉。
+func remove(path string) {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "alive: 清理旧日志失败: %v\n", err)
 	}
 }
 

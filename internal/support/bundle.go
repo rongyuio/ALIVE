@@ -117,44 +117,76 @@ func Bundle(opts Options) (string, error) {
 	return opts.Out, nil
 }
 
-// collect 选最近几次运行的日志和最新的辅助证据。
+// collect 选最近几次运行的产物：同一次运行的文件要么都进包，要么都不进。
+//
+// 覆盖哪几次运行由主日志决定，其余类别只补属于这几次的现场。按类别各自截断
+// 的话，包里会出现「主日志是这次、崩溃现场是四次之前」这种没法配对的组合，
+// 而支持包唯一要回答的问题就是「那次运行出了什么」。本机自用的产物（自己
+// 导出的诊断包）和旧版本遗留的命名都不进包。
 func collect(dir string, keepRun int) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	type item struct {
-		path string
-		mod  time.Time
+	type entryGroup struct {
+		run   string
+		loose bool // 跨运行的整名产物，不受覆盖范围限制
+		mod   time.Time
+		paths []string
 	}
-	byKind := map[string][]item{}
+	byKind := map[string][]*entryGroup{}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
 		}
 		name := e.Name()
-		kind := diag.ArtifactKind(name)
-		if kind == "" {
+		a, run := diag.ArtifactOf(name)
+		if a == nil || a.Local || a.Obsolete {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		byKind[kind] = append(byKind[kind], item{path: filepath.Join(dir, name), mod: info.ModTime()})
+		var g *entryGroup
+		for _, c := range byKind[a.Kind] {
+			if c.run == run {
+				g = c
+				break
+			}
+		}
+		if g == nil {
+			g = &entryGroup{run: run}
+			if run == "" {
+				g.loose, g.run = true, name
+			}
+			byKind[a.Kind] = append(byKind[a.Kind], g)
+		}
+		g.paths = append(g.paths, filepath.Join(dir, name))
+		if info.ModTime().After(g.mod) {
+			g.mod = info.ModTime()
+		}
 	}
+
+	runs := byKind["run"]
+	sort.Slice(runs, func(i, j int) bool { return runs[i].mod.After(runs[j].mod) })
+	kept := make(map[string]bool, len(runs))
 	var out []string
+	for i, g := range runs {
+		if i >= keepRun {
+			break
+		}
+		kept[g.run] = true
+		out = append(out, g.paths...)
+	}
 	for kind, list := range byKind {
-		sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
-		limit := keepRun
-		if kind != "run" {
-			limit = 5
+		if kind == "run" {
+			continue
 		}
-		if len(list) > limit {
-			list = list[:limit]
-		}
-		for _, it := range list {
-			out = append(out, it.path)
+		for _, g := range list {
+			if g.loose || kept[g.run] {
+				out = append(out, g.paths...)
+			}
 		}
 	}
 	sort.Strings(out)

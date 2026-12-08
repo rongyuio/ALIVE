@@ -268,12 +268,25 @@ type Artifact struct {
 	Name   string
 	Prefix string
 	Suffix string
+	// Obsolete 为真表示当前版本已经不再产生这类文件，只等清理——它们还躺在
+	// 旧版本写过的目录里，不认出来就会被永久当成「不是我们的文件」。
+	Obsolete bool
+	// Rotated 为真表示这个类别会轮转出 `<run>.N` 备份：那属于同一次运行，
+	// 不该在保留配额里另算一格。
+	Rotated bool
+	// Local 为真表示这个类别只在本机有用、不进支持包。
+	Local bool
 }
 
 // Artifacts 是日志目录里可能出现的运行产物。
 var Artifacts = []Artifact{
-	{Kind: "run", Prefix: "alive-", Suffix: ".log"},
-	{Kind: "recent", Prefix: "recent-", Suffix: ".log"},
+	{Kind: "run", Prefix: "alive-", Suffix: ".log", Rotated: true},
+	// recent-<run>.log 是主日志尾巴 256 KiB 的复本。主日志本来就逐行直接写
+	// 文件句柄，recent 每 2 秒才刷一次，比它更滞后——它救不了主日志救不了的
+	// 东西，只让每次运行多落一份近全等的文件。落盘已取消，这批只等清理。
+	{Kind: "recent", Prefix: "recent-", Suffix: ".log", Obsolete: true},
+	// 崩溃栈现在追加进 alive-<run>.log（见 applog.sink.installCrash），这一份
+	// 只剩旧版本留下的记录：有内容的是真崩过，按运行保留。
 	{Kind: "crash", Prefix: "crash-", Suffix: ".log"},
 	// 框架在 App 就绪前接住的那段崩溃写的是这一份（见 applog.InstallCrash）。
 	{Kind: "crash", Name: "crash.log"},
@@ -281,22 +294,51 @@ var Artifacts = []Artifact{
 	{Kind: "hang", Prefix: "hang-", Suffix: ".dmp"},
 	{Kind: "trace", Prefix: "trace-", Suffix: ".out"},
 	{Kind: "profile", Prefix: "cpu-", Suffix: ".pprof"},
+	// 诊断包导在日志目录里（ui/exportDiagnostics），名字不带 run。它自己就是
+	// 一份支持包，再装进支持包只是把同一个 zip 存两遍。
+	{Kind: "bundle", Prefix: "bundle-", Suffix: ".zip", Local: true},
 }
 
-// ArtifactKind 报告这个名字属于哪一类产物；认不出返回空串。
-func ArtifactKind(name string) string {
-	for _, a := range Artifacts {
+// ArtifactOf 报告这个名字属于哪一类产物、属于哪一次运行。认不出返回 nil。
+//
+// run 是 Prefix 与 Suffix 之间那一段；整名匹配的产物（crash.log）跨运行
+// 存在，这个位置返回空串。
+func ArtifactOf(name string) (*Artifact, string) {
+	for i := range Artifacts {
+		a := &Artifacts[i]
 		if a.Name != "" {
 			if name == a.Name {
-				return a.Kind
+				return a, ""
 			}
 			continue
 		}
+		if len(name) <= len(a.Prefix)+len(a.Suffix) {
+			continue
+		}
 		if strings.HasPrefix(name, a.Prefix) && strings.HasSuffix(name, a.Suffix) {
-			return a.Kind
+			run := name[len(a.Prefix) : len(name)-len(a.Suffix)]
+			if a.Rotated {
+				run = stripBackup(run)
+			}
+			return a, run
 		}
 	}
-	return ""
+	return nil, ""
+}
+
+// stripBackup 剥掉轮转备份的 `.N` 后缀：alive-<run>.1.log 是 alive-<run> 那
+// 一次运行轮出来的，分组时要和它算同一份。
+func stripBackup(run string) string {
+	i := strings.LastIndexByte(run, '.')
+	if i <= 0 || i == len(run)-1 {
+		return run
+	}
+	for _, c := range run[i+1:] {
+		if c < '0' || c > '9' {
+			return run
+		}
+	}
+	return run[:i]
 }
 
 // Ref 是一行日志的关联坐标。空字段不写。
