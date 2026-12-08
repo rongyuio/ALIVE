@@ -24,7 +24,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 动 triage 标签 | [docs/agents/triage-labels.md](docs/agents/triage-labels.md) |
 | 起一个领域词、或要推翻一条既有决定 | [docs/agents/domain.md](docs/agents/domain.md)（`GLOSSARY.md` 按需创建） |
 
-`third_party/mygo` 是本地分支，不是上游原样：升级它（`0.x` 的 minor bump 也算）之前读 [doc/reference/mygo.md](doc/reference/mygo.md)。技能随 CLI 版本走，`make install-skills` 更新 `.agents/skills` 并按它生成 `.claude/skills` 副本——升级时漏了这一步，构建不会红，只有 agent 会读到过期的规矩，所以这件事由 `make skills-check` 盯着。
+`third_party/mygo` 是本地分支，不是上游原样：升级它（`0.x` 的 minor bump 也算）之前读 [doc/reference/mygo.md](doc/reference/mygo.md)。技能随 CLI 版本走，`make install-skills` 更新 `.agents/skills`——升级时漏了这一步，构建不会红，只有 agent 会读到过期的规矩，所以这件事由 `make skills-check` 盯着。
 
 某个 API 在钉住的版本（见 `go.mod`）里有没有、签名是什么：读 `third_party/mygo/ui/` 的源码或 `go doc`，别按上游文档写。
 

@@ -10,10 +10,6 @@
 // CLI 自己在一个临时目录里写一遍，再拿它当基准逐文件比。抄一份映射就是等它漂，
 // 漂了的表现是「装完还是红」。
 //
-// 另一半：Claude Code 只从 .claude/skills 发现项目技能，读不到 .agents/skills，
-// 也没有「再加一个技能根」的设置。.claude/skills/<name>/SKILL.md 是派生产物，
-// 逐字节复制自 .agents；本工具重新生成再比对，`-write` 写出来（make install-skills）。
-//
 // 用法（仓库根）：go run ./tools/skillscheck
 package main
 
@@ -42,7 +38,6 @@ var handAuthored = map[string]bool{"mygo-automation": true}
 
 func main() {
 	root := flag.String("root", ".", "仓库根")
-	write := flag.Bool("write", false, "按 .agents/skills 重新生成 .claude/skills 指针")
 	flag.Parse()
 
 	tmp, err := os.MkdirTemp("", "skillscheck-")
@@ -63,26 +58,16 @@ func main() {
 		fail(err)
 	}
 
-	skillProblems, skills, err := checkClaudeSkills(*root, *write)
-	if err != nil {
-		fail(err)
-	}
-	problems = append(problems, skillProblems...)
-
 	if len(problems) > 0 {
 		fmt.Printf("%d 处不通过：\n", len(problems))
 		for _, p := range problems {
 			fmt.Println("  -", p)
 		}
-		fmt.Println("\n技能与 CLI 不一致，或缺 .claude 副本：跑 `make install-skills`" +
-			"（更新 .agents/skills，并按它重新生成 .claude/skills）。" +
+		fmt.Println("\n技能与钉住的 CLI 写出来的不一致：跑 `make install-skills` 更新 .agents/skills。" +
 			"判据在 tools/skillscheck——别在别处另写一份。")
 		os.Exit(1)
 	}
-	if *write {
-		fmt.Printf("已按 .agents/skills 生成 %d 份 .claude 副本\n", skills)
-	}
-	fmt.Printf("skills-check ok：%d 个技能文件与钉住的 MyGo 逐字节一致，%d 份 .claude 副本与 .agents 逐字节一致\n", files, skills)
+	fmt.Printf("skills-check ok：%d 个技能文件与钉住的 MyGo 逐字节一致\n", files)
 }
 
 func fail(err error) {
@@ -161,92 +146,6 @@ func compare(bundle, installed string) ([]string, int, error) {
 
 	sort.Strings(problems)
 	return problems, files, nil
-}
-
-// claudeSkills 读出 .agents/skills 下每份技能应有的 .claude 副本内容。
-// source 只有 .agents 一份；.claude/skills 是生成目录，逐字节复制。
-func claudeSkills(root string) (map[string][]byte, error) {
-	agents := filepath.Join(root, ".agents", "skills")
-	entries, err := os.ReadDir(agents)
-	if errors.Is(err, fs.ErrNotExist) {
-		return map[string][]byte{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	skills := map[string][]byte{}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		src, err := os.ReadFile(filepath.Join(agents, name, "SKILL.md"))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // 没有 SKILL.md 的目录不是技能
-		}
-		if err != nil {
-			return nil, err
-		}
-		skills[name] = src
-	}
-	return skills, nil
-}
-
-// checkClaudeSkills 把 .claude/skills 当派生产物验：它是 .agents/skills 的逐字节
-// 副本，缺一份、内容不一致、多出一份没有 source 的技能，都算红。write 为真时写出来。
-//
-// Claude Code 只从 .claude/skills 发现项目技能，读不到 .agents/skills；它也没有
-// 「再加一个技能根」的设置。副本由 make install-skills 从 .agents 重新生成，
-// 所以正文仍然只有那一份 source，漂了会被这里逐字节抓住。
-func checkClaudeSkills(root string, write bool) ([]string, int, error) {
-	skills, err := claudeSkills(root)
-	if err != nil {
-		return nil, 0, err
-	}
-	claude := filepath.Join(root, ".claude", "skills")
-
-	var problems []string
-	for name, want := range skills {
-		path := filepath.Join(claude, name, "SKILL.md")
-		if write {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return nil, 0, err
-			}
-			if err := os.WriteFile(path, want, 0o644); err != nil {
-				return nil, 0, err
-			}
-		}
-		got, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			problems = append(problems, ".claude/skills/"+name+"/SKILL.md：缺 .claude 副本，跑 make install-skills 生成")
-			continue
-		}
-		if err != nil {
-			return nil, 0, err
-		}
-		if !bytes.Equal(got, want) {
-			problems = append(problems, ".claude/skills/"+name+"/SKILL.md：与 .agents/skills/"+name+"/SKILL.md 不一致，跑 make install-skills 重新生成")
-		}
-	}
-
-	entries, err := os.ReadDir(claude)
-	if errors.Is(err, fs.ErrNotExist) {
-		entries = nil
-	} else if err != nil {
-		return nil, 0, err
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if _, ok := skills[name]; !ok {
-			problems = append(problems, ".claude/skills/"+name+"：没有对应的 .agents 技能；这个目录是生成的，不手写")
-		}
-	}
-
-	sort.Strings(problems)
-	return problems, len(skills), nil
 }
 
 // skillDirs 列一个技能根下的一级目录名。
