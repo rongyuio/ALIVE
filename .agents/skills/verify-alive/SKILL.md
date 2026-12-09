@@ -72,7 +72,7 @@ mygo-automation screenshot .tmp/e2e/<名字>.png
 
 ## Evidence
 
-证据落 `.tmp/e2e/`——和 socket 同一个目录，`docs/conventions/artifacts.md` 定下的唯一位置。**cleanup 不许删它**。
+证据落 `.tmp/e2e/`——和 socket 同一个目录，`doc/conventions/artifacts.md` 定下的唯一位置。**cleanup 不许删它**。
 
 一次合格的证明有两样：
 

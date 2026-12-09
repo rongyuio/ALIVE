@@ -429,7 +429,7 @@ func TestSecretsRed(t *testing.T) {
 
 func TestSecretsIgnoresProseMention(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "docs/conventions/boundaries.md", "密钥形态（`sk-`、`ghp_`、私钥块）由 make rules-check 扫。\n")
+	writeFile(t, root, "doc/conventions/boundaries.md", "密钥形态（`sk-`、`ghp_`、私钥块）由 make rules-check 扫。\n")
 	got, err := checkSecrets(root)
 	if err != nil {
 		t.Fatal(err)

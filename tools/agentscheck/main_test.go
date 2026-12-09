@@ -52,7 +52,7 @@ func TestAppendixSplitAcrossFiles(t *testing.T) {
 | 视觉令牌只有一个来源 | ` + "`internal/theme/theme.go:1「Package theme 是全部视觉令牌的唯一来源」`" + ` |
 `
 
-	got := newChecker(root).checkAppendixSet([]doc{{"AGENTS.md", agents}, {"docs/conventions/ui.md", rules}})
+	got := newChecker(root).checkAppendixSet([]doc{{"AGENTS.md", agents}, {"doc/conventions/ui.md", rules}})
 	if len(got) != 0 {
 		t.Fatalf("拆开后不该报：%v", got)
 	}

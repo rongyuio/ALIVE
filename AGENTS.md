@@ -13,12 +13,12 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 碰 MyGo 的代码，或要判断「框架允不允许」 | [third_party/mygo/AGENTS.md](third_party/mygo/AGENTS.md) |
 | 查框架的细节：某个控件怎么写、布局、渲染、分发 | [third_party/mygo/docs/README.md](third_party/mygo/docs/README.md) |
 | 第一次改代码或写测试 | `.agents/skills/mygo-maintenance/SKILL.md` |
-| 改 `internal/ui` | [docs/conventions/ui.md](docs/conventions/ui.md) |
-| 写测试、跑 e2e | [docs/conventions/testing.md](docs/conventions/testing.md) |
-| 碰路径、打包、写日志、动 `.gitignore` | [docs/conventions/artifacts.md](docs/conventions/artifacts.md) |
-| 加依赖、动 `third_party`、碰密钥、判断新代码该放哪个包 | [docs/conventions/boundaries.md](docs/conventions/boundaries.md) |
-| 提分支、写提交信息、交活 | [docs/conventions/delivery.md](docs/conventions/delivery.md) |
-| 打 tag、写更新说明、发布 release | [docs/conventions/release.md](docs/conventions/release.md) |
+| 改 `internal/ui` | [doc/conventions/ui.md](doc/conventions/ui.md) |
+| 写测试、跑 e2e | [doc/conventions/testing.md](doc/conventions/testing.md) |
+| 碰路径、打包、写日志、动 `.gitignore` | [doc/conventions/artifacts.md](doc/conventions/artifacts.md) |
+| 加依赖、动 `third_party`、碰密钥、判断新代码该放哪个包 | [doc/conventions/boundaries.md](doc/conventions/boundaries.md) |
+| 提分支、写提交信息、交活 | [doc/conventions/delivery.md](doc/conventions/delivery.md) |
+| 打 tag、写更新说明、发布 release | [doc/conventions/release.md](doc/conventions/release.md) |
 | review | [CODING_STANDARDS.md](CODING_STANDARDS.md) |
 
 `third_party/mygo` 是本地分支，不是上游原样：升级它（`0.x` 的 minor bump 也算）之前读 [doc/reference/mygo.md](doc/reference/mygo.md)。技能随 CLI 版本走，`make install-skills` 更新 `.agents/skills`——升级时漏了这一步，构建不会红，只有 agent 会读到过期的规矩，所以这件事由 `make skills-check` 盯着。
@@ -51,7 +51,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 | 不许进结构体字段、包变量、goroutine | `third_party/mygo/docs/ui/views.md:18「Keep build values out of app state and background work.」` |
 | 持久的只有三样 | `third_party/mygo/docs/ui/migration.md:99「Store ui.Handle instead of an element」` |
 | 只有 Windows | `tools/rulescheck/rules.go:100「只有 Windows 是目标平台：我们的代码里不留别的平台的分支」` |
-| 没有 cgo | `docs/conventions/boundaries.md:39「挡住 import "C" 的不是它，是编译器」` |
+| 没有 cgo | `doc/conventions/boundaries.md:39「挡住 import "C" 的不是它，是编译器」` |
 | 交活的判据是 `make check` 绿 | `Makefile:155「check: fmt-check vet lint agents-check skills-check rules-check commit-msg test race build」` |
 | 判据只写在这些工具里 | `Makefile:15-16「判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck」` |
 | 技能随 CLI 版本走 | `tools/skillscheck/main.go:3「技能跟着 CLI 版本走」` |

@@ -28,7 +28,7 @@
 
 ## 一次发版
 
-一个提交做两件事：`mygo.json` 的 `version` 改成新版本，`CHANGELOG.md` 加 `## <版本号>` 一节。走 PR（和 `docs/conventions/delivery.md` 的一任务一分支一致），`make check` 绿了合进 main。
+一个提交做两件事：`mygo.json` 的 `version` 改成新版本，`CHANGELOG.md` 加 `## <版本号>` 一节。走 PR（和 `doc/conventions/delivery.md` 的一任务一分支一致），`make check` 绿了合进 main。
 
 然后 tag 打在 main 上那个提交：
 

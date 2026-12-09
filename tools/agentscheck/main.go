@@ -31,12 +31,12 @@ import (
 var (
 	// defaultProse 是带出处表的规则文档：每份各带自己那张表。
 	defaultProse = []string{
-		"docs/conventions/ui.md",
-		"docs/conventions/testing.md",
-		"docs/conventions/artifacts.md",
-		"docs/conventions/boundaries.md",
-		"docs/conventions/delivery.md",
-		"docs/conventions/release.md",
+		"doc/conventions/ui.md",
+		"doc/conventions/testing.md",
+		"doc/conventions/artifacts.md",
+		"doc/conventions/boundaries.md",
+		"doc/conventions/delivery.md",
+		"doc/conventions/release.md",
 		"CODING_STANDARDS.md",
 	}
 	// defaultDocs 是组件 README：只验反引号里的路径与行号。
