@@ -22,93 +22,24 @@ func newChecker(root string) *checker {
 	return &checker{root: root, mygo: filepath.Join(root, "third_party", "mygo")}
 }
 
-// 出处表拆到另一份文件里之后，判据必须仍然成立——这就是集合化这一票的
-// 全部要求：以前只认 AGENTS.md，拆完文档就验不到了。
-func TestAppendixSplitAcrossFiles(t *testing.T) {
+// help 是自述：Makefile 里有、help 里没有的目标必须红，否则菜单迟早过期。
+func TestMakeTargetNotInHelp(t *testing.T) {
 	root := t.TempDir()
-	writeAB(t, root, "third_party/mygo/docs/ui/views.md",
-		"# Views\n\nEach ui.Element value belongs to one build pass.\n")
-	writeAB(t, root, "internal/theme/theme.go",
-		"// Package theme 是全部视觉令牌的唯一来源\npackage theme\n")
+	writeAB(t, root, "Makefile", `define HELP_TEXT
+用法：make <target>
 
-	agents := `# AGENTS.md
+alpha               列出来的目标
+endef
 
-构建值是临时的，不许进结构体字段。
+alpha:
+	@true
 
-## 出处
-
-| 正文里的规矩 | 一手出处 |
-|---|---|
-| 构建值是临时的 | ` + "`third_party/mygo/docs/ui/views.md:3「Each ui.Element value belongs to one build pass.」`" + ` |
-`
-	rules := `# UI 规矩
-
-视觉令牌只有一个来源。
-
-## 出处
-
-| 规矩 | 一手出处 |
-|---|---|
-| 视觉令牌只有一个来源 | ` + "`internal/theme/theme.go:1「Package theme 是全部视觉令牌的唯一来源」`" + ` |
-`
-
-	got := newChecker(root).checkAppendixSet([]doc{{"AGENTS.md", agents}, {"doc/conventions/ui.md", rules}})
-	if len(got) != 0 {
-		t.Fatalf("拆开后不该报：%v", got)
-	}
-}
-
-// 反例：把一条左栏文字从正文里删掉，判据必须红。一条永不红的表检查
-// 就是一份没人维护的旧菜单。
-func TestAppendixLeftColumnGone(t *testing.T) {
-	root := t.TempDir()
-	writeAB(t, root, "third_party/mygo/docs/ui/views.md",
-		"# Views\n\nEach ui.Element value belongs to one build pass.\n")
-
-	agents := `# AGENTS.md
-
-正文里没有那句话了。
-
-## 出处
-
-| 正文里的规矩 | 一手出处 |
-|---|---|
-| 构建值是临时的 | ` + "`third_party/mygo/docs/ui/views.md:3「Each ui.Element value belongs to one build pass.」`" + ` |
-`
-	got := newChecker(root).checkAppendixSet([]doc{{"AGENTS.md", agents}})
-	if len(got) != 1 || !strings.Contains(got[0], "出处表的左栏在正文里找不到") {
-		t.Fatalf("want 1 处「左栏找不到」，got %v", got)
-	}
-}
-
-// 引用对不上也必须红：出处那一栏不是装饰，它要真的指到那几行。
-func TestAppendixQuoteMismatch(t *testing.T) {
-	root := t.TempDir()
-	writeAB(t, root, "internal/theme/theme.go",
-		"// Package theme 是全部视觉令牌的唯一来源\npackage theme\n")
-
-	agents := `# AGENTS.md
-
-视觉令牌只有一个来源。
-
-## 出处
-
-| 正文里的规矩 | 一手出处 |
-|---|---|
-| 视觉令牌只有一个来源 | ` + "`internal/theme/theme.go:1「这句话根本不在文件里」`" + ` |
-`
-	got := newChecker(root).checkAppendixSet([]doc{{"AGENTS.md", agents}})
-	if len(got) != 1 || !strings.Contains(got[0], "出处对不上") {
-		t.Fatalf("want 1 处「出处对不上」，got %v", got)
-	}
-}
-
-// 集合里一份带表的文件都没有，是错——AGENTS.md 至少要有一份自己的表。
-func TestAppendixMissingEverywhere(t *testing.T) {
-	root := t.TempDir()
-	got := newChecker(root).checkAppendixSet([]doc{{"a.md", "# 没有表\n"}})
-	if len(got) != 1 || !strings.Contains(got[0], "找不到") {
-		t.Fatalf("want 1 处「找不到」，got %v", got)
+beta:
+	@true
+`)
+	got := newChecker(root).checkMakeTargets()
+	if len(got) != 1 || !strings.Contains(got[0], "没进 help") {
+		t.Fatalf("want 1 处「没进 help」，got %v", got)
 	}
 }
 

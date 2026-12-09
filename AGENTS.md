@@ -35,24 +35,9 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 
 ## 门
 
-`make check` 挨个跑：`fmt-check`、`vet`、`lint`、`agents-check`、`skills-check`、`rules-check`、`commit-msg`、`test`、`race`、`build`——最后一项是能成包，打包坏了不该等到打 tag 才发现。它和 [.github/workflows/check.yml](.github/workflows/check.yml) 逐 step 对应，改一边就同步另一边。
+`make check` 挨个跑：`fmt-check`、`vet`、`lint`、`agents-check`、`skills-check`、`rules-check`、`commit-msg`、`test`，最后是 `heavy`（`race` + `build`）——打包坏了不该等到打 tag 才发现。CI 跑的就是这一条命令；这次交付只改了 Markdown 时，`heavy` 按改动范围自己跳过。
 
-判据只写在这些工具里，别处不再写第二份：分叉的症状是「本地过了，CI 红」。哪条工具管哪件事，review 时看 [CODING_STANDARDS.md](CODING_STANDARDS.md) 那张表。
+判据只写在这些工具里，别处不再写第二份：分叉的症状是「本地过了，CI 红」。哪条工具管哪件事，review 时读 [CODING_STANDARDS.md](CODING_STANDARDS.md)。
 
 命令不用背，`make help` 是菜单。
 
-## 出处
-
-这张表和上面每条规矩是一对：改一条规矩 = 改它所在的那段正文 + 改这里对应的一行。走散 `make agents-check` 就跑红。
-
-| 正文里的规矩 | 一手出处 |
-|---|---|
-| 构建值是临时的 | `third_party/mygo/docs/ui/views.md:12「Each ui.Element value belongs to one build pass.」` |
-| 不许进结构体字段、包变量、goroutine | `third_party/mygo/docs/ui/views.md:18「Keep build values out of app state and background work.」` |
-| 持久的只有三样 | `third_party/mygo/docs/ui/migration.md:99「Store ui.Handle instead of an element」` |
-| 只有 Windows | `tools/rulescheck/rules.go:100「只有 Windows 是目标平台：我们的代码里不留别的平台的分支」` |
-| 没有 cgo | `doc/conventions/boundaries.md:39「挡住 import "C" 的不是它，是编译器」` |
-| 交活的判据是 `make check` 绿 | `Makefile:155「check: fmt-check vet lint agents-check skills-check rules-check commit-msg test race build」` |
-| 判据只写在这些工具里 | `Makefile:15-16「判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck」` |
-| 技能随 CLI 版本走 | `tools/skillscheck/main.go:3「技能跟着 CLI 版本走」` |
-| 命令不用背，`make help` 是菜单 | `Makefile:1「所有门都在这里，make help 是菜单」` |
