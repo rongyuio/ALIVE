@@ -54,7 +54,8 @@ func tidy(out, up string) string {
 		out = strings.ReplaceAll(out, `"`+up+sep, "")
 		out = strings.ReplaceAll(out, up+sep, "")
 	}
-	return strings.ReplaceAll(out, `"`, "")
+	out = strings.ReplaceAll(out, `"`, "")
+	return strings.ReplaceAll(out, `\`, "/")
 }
 
 func output(name string, args ...string) (string, error) {

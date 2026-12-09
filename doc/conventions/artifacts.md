@@ -59,7 +59,7 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 
 为什么不是 MyGo 的「native libraries of packages」：那个机制只能吃一个文件的 URL，
 而 mpv 只发整个包的——取包、验包、抽单文件只能在我们这头。细节在
-[third_party/mpv/README.md](../third_party/mpv/README.md)。
+[third_party/mpv/README.md](../../third_party/mpv/README.md)。
 
 ## .gitignore 的判据
 

@@ -61,7 +61,7 @@ clean               删 build/（字面量，没有变量可拼错）
 
 检查：CI 跑的就是 `make check` 这一条
 check               全部：fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
-                   heavy 是 race + build；这次交付只改了 Markdown 时它自己跳过
+                   heavy 是 race + build；改动只有 Markdown 时它自己跳过
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
@@ -192,11 +192,12 @@ race:
 	@go run ./tools/buildkit preflight -tool gcc
 	@$(RACE_CMD)
 
-# check 里的两条重门。只改文档时它们证明不了任何东西，由 buildkit 按改动范围
-# 跳过；判不出来（没有 git / main）就照常跑。
-heavy: $(MPV_DLL)
+# check 里的两条重门。改动只有 Markdown 时它们证明不了任何东西，由 buildkit 按
+# 改动范围跳过；判不出来（没有 git / main）就照常跑。打包的前置留在 build 自己
+# 身上，跳过时不该顺手拉一次 libmpv。
+heavy:
 	@go run ./tools/buildkit when-code -- $(RACE_CMD)
-	@go run ./tools/buildkit when-code -- $(BUILD_CMD)
+	@go run ./tools/buildkit when-code -- $(MAKE) --no-print-directory build
 
 # 判据：文档里反引号标出的路径/符号要真实，`make <target>` 要真实，make help 与
 # 目标集双向一致。集合里有哪些文档只写在 tools/agentscheck 的 -prose / -docs

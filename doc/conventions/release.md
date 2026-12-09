@@ -37,7 +37,7 @@ git tag v0.2.5
 git push origin v0.2.5
 ```
 
-tag 必须逐字等于 `v` 加 `mygo.json` 的 `version`。[.github/workflows/release.yml](.github/workflows/release.yml) 在构建前校验这一条，对不上一个字节都不建。没有这道闸时，错 tag 会把产物发到另一个版本号下面——`mygo build` 认的是配置里的版本，不是触发它的 tag。
+tag 必须逐字等于 `v` 加 `mygo.json` 的 `version`。[.github/workflows/release.yml](../../.github/workflows/release.yml) 在构建前校验这一条，对不上一个字节都不建。没有这道闸时，错 tag 会把产物发到另一个版本号下面——`mygo build` 认的是配置里的版本，不是触发它的 tag。
 
 版本号里带 `-` 的（如 `0.3.0-beta.1`）由 `mygo build` 自己按预发布发布，只有开了预发布的客户端会收到。
 

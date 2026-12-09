@@ -35,7 +35,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 
 ## 门
 
-`make check` 挨个跑：`fmt-check`、`vet`、`lint`、`agents-check`、`skills-check`、`rules-check`、`commit-msg`、`test`，最后是 `heavy`（`race` + `build`）——打包坏了不该等到打 tag 才发现。CI 跑的就是这一条命令；这次交付只改了 Markdown 时，`heavy` 按改动范围自己跳过。
+`make check` 挨个跑：`fmt-check`、`vet`、`lint`、`agents-check`、`skills-check`、`rules-check`、`commit-msg`、`test`，最后是 `heavy`（`race` + `build`）——打包坏了不该等到打 tag 才发现。CI 跑的就是这一条命令；改动只有 Markdown 时，`heavy` 自己跳过。
 
 判据只写在这些工具里，别处不再写第二份：分叉的症状是「本地过了，CI 红」。哪条工具管哪件事，review 时读 [CODING_STANDARDS.md](CODING_STANDARDS.md)。
 

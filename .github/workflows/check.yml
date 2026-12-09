@@ -57,7 +57,7 @@ jobs:
           Invoke-WebRequest "https://github.com/golangci/golangci-lint/releases/download/v$v/$zip" -OutFile $zip
           Expand-Archive $zip -DestinationPath .tmp\golangci
           "$PWD\.tmp\golangci\golangci-lint-$v-windows-amd64" | Out-File -Append $env:GITHUB_PATH
-          .tmp\golangci\golangci-lint-$v-windows-amd64\golangci-lint.exe --version
+          & "$PWD\.tmp\golangci\golangci-lint-$v-windows-amd64\golangci-lint.exe" --version
 
       # 提交信息的范围：PR 用它的 base，push 用 before；拿不到就看 HEAD。
       - name: Commit range
