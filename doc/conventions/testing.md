@@ -14,7 +14,7 @@ e2e 的驱动命令同理：先跑 `mygo-automation skills` 读那一版 CLI 自
 
 ### 时间只走 tt.Advance
 
-测试文件里出现 `time.Sleep` 会红：`make rules-check` 的 `test-no-sleep` 管着。`time.Now()` 不在此列——用真实时间戳搭 fixture 是正当的，靠它判断「时间过去了多久」才是不正当的，后者靠人眼。
+测试文件里不许 `time.Sleep`。`time.Now()` 不在此列——用真实时间戳搭 fixture 是正当的，靠它判断「时间过去了多久」才是不正当的，后者靠人眼。
 
 ### 真窗口 e2e
 
@@ -30,14 +30,7 @@ e2e 的驱动命令同理：先跑 `mygo-automation skills` 读那一版 CLI 自
 tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 ```
 
-**夹具别让 settle 跟着动画画满二十帧**。动画一关，`settle` 一两帧就停；不关它就会跟着动画画到二十帧。1280×800 的播放页每帧都要重算整窗那层模糊底，这一条把 `internal/ui` 的 `-race` 从 185s 压到 30s 以内（2026-12-01 实测）。
+**夹具别让 settle 跟着动画画满二十帧**。动画一关，`settle` 一两帧就停；不关它就会跟着动画画到二十帧。1280×800 的播放页每帧都要重算整窗那层模糊底——不关它，`internal/ui` 的 `-race` 会慢到没人愿意跑。
 
 反过来，验动画本身的那一类（有没有中间态、两块浮层是否同进同退）必须留着动画。`NewTester` 之后再用 `SetPreferences` 补不回来——它在 `NewTester` 的 settle 之后才生效，所以只能一开始就 `NewTesterWith`。
 
-## 出处
-
-| 规矩 | 一手出处 |
-|---|---|
-| 时间只走 tt.Advance | `tools/rulescheck/main.go:51「test-no-sleep」` |
-| 真窗口 e2e | `Makefile:124「e2e: $(MPV_DLL)」` |
-| 夹具只付判据要的那部分钱 | `third_party/mygo/docs/ui/testing.md:93-94「run the frames the view asks for until it asks for no more, or 20 of them」` |

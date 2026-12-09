@@ -3,7 +3,7 @@
 每版一节，标题就是 `## <版本号>`，和 `mygo.json` 的 `version` 逐字相同。
 
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
-规矩在 [docs/conventions/release.md](docs/conventions/release.md)。
+规矩在 [doc/conventions/release.md](doc/conventions/release.md)。
 
 ## 0.2.16
 

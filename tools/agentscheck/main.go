@@ -1,11 +1,8 @@
-// Command agentscheck 校验 AGENTS.md 里能被机器证明的那部分：
+// Command agentscheck 校验规矩文档里能被机器证明的那部分：
 //
 //  1. 正文里出现的每个 `make <target>` 都真的在 Makefile 里有；
 //  2. 每个反引号里的路径都存在，每个 `ui.X`/`mygo.X` 之类都是钉住版本里真实的导出名；
-//  3. §出处 那几张表：右栏 file:line「原话」必须真的落在那几行，左栏那句话必须仍然
-//     出现在集合里某份文件的正文中——表和正文不可能走散。表可以分散在多份文件里
-//     （AGENTS.md 与每份规则文档各带自己那张），判据认一个集合；
-//  4. make help 与 Makefile 的目标集双向一致：help 里列的必须真存在，真存在的必须
+//  3. make help 与 Makefile 的目标集双向一致：help 里列的必须真存在，真存在的必须
 //     在 help 里（或写进 `# INTERNAL:` 那行白名单）。help 是自述，不验就会骗人。
 //
 // doc/reference/ 下的文档只验路径与行号（文档会随代码漂，行号越界就报）。
@@ -25,18 +22,17 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 var (
-	// defaultProse 是带出处表的规则文档：每份各带自己那张表。
+	// defaultProse 是规矩文档：路径、符号与 make 目标都按同一套判据验。
 	defaultProse = []string{
-		"docs/conventions/ui.md",
-		"docs/conventions/testing.md",
-		"docs/conventions/artifacts.md",
-		"docs/conventions/boundaries.md",
-		"docs/conventions/delivery.md",
-		"docs/conventions/release.md",
+		"doc/conventions/ui.md",
+		"doc/conventions/testing.md",
+		"doc/conventions/artifacts.md",
+		"doc/conventions/boundaries.md",
+		"doc/conventions/delivery.md",
+		"doc/conventions/release.md",
 		"CODING_STANDARDS.md",
 	}
 	// defaultDocs 是组件 README：只验反引号里的路径与行号。
@@ -48,10 +44,10 @@ var (
 )
 
 func main() {
-	agents := flag.String("agents", "AGENTS.md", "主工程契约（必须含 ## 出处）")
 	// 这两份清单是「规矩住在哪」的唯一出处：Makefile 与 CI 都只是跑这一条命令，
 	// 不再各抄一份。加一份规则文档只改这里。
-	prose := flag.String("prose", strings.Join(defaultProse, ","), "一起校验的规则文档，逗号分隔；含 ## 出处 的连它那张表一起验")
+	agents := flag.String("agents", "AGENTS.md", "主工程契约")
+	prose := flag.String("prose", strings.Join(defaultProse, ","), "一起校验的规矩文档，逗号分隔")
 	docs := flag.String("docs", strings.Join(defaultDocs, ","), "跟着一起验的文档")
 	root := flag.String("root", ".", "仓库根")
 	mygo := flag.String("mygo", "third_party/mygo", "钉住的 MyGo 源码（相对 root）")
@@ -60,7 +56,7 @@ func main() {
 	c := &checker{root: *root, mygo: filepath.Join(*root, *mygo)}
 	var problems []string
 
-	var set []doc
+	seen := map[string]bool{}
 	for _, name := range append([]string{*agents}, splitList(*prose)...) {
 		if name == "" {
 			continue
@@ -70,17 +66,10 @@ func main() {
 			fmt.Println(err)
 			os.Exit(1)
 		}
-		set = append(set, doc{name: name, text: string(raw)})
-	}
-
-	// 判据对集合里每一份文件都成立：反引号里的路径要存在，说的 make 目标要真实。
-	seen := map[string]bool{}
-	for _, d := range set {
-		problems = append(problems, c.checkCommands(d.text, seen)...)
-		problems = append(problems, c.checkPathsAndSymbols(d.text)...)
+		problems = append(problems, c.checkCommands(string(raw), seen)...)
+		problems = append(problems, c.checkPathsAndSymbols(string(raw))...)
 	}
 	problems = append(problems, c.checkMakeTargets()...)
-	problems = append(problems, c.checkAppendixSet(set)...)
 	problems = append(problems, c.checkNoRedirect()...)
 
 	for _, d := range strings.Split(*docs, ",") {
@@ -102,17 +91,15 @@ func main() {
 		}
 		os.Exit(1)
 	}
-	fmt.Printf("agents-check ok：%d 条规矩有出处、%d 个引用立得住、%d 个路径/符号存在、"+
-		"%d 个 make 目标真实、%d 个目标与 help 对得上、%d 行没有重定向系统路径\n",
-		c.rules, c.cites, c.paths, c.makes, c.targets, c.clean)
+	fmt.Printf("agents-check ok：%d 个路径/符号存在、%d 个 make 目标真实、"+
+		"%d 个目标与 help 对得上、%d 行没有重定向系统路径\n",
+		c.paths, c.makes, c.targets, c.clean)
 }
 
 type checker struct {
 	root string
 	mygo string
 
-	rules   int
-	cites   int
 	paths   int
 	makes   int
 	targets int
@@ -121,8 +108,6 @@ type checker struct {
 }
 
 var (
-	// 出处列：`path:12-13「原话」`（缩写或完整路径都行）
-	citeRe  = regexp.MustCompile(`([A-Za-z0-9_./\-]+\.(?:md|go)|Makefile|\.gitignore):(\d+)(?:-(\d+))?「([^」]*)」`)
 	aliasRe = regexp.MustCompile("^\\|\\s*`([^`]+)`\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*$")
 	tickRe  = regexp.MustCompile("`([^`]+)`")
 	symRe   = regexp.MustCompile(`^([a-z][a-z0-9]*)\.([A-Z][A-Za-z0-9_]*)$`)
@@ -272,114 +257,6 @@ func (c *checker) checkPathsAndSymbols(text string) []string {
 		}
 		if !ok {
 			problems = append(problems, fmt.Sprintf("符号不存在：%s（包 %s 里没有导出 %s）", tok, sm[1], sm[2]))
-		}
-	}
-	return problems
-}
-
-// doc 是判据作用的一份文本：AGENTS.md 或某份规则文档。
-type doc struct {
-	name string
-	text string
-}
-
-// bodyOf 去掉 `## 出处` 之后的部分——表里的引用不是「正文」。
-func bodyOf(text string) string {
-	if i := strings.Index(text, "\n## 出处"); i >= 0 {
-		return text[:i]
-	}
-	return text
-}
-
-// appendixOf 取出 `## 出处` 那一节；没有这一节就返回 false（规则文档可以
-// 没有表，AGENTS.md 必须有一份——那份由集合里至少一份带表来保证）。
-func appendixOf(text string) ([]string, bool) {
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if strings.TrimSpace(l) == "## 出处" {
-			return lines[i:], true
-		}
-	}
-	return nil, false
-}
-
-// checkAppendixSet：§出处 那张表可能分散在多个文件里——AGENTS.md 与每份规则
-// 文档各带自己那张。判据不变：左栏那句话必须还出现在集合里某份文件的正文中，
-// 右栏的 file:line「原话」必须在那里立得住。表和正文走散，就跑红。
-func (c *checker) checkAppendixSet(set []doc) []string {
-	bodies := make([]string, 0, len(set))
-	hasAppendix := false
-	for _, d := range set {
-		bodies = append(bodies, bodyOf(d.text))
-		if _, ok := appendixOf(d.text); ok {
-			hasAppendix = true
-		}
-	}
-	if !hasAppendix {
-		return []string{"集合里找不到 `## 出处` 那一节"}
-	}
-	body := norm(strings.Join(bodies, " "))
-
-	var problems []string
-	for _, d := range set {
-		lines, ok := appendixOf(d.text)
-		if !ok {
-			continue
-		}
-		aliases := parseAliases(strings.Split(d.text, "\n"))
-		for _, l := range lines {
-			t := strings.TrimSpace(l)
-			if !strings.HasPrefix(t, "|") || strings.HasPrefix(t, "|---") {
-				continue
-			}
-			cells := strings.Split(t, "|")
-			if len(cells) < 3 {
-				continue
-			}
-			left, right := cells[1], cells[2]
-			if lt := strings.TrimSpace(left); lt == "正文里的规矩" || lt == "规矩" {
-				continue // 表头
-			}
-			if !strings.Contains(body, norm(left)) {
-				problems = append(problems, fmt.Sprintf("%s：出处表的左栏在正文里找不到：%q（表和正文走散了）", d.name, strings.TrimSpace(left)))
-				continue
-			}
-			c.rules++
-			found := false
-			for _, m := range citeRe.FindAllStringSubmatch(right, -1) {
-				ref, from, to, quote := m[1], m[2], m[3], m[4]
-				// 这一行确实带了 `file:line「原话」`，后面的失败各自单独报，
-				// 不再补一句「没有可验的引用」——两句话说的是同一件事。
-				found = true
-				target, ok := c.resolvePath(ref, aliases)
-				if !ok {
-					problems = append(problems, d.name+"：出处表的文件不存在："+ref)
-					continue
-				}
-				src, err := os.ReadFile(target)
-				if err != nil {
-					problems = append(problems, "读不了 "+target)
-					continue
-				}
-				srcLines := strings.Split(string(src), "\n")
-				a, _ := strconv.Atoi(from)
-				b := a
-				if to != "" {
-					b, _ = strconv.Atoi(to)
-				}
-				if a < 1 || b < a || b > len(srcLines) {
-					problems = append(problems, fmt.Sprintf("%s：出处行号越界：%s:%s-%s（该文件 %d 行）", d.name, ref, from, to, len(srcLines)))
-					continue
-				}
-				if !strings.Contains(norm(strings.Join(srcLines[a-1:b], " ")), norm(quote)) {
-					problems = append(problems, fmt.Sprintf("%s：出处对不上：%s:%s-%s 里没有 %q", d.name, ref, from, to, quote))
-					continue
-				}
-				c.cites++
-			}
-			if !found {
-				problems = append(problems, d.name+"：出处表的这一行没有可验的 `file:line「原话」`："+strings.TrimSpace(left))
-			}
 		}
 	}
 	return problems
@@ -594,15 +471,4 @@ func stripFences(s string) string {
 		}
 	}
 	return b.String()
-}
-
-// norm 去掉反引号、星号、各种引号和所有空白——跨行折行的同一句话（尤其中文）也能对上。
-func norm(s string) string {
-	r := strings.NewReplacer("`", "", "*", "", "\u2019", "'", "\u2018", "'", "\u201c", "\"", "\u201d", "\"")
-	return strings.Map(func(c rune) rune {
-		if unicode.IsSpace(c) {
-			return -1
-		}
-		return c
-	}, r.Replace(s))
 }

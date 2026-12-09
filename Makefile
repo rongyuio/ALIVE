@@ -3,8 +3,8 @@
 # 为什么 SHELL 是 sh：逻辑都在 tools/buildkit 的 Go 子命令里，recipe 只做一行
 # 薄封装。每行 recipe 仍各自一个进程，跨行状态不存在——需要多步的事写在 Go
 # 工具里。构建相关的常量（URL、哈希、lint 版本、socket 路径）各自只有一份：
-# socket 在本文件，lint 版本与 libmpv 的地址、两道 sha256 在 tools/buildkit
-#（CI 没有 make，两边要调同一条命令）。
+# socket 在本文件，lint 版本与 libmpv 的地址、两道 sha256 在 tools/buildkit。
+# CI 装一次 make 之后就只跑 `make check`，不再逐 step 抄这份清单。
 #
 # libmpv 从上游取，不从我们自己发的任何东西取：mpv 官方不发 Windows 二进制，
 # 第三方构建（shinchiro）只发整个 .7z，所以取包、验包、抽单文件这三步在我们
@@ -12,10 +12,10 @@
 # 打包时拷到 exe 旁边，`mygo dev` 拷进开发包，`go run` 下 PathResources 就是
 # 仓库的 resources/。运行时只听 PathResources 一个地方。
 #
-# 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，AGENTS.md 的出处与
+# 判据不在这里发明：gofmt 的检查域在 tools/gofmtcheck，规矩文档的路径与
 # make help 的自洽在 tools/agentscheck，技能与 CLI 版本的一致在 tools/skillscheck，
 # lint 版本在 tools/buildkit 的 lintVersion，本地与 CI 都问它要。
-# check 与 .github/workflows/check.yml 逐 step 对应，改一边就同步另一边。
+# CI 只跑 `make check`：本地与 CI 是同一条命令、同一份判据。
 
 SHELL := sh
 .SHELLFLAGS := -c
@@ -30,10 +30,14 @@ LINT_VERSION := $(shell go run ./tools/buildkit lint-version)
 
 E2E_SOCKET := .tmp/e2e/alive.sock
 
+# 重门的两条命令只写一处：race / build 与 heavy 都引用它们，手抄第二份就是分叉。
+RACE_CMD := go test -tags mock ./... -race -count=1
+BUILD_CMD := go tool mygo build -platform windows/amd64
+
 # recipe 的输出由 Go 工具写 UTF-8；中文说明留在注释与 HELP_TEXT 里。
 # HELP_TEXT 由 make 自己用 $(info) 写，不经过 shell。
 
-# INTERNAL: （暂无：本文件的每个目标都进了 help）
+# INTERNAL: heavy
 
 define HELP_TEXT
 用法：make <target>
@@ -52,18 +56,19 @@ e2e                 带 automation 插件的真窗口，socket 在 .tmp/e2e/aliv
 deps                从上游的 7z 取 libmpv-2.dll 到 resources/，验包与 DLL 两道 sha256
                    dev / e2e / build 缺库时会自己跑它，不用先记一条命令
 build               go tool mygo build -platform windows/amd64，出到 build/
-                   同时也是打包门的判据：check 的最后一步就是它
+                   也是 check 里的打包门：只改文档时按改动范围跳过
 clean               删 build/（字面量，没有变量可拼错）
 
-检查：与 .github/workflows/check.yml 逐 step 对应
-check               全部：fmt-check vet lint agents-check skills-check rules-check commit-msg test race build
+检查：CI 跑的就是 `make check` 这一条
+check               全部：fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
+                   heavy 是 race + build；改动只有 Markdown 时它自己跳过
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
 lint                golangci-lint，版本由 tools/buildkit 一处给出，本地与 CI 都问它要
 test                go test -tags mock ./... -count=1
 race                go test -tags mock -race（要 gcc：-race 要 cgo）
-agents-check        规矩文档集合的路径与出处，以及 make help 与目标集
+agents-check        规矩文档的路径/符号/命令，以及 make help 与目标集
 skills-check        技能与钉住的 CLI 写出来的一致，判据在 tools/skillscheck
 rules-check         可机械化的规矩：反向依赖、平台分支、落盘、密钥
 commit-msg          提交信息：type + 中文描述，判据在 tools/commitmsg
@@ -74,12 +79,13 @@ doctor              go tool mygo doctor：这台机器缺什么
 i18n-check          go tool mygo i18n check：目录里的 zh-Hans.json
 install-skills      按钉住的 MyGo CLI 更新 .agents/skills/
 migrate-ui          旧元素 API 迁移预览，不改文件
+fork-diff           本地 fork 与上游钉住版本的差异：逐文件状态 + 行数统计
 endef
 
 .PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
         deps build clean \
-        check fmt-check fmt vet lint test race agents-check skills-check rules-check commit-msg hooks \
-        doctor i18n-check install-skills migrate-ui
+        check fmt-check fmt vet lint test race heavy agents-check skills-check rules-check commit-msg hooks \
+        doctor i18n-check install-skills migrate-ui fork-diff
 
 # 用 $(info) 而不是 echo：define 里的多行文本当 shell 参数会被拆开、
 # 引号被吃掉（实测：换行变成两条语句）。$(info) 由 make 自己写 stdout，不经过 shell。
@@ -141,10 +147,10 @@ $(MPV_DLL):
 
 # 只发 Windows：界面是 D3D11，播放走 libmpv 的 DLL，别的平台没有意义。
 #
-# 这一步同时是打包门：check 的最后一项。它能过，就说明应用能成包、资源齐全、
+# 也是 check 里的打包门（heavy 的第二条）：它能过，就说明应用能成包、资源齐全、
 # 安装器能做得出来——否则要等打 tag 才发现。
 build: $(MPV_DLL)
-	@go tool mygo build -platform windows/amd64
+	@$(BUILD_CMD)
 
 # 删的是字面量，没有变量可拼错、可覆盖；两次跑一样的退出码。
 clean:
@@ -152,7 +158,7 @@ clean:
 
 # ---------------------------------------------------------------- 检查
 
-check: fmt-check vet lint agents-check skills-check rules-check commit-msg test race build
+check: fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
 
 fmt-check:
 	@go run ./tools/gofmtcheck
@@ -184,11 +190,18 @@ test:
 # `exec: gcc: not found` 猜。
 race:
 	@go run ./tools/buildkit preflight -tool gcc
-	@go test -tags mock ./... -race -count=1
+	@$(RACE_CMD)
 
-# 出处表跟着规则走：AGENTS.md 与每份规则文档各带自己那张，判据认一个集合。
-# 集合里有哪些文档只写在 tools/agentscheck 的 -prose / -docs 默认值里：本地与
-# CI 都只跑这一条命令，加一份文档改一处。
+# check 里的两条重门。改动只有 Markdown 时它们证明不了任何东西，由 buildkit 按
+# 改动范围跳过；判不出来（没有 git / main）就照常跑。打包的前置留在 build 自己
+# 身上，跳过时不该顺手拉一次 libmpv。
+heavy:
+	@go run ./tools/buildkit when-code -- $(RACE_CMD)
+	@go run ./tools/buildkit when-code -- $(MAKE) --no-print-directory build
+
+# 判据：文档里反引号标出的路径/符号要真实，`make <target>` 要真实，make help 与
+# 目标集双向一致。集合里有哪些文档只写在 tools/agentscheck 的 -prose / -docs
+# 默认值里：本地与 CI 都只跑这一条命令，加一份文档改一处。
 agents-check:
 	@go run ./tools/agentscheck
 
@@ -205,9 +218,9 @@ rules-check:
 	@go run ./tools/rulescheck
 
 # 提交信息的判据只有一份：钩子、CI、make check 都调 tools/commitmsg。
-# 这里看 HEAD，CI 看这次推送 / PR 的范围。
+# 本地看 HEAD；CI 用 COMMIT_RANGE 指定这次推送 / PR 的范围。
 commit-msg:
-	@go run ./tools/commitmsg
+	@go run ./tools/commitmsg $(if $(COMMIT_RANGE),-range $(COMMIT_RANGE),)
 
 # 钩子进仓库，判据进 tools/gofmtcheck；钩子自己写一份排除列表就会和 CI 分叉。
 hooks:
@@ -228,3 +241,6 @@ install-skills:
 # 只预览。加 -write 才改文件，那是另一次决定。
 migrate-ui:
 	@go tool mygo migrate-ui .
+
+fork-diff:
+	@go run ./tools/buildkit fork-diff

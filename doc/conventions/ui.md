@@ -6,8 +6,6 @@
 
 颜色、字号、圆角、间距、动效都来自 `internal/theme`。`internal/ui` 里不写颜色字面量——十六进制值和 `color.RGBA{}` 都算。换主题时应该只改 `internal/theme`，不该去 grep 颜色值。
 
-这条由 `make rules-check` 保证，判据写窄了：跳过测试文件、跳过注释行，`danmu_badge.go` 里的平台配色表是**数据**不是令牌，明确排除。
-
 ## 协议代码不进 internal/ui
 
 平台细节改动频繁，界面代码不该跟着改。`internal/ui` 可以消费 `internal/live` 的类型，但不实现协议——请求、解析、签名、重试都不在这里。
@@ -31,12 +29,3 @@
 
 加一个展示字段时，四个地方一起改：`Streamer`、`live.Room` 的搬运、两处落盘记录（`FollowRecord` / `watchRecord`）、以及 `foldRoom` 与 `patchFollowFrom`。漏一处，症状就不是「少一个字段」，而是**同一间房从不同入口进去长得不一样**——从观测墙点开的播放页永远退回封面做黑边底，就是这么来的。
 
-## 出处
-
-| 规矩 | 一手出处 |
-|---|---|
-| 视觉令牌只有一个来源 | `internal/theme/theme.go:1「Package theme 是全部视觉令牌的唯一来源」` |
-| 协议代码不进 internal/ui | `internal/live/README.md:29「协议代码不进 internal/ui。」` |
-| 错误要能分类 | `internal/playback/engine.go:33「ErrUnsupported —— 这一条流解不了」` |
-| internal/playback 是薄壳 | `internal/playback/README.md:3「这一层是薄壳：真正的播放全在 mpv 里」` |
-| 一间房的元数据只认一个写入口 | `internal/ui/watch_media.go:466「applyRoomMeta 把平台刚回的这份房间元数据交给所有还在手上的那一间」` |

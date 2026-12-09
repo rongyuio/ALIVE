@@ -19,7 +19,7 @@
 
 `mygo.json` 的 `out` 定了这个名字，框架再按 `<os>-<arch>/` 分。别在别的目录另建一份、别手动把 exe 拷出来验——要验就验 `build/` 里那个。
 
-`make check` 的最后一项就是 `make build`：它能过，说明应用成包、资源齐全、安装器出得来。打包坏了不该等到打 tag 才发现。
+`make check` 里的打包门就是 `make build`（只改文档时按改动范围跳过）：它能过，说明应用成包、资源齐全、安装器出得来。打包坏了不该等到打 tag 才发现。
 
 ## 构建中断留下的 `mygo_windows_<arch>.syso` 由 `.gitignore` 兜底
 
@@ -47,8 +47,6 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 
 `go run` 拿到的名字是 `alive`，和 `ALIVE` 在 Windows 上是同一个文件夹——所以开发构建在启动最早期被改成 `instanceName`（`ALIVE Dev` / e2e 的 `ALIVE E2E`）。**别在别处拼这两个路径**，走 `appdir.User()` / `appdir.Logs()`。
 
-这条由 `make rules-check` 保证：`APPDATA` / `LOCALAPPDATA` / `os.UserConfigDir` / `os.UserCacheDir` 出现在 `internal/appdir` 之外就会红。
-
 ## 构建输入：resources/libmpv-2.dll
 
 它是应用运行时读的资源，所以位置只有一个：`resources/`。由 `make deps`
@@ -61,21 +59,8 @@ e2e 构建的应用名是 `ALIVE E2E`（`automation_e2e.go`），和 `make dev` 
 
 为什么不是 MyGo 的「native libraries of packages」：那个机制只能吃一个文件的 URL，
 而 mpv 只发整个包的——取包、验包、抽单文件只能在我们这头。细节在
-[third_party/mpv/README.md](../third_party/mpv/README.md)。
+[third_party/mpv/README.md](../../third_party/mpv/README.md)。
 
 ## .gitignore 的判据
 
 每一条 ignore 都必须能指出一个「唯一位置」。指不出来的，说明东西放错了地方——该搬，不该藏。
-
-## 出处
-
-| 规矩 | 一手出处 |
-|---|---|
-| 打包产物只落 `build/` | `third_party/mygo/docs/distribution.md:21「packages it for each platform in」` |
-| 开发包落 `.mygo/dev` | `third_party/mygo/docs/cli.md:126-127「On macOS it is a real app bundle, in」` |
-| 开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev` | `third_party/mygo/docs/cli.md:124「The development app is named」` |
-| 日志走 `PathLogs` | `third_party/mygo/docs/app.md:296「where to write logs」` |
-| 原生库作为资源走 `PathResources` | `third_party/mygo/docs/distribution.md:133「At run time `App.Path(mygo.PathResources)` is where they are」` |
-| 构建中断留下的 `mygo_windows_<arch>.syso` 由 `.gitignore` 兜底 | `third_party/mygo/cmd/mygo/build.go:621「go build -overlay does not apply to .syso files」` |
-| e2e 没有构建产物 | `Makefile:125「run -tags e2e」` |
-| 上一次中断留下的 socket 不用清 | `third_party/mygo/docs/plugins/automation.md:46-48「A socket left at the path by an app that ended without closing it is replaced」` |

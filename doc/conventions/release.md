@@ -28,7 +28,7 @@
 
 ## 一次发版
 
-一个提交做两件事：`mygo.json` 的 `version` 改成新版本，`CHANGELOG.md` 加 `## <版本号>` 一节。走 PR（和 `docs/conventions/delivery.md` 的一任务一分支一致），`make check` 绿了合进 main。
+一个提交做两件事：`mygo.json` 的 `version` 改成新版本，`CHANGELOG.md` 加 `## <版本号>` 一节。走 PR（和 `doc/conventions/delivery.md` 的一任务一分支一致），`make check` 绿了合进 main。
 
 然后 tag 打在 main 上那个提交：
 
@@ -37,7 +37,7 @@ git tag v0.2.5
 git push origin v0.2.5
 ```
 
-tag 必须逐字等于 `v` 加 `mygo.json` 的 `version`。[.github/workflows/release.yml](.github/workflows/release.yml) 在构建前校验这一条，对不上一个字节都不建。没有这道闸时，错 tag 会把产物发到另一个版本号下面——`mygo build` 认的是配置里的版本，不是触发它的 tag。
+tag 必须逐字等于 `v` 加 `mygo.json` 的 `version`。[.github/workflows/release.yml](../../.github/workflows/release.yml) 在构建前校验这一条，对不上一个字节都不建。没有这道闸时，错 tag 会把产物发到另一个版本号下面——`mygo build` 认的是配置里的版本，不是触发它的 tag。
 
 版本号里带 `-` 的（如 `0.3.0-beta.1`）由 `mygo build` 自己按预发布发布，只有开了预发布的客户端会收到。
 
@@ -64,13 +64,3 @@ gh release edit v0.2.5 --repo rongyuio/ALIVE --draft=false
 
 `mygo build` 跑完自己会打出那行 `gh release edit`，不用记。
 
-## 出处
-
-| 规矩 | 一手出处 |
-|---|---|
-| 说明只有一份：`CHANGELOG.md` 里 `## <版本号>` 那一节 | `third_party/mygo/docs/updates.md:90-93「The release notes are the section of the version in CHANGELOG.md」` |
-| 这一节同时进 manifest 和 release 页 | `third_party/mygo/cmd/mygo/publish.go:105「notes, _ := c.releaseNotes()」` |
-| Windows 只发安装器 | `third_party/mygo/docs/distribution.md:49「My App.exe, the files of the app, and the installer」` |
-| tag 必须逐字等于 `v` 加 `mygo.json` 的 `version` | `third_party/mygo/docs/github-actions.md:278-279「a wrong tag builds nothing」` |
-| 安装器签名走 `windows.certificate` | `third_party/mygo/docs/distribution.md:685「Unsigned apps make SmartScreen warn users」` |
-| 发布是人看一眼之后的动作 | `third_party/mygo/docs/github-actions.md:292「Publish the draft yourself after looking at it」` |
