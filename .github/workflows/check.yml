@@ -54,8 +54,9 @@ jobs:
         run: |
           $v = (go run ./tools/buildkit lint-version).TrimStart('v')
           $zip = "golangci-lint-$v-windows-amd64.zip"
-          Invoke-WebRequest "https://github.com/golangci/golangci-lint/releases/download/v$v/$zip" -OutFile $zip
-          Expand-Archive $zip -DestinationPath .tmp\golangci
+          New-Item -ItemType Directory -Force .tmp | Out-Null
+          Invoke-WebRequest "https://github.com/golangci/golangci-lint/releases/download/v$v/$zip" -OutFile ".tmp\$zip"
+          Expand-Archive ".tmp\$zip" -DestinationPath .tmp\golangci
           "$PWD\.tmp\golangci\golangci-lint-$v-windows-amd64" | Out-File -Append $env:GITHUB_PATH
           & "$PWD\.tmp\golangci\golangci-lint-$v-windows-amd64\golangci-lint.exe" --version
 
