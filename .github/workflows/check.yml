@@ -48,6 +48,17 @@ jobs:
           choco install make mingw -y --no-progress --limit-output
           gcc --version
 
+      # 官方 action 在 make 之外；这里自己取官方二进制，版本仍问 buildkit 要。
+      - name: golangci-lint
+        shell: pwsh
+        run: |
+          $v = (go run ./tools/buildkit lint-version).TrimStart('v')
+          $zip = "golangci-lint-$v-windows-amd64.zip"
+          Invoke-WebRequest "https://github.com/golangci/golangci-lint/releases/download/v$v/$zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath .tmp\golangci
+          "$PWD\.tmp\golangci\golangci-lint-$v-windows-amd64" | Out-File -Append $env:GITHUB_PATH
+          .tmp\golangci\golangci-lint-$v-windows-amd64\golangci-lint.exe --version
+
       # 提交信息的范围：PR 用它的 base，push 用 before；拿不到就看 HEAD。
       - name: Commit range
         shell: pwsh
