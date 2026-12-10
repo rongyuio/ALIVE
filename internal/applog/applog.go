@@ -140,13 +140,16 @@ func Setup() (string, error) {
 		run:        run,
 		path:       path,
 		components: parseComponents(os.Getenv("ALIVE_LOG_COMPONENTS")),
-		logMygo:    os.Getenv("ALIVE_LOG_MYGO") != "",
-		maxBytes:   int64(envInt("ALIVE_LOG_MAX_MB", int(defaultMaxBytes>>20))) << 20,
-		keepAge:    time.Duration(envInt("ALIVE_LOG_KEEP_DAYS", defaultKeepDays)) * 24 * time.Hour,
-		keepMax:    envInt("ALIVE_LOG_KEEP_MAX", defaultKeepMax),
-		queue:      make(chan []byte, queueSize),
-		done:       make(chan struct{}),
-		ring:       newRing(ringSize),
+		// 只开 MYGO_FRAME_STATS 也算要留：那两个变量是一件事的两半，一个让
+		// 框架量，一个让这一层把行写出去。少了后半，日志里一行都没有，而双击
+		// 启动的进程没有 stderr——等于开了也看不见（实测踩过）。
+		logMygo:  os.Getenv("ALIVE_LOG_MYGO") != "" || frameStatsWanted(os.Getenv("MYGO_FRAME_STATS")),
+		maxBytes: int64(envInt("ALIVE_LOG_MAX_MB", int(defaultMaxBytes>>20))) << 20,
+		keepAge:  time.Duration(envInt("ALIVE_LOG_KEEP_DAYS", defaultKeepDays)) * 24 * time.Hour,
+		keepMax:  envInt("ALIVE_LOG_KEEP_MAX", defaultKeepMax),
+		queue:    make(chan []byte, queueSize),
+		done:     make(chan struct{}),
+		ring:     newRing(ringSize),
 	}
 	if lvl, ok := diag.ParseLevel(os.Getenv("ALIVE_LOG_LEVEL")); ok {
 		s.level.Store(int32(lvl))
@@ -569,6 +572,20 @@ func parseComponents(v string) map[string]struct{} {
 		}
 	}
 	return out
+}
+
+// frameStatsWanted 报告 MYGO_FRAME_STATS 有没有把帧统计打开。
+//
+// 取值语法归框架所有（ui.frameStatsSetting：数字是毫秒阈值，all 是每帧，
+// 1/true/on 是 8ms），这里只认它明确表示「关」的那几个。两处各写一份的风险
+// 是框架加了新的关法而这里不知道——真出现时症状是日志里多几行帧统计，不是
+// 丢东西，所以按保守的一侧写。
+func frameStatsWanted(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "0", "false", "off", "no":
+		return false
+	}
+	return true
 }
 
 func envInt(key string, def int) int {
