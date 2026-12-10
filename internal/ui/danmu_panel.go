@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -352,9 +353,13 @@ func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
 // 字色不按底色深浅变：有平台底色就是纯白，四个平台网页端都这么画。
 // 之前按亮度给浅底白字加过一圈 1 DIP、黑 45% 的描边，在 11px 中文上
 // 直接糊成黑框，浅橙 / 浅金牌子的字看着像被圈了一圈。
+//
+// 上下内边距不相等，这是有意的：行盒的字垂直位置由字体度量决定，字面
+// 并不在行盒正中（见 chipOpticalLift），对称的内边距会让字看着压在下沿。
 func (a *App) danmuChip(c *ui.Context, text string, bg, bgEnd ui.Color) {
-	chip := ui.Box(c).Padding(1, 5, 1, 5).Radius(theme.RadiusFull).
-		Shrink(0).MaxWidth(96)
+	lift := chipOpticalLift()
+	chip := ui.Box(c).Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5).
+		Radius(theme.RadiusFull).Shrink(0).MaxWidth(96)
 	fg := chipTextColor(bg)
 	if bg.A != 0 {
 		if bgEnd.A != 0 && bgEnd != bg {
@@ -371,6 +376,33 @@ func (a *App) danmuChip(c *ui.Context, text string, bg, bgEnd ui.Color) {
 			FontFeatures("tnum")
 	})
 }
+
+// danmuChipPadV 是胶囊上下内边距的基准值：胶囊高 = 行高 + 2×它。
+const danmuChipPadV float32 = 1
+
+// chipCapHeight 是系统界面字体的大写字高，单位 em。
+// Segoe UI 的 OS/2 sCapHeight 是 1434/2048 ≈ 0.70，Segoe UI Variable 相同。
+const chipCapHeight float32 = 0.70
+
+// chipOpticalLift 是胶囊上那行字为了视觉居中要往上抬多少 DIP。
+//
+// 行盒把 ascent+descent 的留白上下平分，而 "Lv.33" 这类没有下伸部的字只
+// 长到 cap 高，于是字面中心比行盒中心低 (ascent - descent - cap) / 2。本机
+// 系统字体 11px 的度量是 ascent 11.87、descent 2.76，减掉 7.7 的 cap 高得
+// 0.70 DIP——150% 缩放上就是一个整像素，看上去就是整行字被下沿压着。
+//
+// 行高改不动它：加行高是上下对称加留白，字面跟行盒一起走。能动的只有胶囊
+// 自己的矩形，所以抬上内边距、同样的量补到下内边距。胶囊和昵称按基线对齐
+// （meta 行是 AlignItems(Baseline)），改内边距不会把字抬离那条共享基线，
+// 动的只是底色那块牌子。
+//
+// 只补一半：光栅把胶囊上沿和字的基线都吸到整设备像素上，抬的量只能落成
+// 整像素。实测 150% 下抬满 0.70 反而高了一个像素（上下留白从 9/7 变成
+// 7/9 的镜像），补一半是 8/8，正中间。
+var chipOpticalLift = sync.OnceValue(func() float32 {
+	m := ui.Font{Size: theme.Text2XS, Weight: 600}.Metrics()
+	return (m.Ascent - m.Descent - chipCapHeight*theme.Text2XS) / 4
+})
 
 // chipTextColor 是胶囊上的字色。
 //
@@ -431,8 +463,9 @@ func (a *App) danmuPanelSuperChat(c *ui.Context, d danmuLine) {
 		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
 		Background(head).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
-			badge := ui.Box(c).Padding(1, 6, 1, 6).Radius(theme.RadiusFull).
-				Background(price).Shrink(0)
+			lift := chipOpticalLift()
+			badge := ui.Box(c).Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6).
+				Radius(theme.RadiusFull).Background(price).Shrink(0)
 			badge.Children(func() {
 				ui.Text(c, fmt.Sprintf("¥%d", d.Price)).
 					FontSize(theme.Text2XS).FontWeight(700).
