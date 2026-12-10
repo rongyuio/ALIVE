@@ -2002,6 +2002,11 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 	// 上下相邻轨道上，那就是「图片弹幕和文字弹幕重叠」。
 	line.Track = a.takeDanmuTrack(a.danmuTime(),
 		danmuWidthEstimate(line, a.DanmuFont), danmuLaneSpan(line, a.DanmuFont))
+	// 正文的 span 在这里切一次：飞屏层每秒重建三十次，进去只读。
+	if !line.imageOnly() {
+		line.spans = buildDanmuSpans(line.Platform, line.Text, line.Emotes, a.DanmuFont)
+		line.spansFor = a.DanmuFont
+	}
 	a.Danmu = append(a.Danmu, line)
 }
 

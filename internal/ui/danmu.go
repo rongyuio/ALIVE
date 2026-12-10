@@ -60,6 +60,11 @@ type danmuLine struct {
 	// Emotes 是这条弹幕携带的表情图。Text 为空且 Emotes 非空时，
 	// 整条弹幕就是一张图（B 站的纯表情弹幕）。
 	Emotes []live.Emote
+	// spans 是正文按表情切开后的 span（含内联对象），spansFor 是切它时的字号。
+	// 入队时算一次，飞屏层每帧只读：那一层每秒重建三十次，字段不变却重切一遍
+	// 就是白扔上万次分配。字号中途改过时飞屏层按当前字号现切。
+	spans    danmuSpans
+	spansFor float32
 	// Color 是平台下发的原生字色（#RRGGBB），空串表示平台没给。
 	// B 站、斗鱼、虎牙都会给：B 站和虎牙是 RGB 整数（白是 0xFFFFFF），
 	// 斗鱼是 1–7 的调色板索引。抖音的聊天消息没有这个字段，永远是空。
@@ -484,7 +489,14 @@ func (a *App) danmuLayer(c *ui.Context) {
 				imgW, imgH = emoteSize(d.Emotes[0], a.DanmuFont*danmuStickerScale)
 				tw = imgW
 			} else {
-				rs = buildDanmuSpans(d.Platform, d.Text, d.Emotes, a.DanmuFont)
+				// 切好的 span 在入队时算过一次（见 applyDanmu）。这一层每秒重建
+				// 三十次，原来每条弹幕每帧重建一遍 span、只为读一个 hasEmote，
+				// 是播放页上最贵的一笔分配。
+				rs = d.spans
+				if d.spansFor != a.DanmuFont {
+					// 中途改过字号：这几十条按当前字号现切，下次入队就对齐了。
+					rs = buildDanmuSpans(d.Platform, d.Text, d.Emotes, a.DanmuFont)
+				}
 				if rs.hasEmote {
 					tw, _ = c.MeasureText(0, rs.spans...)
 				} else {
