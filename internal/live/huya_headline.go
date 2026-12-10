@@ -29,7 +29,6 @@ type huyaHeadline struct {
 	Nickname   string
 	Content    string
 	Price      int    // 元
-	Background string // #RRGGBB，来自该等级的展示样式；空表示没给
 	Countdown  int    // 剩余秒数，<=0 表示已经过时
 }
 
@@ -80,7 +79,6 @@ func huyaHeadlineDanmu(h huyaHeadline) Danmu {
 		Nickname:   h.Nickname,
 		Content:    h.Content,
 		Price:      h.Price,
-		Background: h.Background,
 		Kind:       DanmuSuperChat,
 		At:         time.Now(),
 	}
@@ -144,10 +142,9 @@ func huyaFetchHeadlines(ctx context.Context, client *http.Client, channelID int6
 
 // huyaParseHeadlines 解 GetGameEventMessageBoardRsp。
 //
-//	Rsp        : tag1 面板 / tag4 map<int32, MessageBoardShowStyle>
+//	Rsp        : tag1 面板
 //	面板       : tag1 Vector<GameEventMessageBoardInfo>
-//	留言       : tag0 用户 / tag1 正文 / tag5 剩余秒 / tag9 id / tag11 等级 / tag12 实付
-//	展示样式   : tag3 深色底 / tag13 浅色底（message board 用浅色这一套）
+//	留言       : tag0 用户 / tag1 正文 / tag5 剩余秒 / tag9 id / tag12 实付
 func huyaParseHeadlines(raw []byte) []huyaHeadline {
 	r := newHuyaTarsReader(raw)
 	// 服务端把 Rsp 又包了一层 StructBegin/End，和表情包响应一样。
@@ -170,17 +167,13 @@ func huyaParseHeadlines(raw []byte) []huyaHeadline {
 		return nil
 	}
 
-	type item struct {
-		h     huyaHeadline
-		level int
-	}
-	items := make([]item, 0, count)
-	for i := 0; i < count; i++ {
+	items := make([]huyaHeadline, 0, count)
+	for range count {
 		head, err := r.takeHead()
 		if err != nil || head.typ != huyaTarsStructBegin {
 			break
 		}
-		var it item
+		var it huyaHeadline
 		var costPay int
 		for {
 			f, err := r.takeHead()
@@ -200,101 +193,34 @@ func huyaParseHeadlines(raw []byte) []huyaHeadline {
 					}
 					switch uf.tag {
 					case 1:
-						it.h.Nickname = r.stringFromHead(uf, "")
+						it.Nickname = r.stringFromHead(uf, "")
 					default:
 						_ = r.skipField(uf.typ)
 					}
 				}
 			case 1:
-				it.h.Content = r.stringFromHead(f, "")
+				it.Content = r.stringFromHead(f, "")
 			case 5:
-				it.h.Countdown = int(r.intFromHead(f, 0))
+				it.Countdown = int(r.intFromHead(f, 0))
 			case 9:
-				it.h.ID = r.int64FromHead(f, 0)
-			case 11:
-				it.level = int(r.intFromHead(f, 0))
+				it.ID = r.int64FromHead(f, 0)
 			case 12:
 				costPay = int(r.intFromHead(f, 0))
 			default:
 				_ = r.skipField(f.typ)
 			}
 		}
-		it.h.Price = costPay / 100
+		it.Price = costPay / 100
 		// 正文是网页端转义过的（&lt; &amp; &#39;），网页自己用 HUYA_UTIL.unescape
 		// 还原；这里同样要还原，否则面板里会直接显示实体。
-		it.h.Nickname = html.UnescapeString(strings.TrimSpace(it.h.Nickname))
-		it.h.Content = html.UnescapeString(strings.TrimSpace(it.h.Content))
-		if it.h.ID == 0 || it.h.Price <= 0 || it.h.Content == "" || it.h.Countdown <= 0 {
+		it.Nickname = html.UnescapeString(strings.TrimSpace(it.Nickname))
+		it.Content = html.UnescapeString(strings.TrimSpace(it.Content))
+		if it.ID == 0 || it.Price <= 0 || it.Content == "" || it.Countdown <= 0 {
 			continue
 		}
 		items = append(items, it)
 	}
-
-	styles := huyaHeadlineStyles(r)
-	out := make([]huyaHeadline, 0, len(items))
-	for _, it := range items {
-		if c := styles[it.level]; c != 0 {
-			it.h.Background = huyaARGBColor(c)
-		}
-		out = append(out, it.h)
-	}
-	return out
-}
-
-// huyaHeadlineStyles 读 map<int32, MessageBoardShowStyle> 的浅色底色。
-//
-// 面板上每档留言用一套配色，浅色字段是 iLightNormalBgColor(tag13)；
-// 深色字段 tag3 只当兜底。
-func huyaHeadlineStyles(r *huyaTarsReader) map[int]int32 {
-	out := map[int]int32{}
-	head, err := r.find(4)
-	if err != nil || head.typ != huyaTarsMap {
-		return out
-	}
-	count := int(r.readInt32(0, 0))
-	if count <= 0 || count > 30 {
-		return out
-	}
-	for i := 0; i < count; i++ {
-		kh, err := r.takeHead()
-		if err != nil {
-			return out
-		}
-		key := int(r.intFromHead(kh, 0))
-		vh, err := r.takeHead()
-		if err != nil || vh.typ != huyaTarsStructBegin {
-			return out
-		}
-		var light, dark int32
-		for {
-			f, err := r.takeHead()
-			if err != nil || f.typ == huyaTarsStructEnd {
-				break
-			}
-			switch f.tag {
-			case 3:
-				dark = r.intFromHead(f, 0)
-			case 13:
-				light = r.intFromHead(f, 0)
-			default:
-				_ = r.skipField(f.typ)
-			}
-		}
-		if light == 0 {
-			light = dark
-		}
-		out[key] = light
-	}
-	return out
-}
-
-// huyaARGBColor 把平台的颜色整数（0xAARRGGBB）转成 #RRGGBB。
-func huyaARGBColor(v int32) string {
-	if v == 0 {
-		return ""
-	}
-	u := uint32(v)
-	return fmt.Sprintf("#%02x%02x%02x", (u>>16)&0xff, (u>>8)&0xff, u&0xff)
+	return items
 }
 
 // stringFromHead 读一个已经取过头的字符串字段。

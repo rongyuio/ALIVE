@@ -329,23 +329,24 @@ func mockScript() []Danmu {
 
 	return []Danmu{
 		// -------------------------------------------------------- 醒目留言
-		// 前五条取斗鱼高能弹幕的三档头部色（danmucr 1/2/3），只有一支色；
-		// 最后一条是 B 站 ¥30 档的真实三支色——B 站把一张 SC 卡片拆成头部、
-		// 金额、正文三段，面板得能画成平台那张两段式卡片。
+		// 六档全铺一遍：卡片三段色由 ui 层按金额落档取（ui.superChatTiers），
+		// 平台只给一支色的那些平台也画同一张卡。
 		{Content: "10 块也是心意", Nickname: "阿澈", Level: 3,
-			Kind: DanmuSuperChat, Price: 10, Background: "#385fac"},
+			Kind: DanmuSuperChat, Price: 10},
 		{Content: "这波必须支持一下", Nickname: "打野的鱼", Level: 45,
-			Kind: DanmuSuperChat, Price: 30, Background: "#d45954"},
+			Kind: DanmuSuperChat, Price: 50},
 		{Content: "主播加油！", Nickname: "橘子海", Level: 52,
-			Kind: DanmuSuperChat, Price: 100, Background: "#f9af1b"},
+			Kind: DanmuSuperChat, Price: 100},
 		// 长文 SC：面板那一块要能撑开几行而不挤坏金额徽章
 		{Content: longSC, Nickname: "月亮邮差", Level: 46,
-			Kind: DanmuSuperChat, Price: 500, Background: "#f9af1b"},
+			Kind: DanmuSuperChat, Price: 500},
 		// 超长文 + 无等级 + 超长昵称：三个边界同时压上来
 		{Content: hugeSC, Nickname: "这是给超长醒目留言配的超长观众昵称", Level: 0,
-			Kind: DanmuSuperChat, Price: 1000, Background: "#f9af1b"},
-		// B 站 ¥30 档（2026-11-18 抓的真实 payload）：头部近白、金额蓝、
-		// 正文深蓝。白字压近白头部就是白底白字，这一条专门盯那个。
+			Kind: DanmuSuperChat, Price: 1000},
+		{Content: "两千那一档是深红", Nickname: "打赏的老爷", Level: 33,
+			Kind: DanmuSuperChat, Price: 2000},
+		// B 站 ¥30 档（2026-11-18 抓的真实 payload）：平台三支齐全时必须
+		// 按平台给的三支画，不能被档位表盖掉。
 		{Content: "B 站这条 SC 的三支颜色要跟平台一样", Nickname: "风间琉璃", Level: 21,
 			Kind: DanmuSuperChat, Price: 30, Background: "#EDF5FF",
 			BackgroundPrice: "#7497CD", BackgroundBottom: "#2A60B2"},
