@@ -1978,7 +1978,7 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 		Color:      d.Color,
 		Price:      d.Price,
 		Background: d.Background,
-		// 平台给的三支色都带着走：面板按它们画 SC 卡片，缺哪支退回 Background。
+		// 三支齐全时面板按平台色画卡；缺了按金额档位取色（ui.superChatTiers）。
 		BackgroundPrice:  d.BackgroundPrice,
 		BackgroundBottom: d.BackgroundBottom,
 		Born:             a.danmuTime(),

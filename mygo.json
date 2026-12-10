@@ -1,7 +1,7 @@
 {
   "name": "ALIVE",
   "identifier": "io.github.rongyuio.alive",
-  "version": "0.2.18",
+  "version": "0.2.19",
   "publisher": "rongyuio",
   "copyright": "© 2026 rongyuio",
   "out": "build",
