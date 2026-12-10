@@ -404,43 +404,52 @@ func validHexRGB(s string) bool {
 
 // danmuPanelSuperChat 是醒目留言那一行。
 //
-// 它比普通弹幕重一档：整行铺平台下发的背景色（压到 14% 透明度），
-// 左侧一条 2px 竖线用原色，金额做成徽章。颜色和金额都来自平台，
-// 不自己编——不同档位的 SC 平台给的色本来就不一样。
+// 画的是平台自己那张卡片：B 站的 SC 分两段——上段是头部色
+// （background_color，¥30 那档是 #EDF5FF 这种近白），摆金额胶囊和昵称；
+// 下段是底部色（background_bottom_color，同一条是 #2A60B2 的深蓝），正文
+// 压在上面。金额胶囊取 background_price_color（同一条是 #7497CD）。
+// 三支都是平台下发的，缺哪支就退回头部色——斗鱼、虎牙只给一支。
+//
+// 字色按底色的对比度取（theme.InkOn），不写死白：平台这套底色从近白到
+// 深红都有，白字压近白底就是白底白字，这正是上一版 SC 行看不清的原因。
 func (a *App) danmuPanelSuperChat(c *ui.Context, d danmuLine) {
-	tint := theme.Accent
+	head := theme.Accent
 	if validHexRGB(d.Background) {
-		tint = theme.HexColor(d.Background)
+		head = theme.HexColor(d.Background)
+	}
+	price := head
+	if validHexRGB(d.BackgroundPrice) {
+		price = theme.HexColor(d.BackgroundPrice)
+	}
+	body := head
+	if validHexRGB(d.BackgroundBottom) {
+		body = theme.HexColor(d.BackgroundBottom)
 	}
 
-	item := ui.Column(c).Gap(danmuPanelRowGap).
-		FillWidth().
+	// 上段：金额胶囊 + 昵称。只有上方两个角是圆的——它和下段拼成一张卡片。
+	ui.Column(c).FillWidth().Radius(theme.RadiusXS, theme.RadiusXS, 0, 0).
 		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Radius(theme.RadiusXS).
-		Background(tint.Alpha(0.14))
-
-	item.Children(func() {
-		ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(2).
-			Radius(1).Background(tint)
-
+		Background(head).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
 			badge := ui.Box(c).Padding(1, 6, 1, 6).Radius(theme.RadiusFull).
-				Background(tint).Shrink(0)
+				Background(price).Shrink(0)
 			badge.Children(func() {
-				// 金额徽章固定白字：四个平台的 SC 协议都不下发字色（B 站只给
-				// 背景色系、斗鱼只给 danmucr 头色、虎牙只给背景色），网页端也是一
-				// 律白字。按亮度分深浅会让同一条列表里 ¥10 白字、¥100 黑字。
 				ui.Text(c, fmt.Sprintf("¥%d", d.Price)).
 					FontSize(theme.Text2XS).FontWeight(700).
-					TextColor(theme.White).FontFeatures("tnum")
+					TextColor(theme.InkOn(price)).FontFeatures("tnum")
 			})
 			ui.Box(c).Grow(1).Children(func() {
 				ui.Text(c, d.Nick).FontSize(theme.Text2XS).FontWeight(600).
-					SingleLine().LineHeight(1.5).TextColor(theme.TextPrimary)
+					SingleLine().LineHeight(1.5).TextColor(theme.InkOn(head))
 			})
 		})
+	})
 
+	// 下段：正文。
+	ui.Box(c).FillWidth().Radius(0, 0, theme.RadiusXS, theme.RadiusXS).
+		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
+		Background(body).Children(func() {
 		ui.Text(c, d.Text).FontSize(theme.TextSM).LineHeight(1.5).
-			TextColor(theme.TextPrimary)
+			TextColor(theme.InkOn(body))
 	})
 }

@@ -1978,8 +1978,11 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 		Color:      d.Color,
 		Price:      d.Price,
 		Background: d.Background,
-		Born:       a.danmuTime(),
-		Dur:        a.DanmuDur,
+		// 平台给的三支色都带着走：面板按它们画 SC 卡片，缺哪支退回 Background。
+		BackgroundPrice:  d.BackgroundPrice,
+		BackgroundBottom: d.BackgroundBottom,
+		Born:             a.danmuTime(),
+		Dur:              a.DanmuDur,
 	}
 
 	// 历史：收到就留，和飞行无关

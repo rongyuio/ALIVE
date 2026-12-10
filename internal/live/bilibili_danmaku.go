@@ -600,15 +600,20 @@ func (s *biliDanmaku) handleCommand(body []byte) {
 		}
 		at := time.Now()
 		s.emit(Danmu{
-			ID:         s.nextID(at),
-			Nickname:   firstNonEmpty(strings.TrimSpace(sc.UserInfo.Uname), "匿名"),
-			Content:    text,
-			Level:      sc.UserInfo.UserLevel,
-			Medal:      medal,
-			Kind:       DanmuSuperChat,
-			At:         at,
-			Price:      sc.Price,
-			Background: biliHexColor(sc.BackgroundColor),
+			ID:       s.nextID(at),
+			Nickname: firstNonEmpty(strings.TrimSpace(sc.UserInfo.Uname), "匿名"),
+			Content:  text,
+			Level:    sc.UserInfo.UserLevel,
+			Medal:    medal,
+			Kind:     DanmuSuperChat,
+			At:       at,
+			Price:    sc.Price,
+			// 平台把 SC 卡片拆成三支色：头部、金额胶囊、正文色块。三支都带着走，
+			// 少一支面板就画不出平台那张卡片（以前只留了头部色，金额胶囊只好
+			// 拿头部色顶，¥30 那档是近白底，白字直接看不见）。
+			Background:       biliHexColor(sc.BackgroundColor),
+			BackgroundPrice:  biliHexColor(sc.BackgroundPriceColor),
+			BackgroundBottom: biliHexColor(sc.BackgroundBottomColor),
 		})
 	}
 }

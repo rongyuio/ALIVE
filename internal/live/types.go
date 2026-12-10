@@ -121,14 +121,16 @@ type DanmuKind string
 const (
 	DanmuChat DanmuKind = "chat"
 	// DanmuSuperChat 是付费置顶留言（SC）。
+	// 各平台先归一成这一个类型，字段是金额 Price（元）、Nickname、Content，
+	// 和三个平台色 Background / BackgroundPrice / BackgroundBottom
+	// （#RRGGBB，没有就留空）。界面不按平台分支；差异只在颜色从哪来：
 	//
-	// 各平台先归一成这一个类型，字段只有四个：金额 Price（元）、
-	// Nickname、Content、Background（平台下发的 #RRGGBB，没有就留空）。
-	// 界面只认这四个，不按平台分支；差异只在颜色从哪来：
-	//
-	//   - B 站：SUPER_CHAT_MESSAGE，background_color 直接进 Background；
-	//   - 斗鱼：voice_trlt 高能弹幕，danmucr（1 蓝 / 2 红 / 3 黄）映射成头部色；
-	//   - 虎牙：上头条留言板，按留言档位取 iLightNormalBgColor；
+	//   - B 站：SUPER_CHAT_MESSAGE 一次给全三支——background_color（卡片头部，
+	//     ¥30 是 #EDF5FF 这种近白）、background_price_color（金额，同一条是
+	//     #7497CD）、background_bottom_color（正文那条色块，同一条是 #2A60B2）；
+	//   - 斗鱼：voice_trlt 高能弹幕，danmucr（1 蓝 / 2 红 / 3 黄）映射成头部色，
+	//     没有另外两支；
+	//   - 虎牙：上头条留言板，按留言档位取 iLightNormalBgColor，同样只有一支；
 	//   - 抖音：没有付费置顶文字消息（礼物、守护、粉丝团不是 SC）。
 	DanmuSuperChat DanmuKind = "superchat"
 )
@@ -190,8 +192,12 @@ type Danmu struct {
 	Emotes []Emote
 	// Price 是醒目留言的金额（元）；0 表示普通弹幕。
 	Price int
-	// Background 是醒目留言的背景色（#RRGGBB），空串表示用界面强调色。
+	// Background 是醒目留言的卡片头部色（#RRGGBB），空串表示用界面强调色。
 	Background string
+	// BackgroundPrice 是醒目留言金额胶囊的底色（#RRGGBB），空串表示用 Background。
+	BackgroundPrice string
+	// BackgroundBottom 是醒目留言正文那条色块（#RRGGBB），空串表示用 Background。
+	BackgroundBottom string
 }
 
 // DanmakuStream 是一条房间弹幕连接。

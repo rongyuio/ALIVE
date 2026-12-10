@@ -88,6 +88,12 @@ var (
 	DanmuStrokeInk = ui.RGB(68, 68, 68)
 	// AuthQrIconInk 是登录二维码占位图标的灰。#7a7e88 压在固定的白底卡片上。
 	AuthQrIconInk = ui.RGB(122, 126, 136)
+	// ColorCardInk 是压在平台品牌色上的深字：#2d3138。
+	//
+	// 醒目留言的底色由平台下发，从 #EDF5FF 这种近白到高额档的红金都有，
+	// 字色只能按底色的对比度取（InkOn）。浅底这一档就落在这里——平台网页端
+	// 在这种浅色卡上写的也是 #333 一档的深墨，不是白字。
+	ColorCardInk = ui.RGB(45, 49, 56)
 )
 
 // HexColor 把平台下发的 "#rrggbb" 解析成颜色。
@@ -95,6 +101,17 @@ var (
 // 弹幕字色、醒目留言底色、粉丝牌配色、配色面板的预览带都是运行时的字符串，
 // 做不成常量令牌；解析这一步住在 theme 里，internal/ui 就只剩「取令牌」。
 func HexColor(hex string) ui.Color { return ui.Hex(hex) }
+
+// InkOn 返回压在地色 bg 上的字色：在深墨和白之间取对比度高的那支。
+//
+// 醒目留言的底色是平台下发的，白字压近白底就是白底白字——上一版 SC 行
+// 看不清，就是因为字色写死了白。
+func InkOn(bg ui.Color) ui.Color {
+	if wcag(bg, White) >= wcag(bg, ColorCardInk) {
+		return White
+	}
+	return ColorCardInk
+}
 
 // HexOf 把令牌写回 "#rrggbb" 的 CSS 字符串，是 HexColor 的反向。
 //
