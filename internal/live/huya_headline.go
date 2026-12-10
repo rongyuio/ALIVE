@@ -25,11 +25,11 @@ const (
 
 // huyaHeadline 是一条留言板消息（Wup 结构 GameEventMessageBoardInfo）。
 type huyaHeadline struct {
-	ID         int64
-	Nickname   string
-	Content    string
-	Price      int    // 元
-	Countdown  int    // 剩余秒数，<=0 表示已经过时
+	ID        int64
+	Nickname  string
+	Content   string
+	Price     int // 元
+	Countdown int // 剩余秒数，<=0 表示已经过时
 }
 
 // pollHeadlines 周期性拉留言板并上屏。
@@ -75,12 +75,12 @@ func (s *huyaDanmaku) fetchHeadlines() {
 // 和 B 站、斗鱼的 SC 走同一条界面路径。
 func huyaHeadlineDanmu(h huyaHeadline) Danmu {
 	return Danmu{
-		ID:         fmt.Sprintf("huya:headline:%d", h.ID),
-		Nickname:   h.Nickname,
-		Content:    h.Content,
-		Price:      h.Price,
-		Kind:       DanmuSuperChat,
-		At:         time.Now(),
+		ID:       fmt.Sprintf("huya:headline:%d", h.ID),
+		Nickname: h.Nickname,
+		Content:  h.Content,
+		Price:    h.Price,
+		Kind:     DanmuSuperChat,
+		At:       time.Now(),
 	}
 }
 
