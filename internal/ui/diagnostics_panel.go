@@ -451,7 +451,9 @@ func (a *App) profileCPU() {
 		a.SyncError = "日志目录不可用，无法写性能剖析"
 		return
 	}
-	out := filepath.Join(dir, "cpu-"+time.Now().Format("20060102-150405")+".pprof")
+	// 名字里带 run：支持包按 diag.Artifacts 的规则把产物归到它那一次运行上，
+	// 少了这一段，pprof 永远配不上主日志，也就永远进不了包（见 diag.RunPrefixed）。
+	out := filepath.Join(dir, "cpu-"+applog.RunID()+"-"+time.Now().Format("20060102-150405")+".pprof")
 	win := a.Win
 	// 同 exportBundle：没有窗口就没有收尾的入口，SyncBusy 会永久立着。
 	if win == nil {

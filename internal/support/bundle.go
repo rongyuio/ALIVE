@@ -134,7 +134,17 @@ func collect(dir string, keepRun int) ([]string, error) {
 		mod   time.Time
 		paths []string
 	}
-	byKind := map[string][]*entryGroup{}
+	// 先认主日志：覆盖哪几次运行由它决定。带 RunPrefixed 的产物（hang、cpu
+	// profile）名字里那一段是「run 再加一段」，得等主日志的 run 都认出来之后
+	// 才能归队——所以分两趟走。
+	known := map[string]bool{}
+	type candidate struct {
+		a    *diag.Artifact
+		run  string
+		name string
+		info os.FileInfo
+	}
+	var files []candidate
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -148,8 +158,19 @@ func collect(dir string, keepRun int) ([]string, error) {
 		if err != nil {
 			continue
 		}
+		if a.Kind == "run" && run != "" {
+			known[run] = true
+		}
+		files = append(files, candidate{a: a, run: run, name: name, info: info})
+	}
+	byKind := map[string][]*entryGroup{}
+	for _, f := range files {
+		run := f.run
+		if f.a.RunPrefixed {
+			run = prefixedRun(run, known)
+		}
 		var g *entryGroup
-		for _, c := range byKind[a.Kind] {
+		for _, c := range byKind[f.a.Kind] {
 			if c.run == run {
 				g = c
 				break
@@ -158,13 +179,13 @@ func collect(dir string, keepRun int) ([]string, error) {
 		if g == nil {
 			g = &entryGroup{run: run}
 			if run == "" {
-				g.loose, g.run = true, name
+				g.loose, g.run = true, f.name
 			}
-			byKind[a.Kind] = append(byKind[a.Kind], g)
+			byKind[f.a.Kind] = append(byKind[f.a.Kind], g)
 		}
-		g.paths = append(g.paths, filepath.Join(dir, name))
-		if info.ModTime().After(g.mod) {
-			g.mod = info.ModTime()
+		g.paths = append(g.paths, filepath.Join(dir, f.name))
+		if f.info.ModTime().After(g.mod) {
+			g.mod = f.info.ModTime()
 		}
 	}
 
@@ -191,6 +212,23 @@ func collect(dir string, keepRun int) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// prefixedRun 从「run 再加一段」的名字里认出 run：取已知 run 里最长的那个
+// 前缀。run 之间可能互为前缀（同一秒里多开的那几次），短的那个会把长的抢走，
+// 所以按长度取最长。都对不上就原样返回，那个文件自成一组、不会进包。
+func prefixedRun(segment string, known map[string]bool) string {
+	best := ""
+	for run := range known {
+		if len(run) <= len(best) || !strings.HasPrefix(segment, run+"-") {
+			continue
+		}
+		best = run
+	}
+	if best != "" {
+		return best
+	}
+	return segment
 }
 
 func addBytes(zw *zip.Writer, name string, data []byte) error {

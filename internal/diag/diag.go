@@ -268,6 +268,10 @@ type Artifact struct {
 	Name   string
 	Prefix string
 	Suffix string
+	// RunPrefixed 为真表示 Prefix 与 Suffix 之间那一段是「run 再加一段」，
+	// 比如 hang-<run>-<stamp>.log、cpu-<run>-<stamp>.pprof。分组时得把已知的
+	// run 从这一段里摘出来：不摘的话每个文件自成一组，永远配不上它的主日志。
+	RunPrefixed bool
 	// Obsolete 为真表示当前版本已经不再产生这类文件，只等清理——它们还躺在
 	// 旧版本写过的目录里，不认出来就会被永久当成「不是我们的文件」。
 	Obsolete bool
@@ -290,10 +294,10 @@ var Artifacts = []Artifact{
 	{Kind: "crash", Prefix: "crash-", Suffix: ".log"},
 	// 框架在 App 就绪前接住的那段崩溃写的是这一份（见 applog.InstallCrash）。
 	{Kind: "crash", Name: "crash.log"},
-	{Kind: "hang", Prefix: "hang-", Suffix: ".log"},
-	{Kind: "hang", Prefix: "hang-", Suffix: ".dmp"},
+	{Kind: "hang", Prefix: "hang-", Suffix: ".log", RunPrefixed: true},
+	{Kind: "hang", Prefix: "hang-", Suffix: ".dmp", RunPrefixed: true},
 	{Kind: "trace", Prefix: "trace-", Suffix: ".out"},
-	{Kind: "profile", Prefix: "cpu-", Suffix: ".pprof"},
+	{Kind: "profile", Prefix: "cpu-", Suffix: ".pprof", RunPrefixed: true},
 	// 诊断包导在日志目录里（ui/exportDiagnostics），名字不带 run。它自己就是
 	// 一份支持包，再装进支持包只是把同一个 zip 存两遍。
 	{Kind: "bundle", Prefix: "bundle-", Suffix: ".zip", Local: true},
@@ -302,7 +306,8 @@ var Artifacts = []Artifact{
 // ArtifactOf 报告这个名字属于哪一类产物、属于哪一次运行。认不出返回 nil。
 //
 // run 是 Prefix 与 Suffix 之间那一段；整名匹配的产物（crash.log）跨运行
-// 存在，这个位置返回空串。
+// 存在，这个位置返回空串。产物带 RunPrefixed 时这一段不是 run 本身，
+// 而是「run 再加一段」（<run>-<stamp>），要归队得先按已知的 run 摘出来。
 func ArtifactOf(name string) (*Artifact, string) {
 	for i := range Artifacts {
 		a := &Artifacts[i]
