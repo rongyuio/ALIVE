@@ -522,14 +522,19 @@ func (s *biliDanmaku) handleCommand(body []byte) {
 			if m := d.Sender.Medal; m != nil {
 				name := strings.TrimSpace(m.Name)
 				if name != "" && m.Level > 0 {
-					// 底色取 v2 配色（自带 alpha），网页端就是拿它画牌子；
-					// 老字段 medal.color 是旧版暗色，只在 v2 缺失时兜底。
-					start, end := biliMedalV2Colors(body)
-					if start == "" {
-						start = biliMedalTint(biliMedalColor(m.Color))
-						end = start
+					// 牌子熄灭（is_light = 0）时网页端这条消息根本不带牌子，只留
+					// 昵称和荣耀等级；payload 给的是一块灰 #919298CC，照着画就
+					// 是平台上没有的一条灰牌子。
+					if f := biliMedalFields(body); f.lit() {
+						// 底色取 v2 配色（自带 alpha），网页端就是拿它画牌子；
+						// 老字段 medal.color 是旧版暗色，只在 v2 缺失时兜底。
+						start, end := f.colors()
+						if start == "" {
+							start = biliMedalTint(biliMedalColor(m.Color))
+							end = start
+						}
+						medal = Medal{Name: name, Level: m.Level, Color: start, ColorEnd: end}
 					}
-					medal = Medal{Name: name, Level: m.Level, Color: start, ColorEnd: end}
 				}
 			}
 		}
@@ -595,15 +600,20 @@ func (s *biliDanmaku) handleCommand(body []byte) {
 		}
 		at := time.Now()
 		s.emit(Danmu{
-			ID:         s.nextID(at),
-			Nickname:   firstNonEmpty(strings.TrimSpace(sc.UserInfo.Uname), "匿名"),
-			Content:    text,
-			Level:      sc.UserInfo.UserLevel,
-			Medal:      medal,
-			Kind:       DanmuSuperChat,
-			At:         at,
-			Price:      sc.Price,
-			Background: biliHexColor(sc.BackgroundColor),
+			ID:       s.nextID(at),
+			Nickname: firstNonEmpty(strings.TrimSpace(sc.UserInfo.Uname), "匿名"),
+			Content:  text,
+			Level:    sc.UserInfo.UserLevel,
+			Medal:    medal,
+			Kind:     DanmuSuperChat,
+			At:       at,
+			Price:    sc.Price,
+			// 平台把 SC 卡片拆成三支色：头部、金额胶囊、正文色块。三支都带着走，
+			// 少一支面板就画不出平台那张卡片（以前只留了头部色，金额胶囊只好
+			// 拿头部色顶，¥30 那档是近白底，白字直接看不见）。
+			Background:       biliHexColor(sc.BackgroundColor),
+			BackgroundPrice:  biliHexColor(sc.BackgroundPriceColor),
+			BackgroundBottom: biliHexColor(sc.BackgroundBottomColor),
 		})
 	}
 }
@@ -666,40 +676,33 @@ func biliMedalTint(hex string) string {
 	return ""
 }
 
-// biliMedalV2Colors 从 DANMU_MSG 原始 JSON 取粉丝牌的 v2 底色。
+// medalFields 是 DANMU_MSG 里 info[0][15].user.medal 那一段我们读的字段。
 //
-//	info[0][15].user.medal:
-//	  v2_medal_color_start / v2_medal_color_end  #RRGGBBAA，网页端直接铺成
-//	  linear-gradient(45deg, start, end)
-//	  v2_medal_color_text                       牌子文字色（四个平台统一白字，
-//	                                            这里不取）
+//	v2_medal_color_start / v2_medal_color_end  #RRGGBBAA，网页端直接铺成
+//	                                           linear-gradient(45deg, start, end)
+//	is_light                                   牌子有没有点亮
 //
 // 同一档位老字段给的是 #06154c 这种暗色，画出来整屏发灰——2026-11-18 在
-// 德云色直播间对照网页 DOM 才定位到：网页端读的是 v2 这两个值。
-func biliMedalV2Colors(body []byte) (start, end string) {
-	var envelope struct {
-		Info []json.RawMessage `json:"info"`
-	}
-	if json.Unmarshal(body, &envelope) != nil || len(envelope.Info) == 0 {
-		return "", ""
-	}
-	var first []json.RawMessage
-	if json.Unmarshal(envelope.Info[0], &first) != nil || len(first) <= 15 {
-		return "", ""
-	}
-	var holder struct {
-		User struct {
-			Medal struct {
-				Start string `json:"v2_medal_color_start"`
-				End   string `json:"v2_medal_color_end"`
-			} `json:"medal"`
-		} `json:"user"`
-	}
-	if json.Unmarshal(first[15], &holder) != nil {
-		return "", ""
-	}
-	start = biliMedalTint(strings.TrimSpace(holder.User.Medal.Start))
-	end = biliMedalTint(strings.TrimSpace(holder.User.Medal.End))
+// 德云色直播间对照网页 DOM 才定位到：网页端读的是 v2 这一对值。
+type medalFields struct {
+	Start string
+	End   string
+	// Light 是 is_light；nil 表示 payload 没给这个字段。
+	Light *int
+}
+
+// lit 报告牌子有没有点亮。
+//
+// 熄灭时网页端的聊天行里干脆没有牌子，只在勋章墙那类地方才画成灰的；
+// payload 这边给的三支色是一片灰 #919298CC。字段缺失（老消息、老房间）按
+// 点亮处理：那类数据历来都画牌子，没有依据把已有的牌子吞掉。
+func (m medalFields) lit() bool { return m.Light == nil || *m.Light != 0 }
+
+// colors 返回牌子的底色对。底色是平台下发的运行时分片，必须逐位校验：
+// ui.Hex 遇到坏值直接 panic，会打崩整条渲染路径。
+func (m medalFields) colors() (start, end string) {
+	start = biliMedalTint(strings.TrimSpace(m.Start))
+	end = biliMedalTint(strings.TrimSpace(m.End))
 	if !isHexColor(start) {
 		start = ""
 	}
@@ -710,6 +713,34 @@ func biliMedalV2Colors(body []byte) (start, end string) {
 		end = ""
 	}
 	return start, end
+}
+
+// biliMedalFields 取 info[0][15].user.medal。
+func biliMedalFields(body []byte) medalFields {
+	var envelope struct {
+		Info []json.RawMessage `json:"info"`
+	}
+	if json.Unmarshal(body, &envelope) != nil || len(envelope.Info) == 0 {
+		return medalFields{}
+	}
+	var first []json.RawMessage
+	if json.Unmarshal(envelope.Info[0], &first) != nil || len(first) <= 15 {
+		return medalFields{}
+	}
+	var holder struct {
+		User struct {
+			Medal struct {
+				Start string `json:"v2_medal_color_start"`
+				End   string `json:"v2_medal_color_end"`
+				Light *int   `json:"is_light"`
+			} `json:"medal"`
+		} `json:"user"`
+	}
+	if json.Unmarshal(first[15], &holder) != nil {
+		return medalFields{}
+	}
+	m := holder.User.Medal
+	return medalFields{Start: m.Start, End: m.End, Light: m.Light}
 }
 
 // isHexColor 检查 #RRGGBBAA 是否合法。ui.Hex 遇到坏值会 panic，

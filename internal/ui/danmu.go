@@ -71,11 +71,15 @@ type danmuLine struct {
 	Color string
 	// Price 是醒目留言的金额（元），0 表示普通弹幕。
 	Price int
-	// Background 是醒目留言的平台背景色（#RRGGBB），空串表示用强调色。
+	// Background 是醒目留言的平台头部色（#RRGGBB），空串表示用强调色。
 	Background string
-	Track      int
-	Born       time.Time
-	Dur        time.Duration
+	// BackgroundPrice 是金额胶囊的底色（#RRGGBB），空串表示用 Background。
+	BackgroundPrice string
+	// BackgroundBottom 是正文那条色块（#RRGGBB），空串表示用 Background。
+	BackgroundBottom string
+	Track            int
+	Born             time.Time
+	Dur              time.Duration
 }
 
 // imageOnly 报告这条弹幕是不是「整条就是一张图」。
