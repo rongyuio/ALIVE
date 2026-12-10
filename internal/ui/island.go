@@ -665,21 +665,48 @@ func clockColon(c *ui.Context) {
 // 角速度不是匀速：头部快、尾部慢，回绕处速度连续，没有顿挫。reduced
 // motion 下不转，留一段固定的弧，光还在，只是不跑。
 func (a *App) islandGlow(c *ui.Context, r float32) {
-	glow := ui.Box(c).Absolute().
+	radius := r - islandRingInset
+	ring := ui.Box(c).Absolute().
 		Top(islandRingInset).Left(islandRingInset).
 		Right(islandRingInset).Bottom(islandRingInset).
-		Radius(r - islandRingInset)
+		Radius(radius)
 
-	angle := islandRingRestAngle
-	if !c.Preferences().ReduceMotion {
-		angle = glow.Loop("island-ring", islandRingPeriod, islandSweep) * 360
-	}
-	glow.ConicGradient(ui.ConicGradient{
-		Angle: angle,
-		// 停靠点是在 sRGB 里预混过的实色，再走 Oklab 会把尾梢的颜色
-		// 带偏：alpha 叠墨本来是一条 sRGB 直线，这里要的就是它。
-		Stops: islandGlowStops(),
+	// 整颗岛的面在这一笔画完，但角度读在 Draw 里。
+	//
+	// 角度只随帧时间变，所以这一帧只需要重画、不需要重建：p.AnimationFrame
+	// 让窗口按刷新率再画一遍上一帧的元素。以前角度在构建期取（Element.Loop
+	// 会在构建里请求下一帧），于是那道光让整棵视图每秒重建 60 次——首页不
+	// 操作任何东西也是 60 帧/秒的建树加布局。画面不变：同一时刻同一个角度、
+	// 同一条色带、同样按刷新率出帧。
+	reduce := c.Preferences().ReduceMotion
+	ring.Draw(func(p *ui.Painter, box ui.Rect) {
+		angle := islandRingRestAngle
+		if !reduce {
+			// 只有真的在转才要下一帧。reduced motion 下这段是固定的弧，
+			// 请求帧等于让窗口空转——以前那条路连 Loop 都不调，一帧都不出。
+			p.AnimationFrame()
+			angle = islandRingPhase(p.Now()) * 360
+		}
+		p.FillConicGradient(box, ui.ConicGradient{
+			Angle: angle,
+			// 停靠点是在 sRGB 里预混过的实色，再走 Oklab 会把尾梢的颜色
+			// 带偏：alpha 叠墨本来是一条 sRGB 直线，这里要的就是它。
+			Stops: islandGlowStops(),
+		}, radius)
 	})
+}
+
+// islandRingOrigin 是流光的相位原点。
+//
+// 取进程内第一次用到的时刻就够：相位原点只决定这一圈从哪儿起算，4.5 秒
+// 一圈的光看不出起点。
+var islandRingOrigin = time.Now()
+
+// islandRingPhase 是流光在 now 这一刻的进度（0–1），语义与 Element.Loop 相同：
+// 按 islandRingPeriod 取模，再过 islandSweep 的缓动。角速度不是匀速，头快尾慢。
+func islandRingPhase(now time.Time) float32 {
+	t := float32(now.Sub(islandRingOrigin)%islandRingPeriod) / float32(islandRingPeriod)
+	return islandSweep(t)
 }
 
 const (
