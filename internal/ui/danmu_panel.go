@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -419,7 +420,7 @@ func chipTextColor(bg ui.Color) ui.Color {
 // validHexRGB 检查平台下发的是不是合法的 #RRGGBB。
 //
 // ui.Hex 遇到非十六进制字符直接 panic，而醒目留言的背景色是平台 JSON
-// 里的任意字符串（B 站只校验过长度和 '#' 前缀）。不合法就退回强调色，
+// 里的任意字符串（B 站只校验过长度和 '#' 前缀）。不合法就退回档位配色，
 // 不能让一条 '#ZZZZZZ' 打崩整个进程。
 func validHexRGB(s string) bool {
 	if len(s) != 7 || s[0] != '#' {
@@ -434,29 +435,62 @@ func validHexRGB(s string) bool {
 	return true
 }
 
-// danmuPanelSuperChat 是醒目留言那一行。
+// superChatTier 是醒目留言卡片的档位配色，一张卡三段色。
 //
-// 画的是平台自己那张卡片：B 站的 SC 分两段——上段是头部色
-// （background_color，¥30 那档是 #EDF5FF 这种近白），摆金额胶囊和昵称；
-// 下段是底部色（background_bottom_color，同一条是 #2A60B2 的深蓝），正文
-// 压在上面。金额胶囊取 background_price_color（同一条是 #7497CD）。
-// 三支都是平台下发的，缺哪支就退回头部色——斗鱼、虎牙只给一支。
+// 取的是 B 站自己下发的六档（/av/v1/SuperChat/config 的 price_configs），
+// 不是我们调的色：每档都是同一色相的三层——头部近白、金额中间调、正文
+// 最饱和。四个平台画同一张卡，平台只给一支色（斗鱼、虎牙）或者什么都没
+// 给的时候，按金额落档查这张表。
 //
-// 字色按底色的对比度取（theme.InkOn），不写死白：平台这套底色从近白到
-// 深红都有，白字压近白底就是白底白字，这正是上一版 SC 行看不清的原因。
+// 这是平台品牌色，不属于设计令牌：换主题它不该动。和等级、粉丝牌配色
+// （badgeTier）同一类，所以也放在 ui 层。
+type superChatTier struct {
+	upTo              int // 金额上限（元），最后一档吃掉所有更大的值
+	head, price, body string
+}
+
+var superChatTiers = []superChatTier{
+	{49, "#EDF5FF", "#7497CD", "#2A60B2"},          // ¥30
+	{99, "#DBFFFD", "#7DA4BD", "#427D9E"},          // ¥50
+	{499, "#FFF1C5", "#ECCF75", "#E2B52B"},         // ¥100
+	{999, "#FFEAD2", "#E8AF79", "#E09443"},         // ¥500
+	{1999, "#FFE7E4", "#EE8B8B", "#E54D4D"},        // ¥1000
+	{math.MaxInt, "#FFD8D8", "#C86A7A", "#AB1A32"}, // ¥2000 起
+}
+
+// superChatTierFor 返回这个金额落的那一档。
+//
+// 金额和档位不是一回事：B 站的颜色跟着档位走，房间可以把最低档改成 ¥2，
+// 那条 SC 照样拿 ¥30 档的三支色。所以边界取的是「档位下限」，不是最近的一档。
+func superChatTierFor(price int) superChatTier {
+	for _, t := range superChatTiers {
+		if price <= t.upTo {
+			return t
+		}
+	}
+	return superChatTiers[len(superChatTiers)-1]
+}
+
+// superChatColors 返回一张 SC 卡片的三段色。
+//
+// 平台把卡拆成三段时（B 站）用平台给的那三支；缺任何一支就整张按金额落档
+// 查表。斗鱼、虎牙只给一支头部色，混着用会做出三段同色的卡：金额胶囊压在
+// 头部上，没有对比度就等于没有胶囊。
+func superChatColors(d danmuLine) (head, amount, body ui.Color) {
+	if validHexRGB(d.Background) && validHexRGB(d.BackgroundPrice) && validHexRGB(d.BackgroundBottom) {
+		return theme.HexColor(d.Background), theme.HexColor(d.BackgroundPrice), theme.HexColor(d.BackgroundBottom)
+	}
+	t := superChatTierFor(d.Price)
+	return theme.HexColor(t.head), theme.HexColor(t.price), theme.HexColor(t.body)
+}
+
+// danmuPanelSuperChat 是醒目留言那张卡。
+//
+// 上段是头部色，摆金额胶囊和昵称；下段是正文色块。两段的底色由
+// superChatColors 决定，字色按底色对比度取（theme.InkOn），不写死白：
+// 这套底色从 #EDF5FF 的近白到 #AB1A32 的深红都有。
 func (a *App) danmuPanelSuperChat(c *ui.Context, d danmuLine) {
-	head := theme.Accent
-	if validHexRGB(d.Background) {
-		head = theme.HexColor(d.Background)
-	}
-	price := head
-	if validHexRGB(d.BackgroundPrice) {
-		price = theme.HexColor(d.BackgroundPrice)
-	}
-	body := head
-	if validHexRGB(d.BackgroundBottom) {
-		body = theme.HexColor(d.BackgroundBottom)
-	}
+	head, amount, body := superChatColors(d)
 
 	// 上段：金额胶囊 + 昵称。只有上方两个角是圆的——它和下段拼成一张卡片。
 	ui.Column(c).FillWidth().Radius(theme.RadiusXS, theme.RadiusXS, 0, 0).
@@ -465,11 +499,11 @@ func (a *App) danmuPanelSuperChat(c *ui.Context, d danmuLine) {
 		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
 			lift := chipOpticalLift()
 			badge := ui.Box(c).Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6).
-				Radius(theme.RadiusFull).Background(price).Shrink(0)
+				Radius(theme.RadiusFull).Background(amount).Shrink(0)
 			badge.Children(func() {
 				ui.Text(c, fmt.Sprintf("¥%d", d.Price)).
 					FontSize(theme.Text2XS).FontWeight(700).
-					TextColor(theme.InkOn(price)).FontFeatures("tnum")
+					TextColor(theme.InkOn(amount)).FontFeatures("tnum")
 			})
 			ui.Box(c).Grow(1).Children(func() {
 				ui.Text(c, d.Nick).FontSize(theme.Text2XS).FontWeight(600).
