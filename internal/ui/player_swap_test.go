@@ -49,7 +49,10 @@ func testPlayer(t *testing.T) *ui.VideoPlayer {
 // 触发很普通：热切换在飞的时候焦点被换掉（墙上点另一格、列表开别间、
 // Esc 关焦点都走 setFocus → cancelSession）。
 func TestCancelSessionLowersSwapGate(t *testing.T) {
-	m := &playerMedia{}
+	// 媒体层要读过焦点（cancelSession 会放下 loading），所以起一个真的 App：
+	// 裸的 playerMedia 没有 app，读焦点就是空指针。
+	a := newApp()
+	m := &a.media
 
 	// 模拟 scheduleSwap 立闸门。
 	m.refreshing = true

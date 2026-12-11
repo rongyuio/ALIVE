@@ -81,3 +81,23 @@ func TestTickActivityKeepsDeadFocusOnPlayerPage(t *testing.T) {
 		t.Fatal("播放页上的死焦点被收掉了：错误层和重试一起消失")
 	}
 }
+
+// 从播放页换 tab 是**替换**那一页，不往历史里压一条 /player。
+//
+// 压栈的话，退回去会落进那条已经没有焦点的记录（Esc 在别处收掉焦点之后，
+// 它就是一张空白的播放页）；播放页本来就是临时表面，离开它就该把它从历史
+// 里换掉。
+func TestTabSwitchFromPlayerLeavesNoPlayerEntry(t *testing.T) {
+	a := newApp()
+	a.Router.Push(routePlayer)
+
+	a.pushPage(routeHome)
+	if got := a.Router.Path(); got != routeHome {
+		t.Fatalf("换 tab 之后路由 = %q，应为 %q", got, routeHome)
+	}
+
+	a.Router.Back()
+	if got := a.Router.Path(); got == routePlayer {
+		t.Fatal("退回去又进了播放页：换 tab 把 /player 留在了历史里")
+	}
+}

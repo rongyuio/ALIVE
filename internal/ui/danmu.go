@@ -291,9 +291,13 @@ func (a *App) advanceDanmuClock() {
 //
 // 轨道分配要判断的是「后一条会不会追上前一条」，所以必须记住前一条的出生
 // 时刻和宽度：宽度决定速度（v = (屏宽+宽度)/时长），也决定入场要走多久。
+//
+// dur 记的是它**入队时**的滚动时长。改速度设置不追溯已经在飞的那批，所以
+// 判它什么时候离场、入场走完没有，只能按它自己的时长算，不能拿当前设置。
 type danmuLane struct {
-	at time.Time
-	w  float32
+	at  time.Time
+	w   float32
+	dur time.Duration
 }
 
 // takeDanmuTrack 给一条新弹幕分轨道，返回它占的第一条轨道的下标。
@@ -306,12 +310,13 @@ type danmuLane struct {
 //  1. 入场不重叠：前一条的尾巴已经完全进入画面；
 //  2. 不追尾：后一条不会在前一条离场前追上它。
 //
-// 第 2 条只在后一条更快（更宽）时才会失败。照着当前速度模型
-// v = (S+w)/D 化简后就是 w2*(D-dt) <= S*dt，不用逐步模拟。
+// 第 2 条只在后一条更快（更宽）时才会失败。照着速度模型 v = (S+w)/D 化简后
+// 就是 w2*(D-dt) <= S*dt，不用逐步模拟；D 是**前一条**入队时的时长（见
+// danmuLane.dur），不是当前设置。
 //
 // span 是这条弹幕要占几条轨道（纯图弹幕比一行字高，见 danmuLaneSpan）。
 // 占多条时必须整段都放得下才用，否则图片会压到相邻轨道上——那正是
-// 「图片弹幕和文字弹幕重叠」这个缺陷。
+// 「图片弹幕和文字弹幕重叠」这个缺陷。轨道数不够 span 时按轨道数占满。
 //
 // 所有轨道都放不下时才叠，挑最早能空出来的那条：宁叠不丢。
 func (a *App) takeDanmuTrack(now time.Time, w2 float32, span int) int {
@@ -324,6 +329,13 @@ func (a *App) takeDanmuTrack(now time.Time, w2 float32, span int) int {
 	}
 	if span < 1 {
 		span = 1
+	}
+	if span > n {
+		// 轨道比这条弹幕要的还少（窗口小，或者弹幕区调小了）：整片占上。
+		// 不钳住的话下面两轮分配一条都跑不到——`i+span <= n` 从头就是假，
+		// best 停在 0，occupy 会往一个只有 n 个元素的切片里写到 span-1。
+		// 那是越界，帧循环里没有 recover，窗口跟着一起死。
+		span = n
 	}
 	S := float64(a.danmuStageW)
 	if S <= 0 {
@@ -338,18 +350,21 @@ func (a *App) takeDanmuTrack(now time.Time, w2 float32, span int) int {
 	// fits 报告第 i 条轨道此刻能不能接一条宽 w2 的弹幕。
 	fits := func(i int) bool {
 		l := a.danmuLanes[i]
-		if l.at.IsZero() || !now.Before(l.at.Add(dur)) { // 空轨或上一条已完全离开
+		if l.at.IsZero() || !now.Before(l.at.Add(l.dur)) { // 空轨或上一条已完全离开
 			return true
 		}
+		// 前一条走的是它入队时的时长：调快之后，用当前（更短的）时长去算
+		// 会以为它早走了，新弹幕排上去就压在它身上——它还要飞满自己那一段。
+		d1 := l.dur.Seconds()
 		dt := now.Sub(l.at).Seconds()
 		if dt <= 0 {
 			return false
 		}
-		v1 := (S + float64(l.w)) / D
+		v1 := (S + float64(l.w)) / d1
 		if dt < float64(l.w)/v1 { // 前一条还没完全进入
 			return false
 		}
-		return float64(w2)*(D-dt) <= S*dt // 不会追尾
+		return float64(w2)*(d1-dt) <= S*dt // 不会追尾
 	}
 	// spanFits 要求连续 span 条轨道都放得下。占一条的弹幕走同一条路径，
 	// 只是 span=1，不另写一份。
@@ -369,7 +384,7 @@ func (a *App) takeDanmuTrack(now time.Time, w2 float32, span int) int {
 	// 在图上是一整块，x 错不开。
 	occupy := func(i int) {
 		for k := i; k < i+span; k++ {
-			a.danmuLanes[k] = danmuLane{at: now, w: w2}
+			a.danmuLanes[k] = danmuLane{at: now, w: w2, dur: dur}
 		}
 	}
 
@@ -392,23 +407,59 @@ func (a *App) takeDanmuTrack(now time.Time, w2 float32, span int) int {
 	return best
 }
 
+// danmuRuneEm 是一个字符占多少个字号宽。
+//
+// 判的是「这个字在这台机器上画多宽」，不是 unicode 的东亚宽度属性：U+2600
+// 起的杂项符号 / 装饰符号（☀ ✅ ✨）在常见字体里都是整颗字形，按半宽估就
+// 短了一截；反过来，连接符、变体选择符、肤色修饰都不占位置，按整宽估会把
+// 一家四口的表情估成七颗，轨道就无谓地空着。
+//
+// 表只覆盖这个应用真的会画到的范围，不是一份 unicode 数据库。
+func danmuRuneEm(r rune) float32 {
+	switch {
+	// 零宽：拼字用的连接符、变体选择符、键帽，都长在前一颗字形上。
+	case r == 0x200D, r == 0xFE0E, r == 0xFE0F, r == 0x20E3,
+		// 肤色修饰（👍🏽 里的那半个）。
+		r >= 0x1F3FB && r <= 0x1F3FF:
+		return 0
+	// 一面旗是两颗区域指示符拼出来的（🇨🇳），各算半格。
+	case r >= 0x1F1E6 && r <= 0x1F1FF:
+		return 0.5
+	// ①–⑳、几何图形、杂项符号、装饰符号、箭头符号：字体里都是整颗字形。
+	case r >= 0x2460 && r <= 0x27BF,
+		r >= 0x2B00 && r <= 0x2BFF:
+		return 1
+	// 中日韩、假名、谚文、全角标点与全角 ASCII，以及它们的表情区。
+	case r >= 0x2E80:
+		return 1
+	}
+	return 0.55
+}
+
 // danmuWidthEstimate 在入队时估一条弹幕的滚动宽度。
 //
 // 分配器需要它来判断入场时间与追尾；入队时没有排版上下文，只能按字符宽度
-// 推。中文/全角按一个字号，ASCII 按 0.55，再留 15% 余量——估窄了会放出会
-// 追尾的弹幕，估宽了只是轨道用得稀一点。
+// 推。中文/全角按一个字号，ASCII 按 0.55（表情的零宽部分和连字见
+// danmuRuneEm），再留 15% 余量——估窄了会放出会追尾的弹幕，估宽了只是轨道
+// 用得稀一点。
 func danmuWidthEstimate(d danmuLine, font float32) float32 {
 	if d.imageOnly() {
 		w, _ := emoteSize(d.Emotes[0], font*danmuStickerScale)
 		return w
 	}
 	var w float32
+	// ZWJ 把几个表情拼成一颗字形（👨‍👩‍👧‍👦），连接符后面的那半个不再加宽。
+	joined := false
 	for _, r := range d.Text {
-		if r < 0x2E80 {
-			w += font * 0.55
-		} else {
-			w += font
+		if r == 0x200D {
+			joined = true
+			continue
 		}
+		if joined {
+			joined = false
+			continue
+		}
+		w += font * danmuRuneEm(r)
 	}
 	for _, e := range d.Emotes {
 		ew, _ := emoteSize(e, font)
@@ -432,12 +483,25 @@ func (a *App) tickDanmu() {
 	a.Danmu = live
 }
 
+// danmuFlyWeight 是飞屏层正文的字重：压在画面上，比默认的 400 粗一档才立得住。
+//
+// 量宽和画字都读它。两处各写各的（量 400、画 700）时宽度会差一截，尾巴在
+// 左边缘被切掉。
+const danmuFlyWeight = 700
+
 // danmuLayer 是画面上的弹幕层：每条从右边缘匀速穿到左边缘外。
 //
 // 轨道与位移都在这里算：
-// 区域为画面上方 50%，通道 30px；滚动时长 10s 穿过整屏。
+// 区域为画面上方 50%（DanmuArea），通道高 字号×1.5（danmuLaneH）；
+// 滚动时长 DanmuDur，默认 10s 穿过整屏。
 func (a *App) danmuLayer(c *ui.Context) {
 	if !a.DanmuOn {
+		// 关掉的这一段时钟不走（这里直接返回、推动器也停了），留着这批弹幕
+		// 就等于把它们的位置冻在切换那一刻；重新打开时它们从半路复活，
+		// 和面板里已经往下滚了一大截的 DanmuLog 对不上。轨道表同样作废：
+		// 它记的是弹幕时钟里的时刻，时钟停过之后那些时刻已经没有意义。
+		a.Danmu = nil
+		a.danmuLanes = nil
 		return
 	}
 	// 位置每帧重算。33ms 的 tick 只负责补充与清理；如果时钟只在 tick 里
@@ -501,10 +565,14 @@ func (a *App) danmuLayer(c *ui.Context) {
 					// 中途改过字号：这几十条按当前字号现切，下次入队就对齐了。
 					rs = buildDanmuSpans(d.Platform, d.Text, d.Emotes, a.DanmuFont)
 				}
+				// spans 是入队时切的，字重还是零值（绘制时跟着元素走）。量宽
+				// 读的却是 span 自己的字重，不钉成画上去的那个，量出来就偏窄，
+				// 弹幕走到左边缘时尾巴还在画面里、整条先被丢掉。
+				rs.setWeight(danmuFlyWeight)
 				if rs.hasEmote {
 					tw, _ = c.MeasureText(0, rs.spans...)
 				} else {
-					tw = textWidth(c, d.Text, a.DanmuFont, 700)
+					tw = textWidth(c, d.Text, a.DanmuFont, danmuFlyWeight)
 				}
 			}
 			// 正文颜色：开着「彩色弹幕」且平台给了非白色时用平台色，
@@ -539,14 +607,14 @@ func (a *App) danmuLayer(c *ui.Context) {
 			if rs.hasEmote {
 				// 表情和文字在同一行里混排：走 RichText，表情画在内联对象上。
 				// 描边和纯文本时一样保留，飘在画面上要压得住背景。
-				rs.richText(c, a.DanmuFont, fg).FontWeight(700).
+				rs.richText(c, a.DanmuFont, fg).FontWeight(danmuFlyWeight).
 					TextStroke(1, a.DanmuStroke).
 					SingleLine().Opacity(a.DanmuOpacity).
 					Absolute().Left(x).Top(y)
 				continue
 			}
 
-			ui.Text(c, d.Text).FontSize(a.DanmuFont).FontWeight(700).
+			ui.Text(c, d.Text).FontSize(a.DanmuFont).FontWeight(danmuFlyWeight).
 				TextColor(fg).
 				TextStroke(1, a.DanmuStroke).
 				SingleLine().Opacity(a.DanmuOpacity).

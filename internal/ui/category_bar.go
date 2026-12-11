@@ -517,6 +517,11 @@ func (a *App) secondaryRow(c *ui.Context) {
 		})
 		if overflow {
 			a.moreButton(c, row)
+		} else {
+			// 「全部」入口不在了，它开着的浮层就得跟着关。PopoverBase 自己
+			// 只在点外面 / Esc 时置 false；按钮整个不被构建时没人收尾，值留在
+			// 那里，窗口一窄回来浮层会自己弹开。
+			a.MoreOpen = false
 		}
 		a.subscribeButton(c)
 	})

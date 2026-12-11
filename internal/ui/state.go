@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,11 +100,24 @@ func loadState() (persisted, bool) {
 	}
 	var p persisted
 	if err := json.Unmarshal(data, &p); err != nil {
-		// 坏文件会在下一次保存时被默认值覆盖。至少先留下「坏过」的证据，
-		// 否则用户报「设置全没了」时日志里什么都没有。
-		diag.L().Warn().Str(diag.Event, diag.EvStateLoadFail).
+		// 坏文件会在下一次保存时被默认值覆盖。先挪到 .bak：这次启动用默认值，
+		// 但用户原来那份还在旁边，日志里也留着「坏过」的证据。
+		entry := diag.L().Warn().Str(diag.Event, diag.EvStateLoadFail).
 			Str(diag.Stage, "parse").Str("path", filepath.Base(path)).
-			Dict(diag.ErrField, diag.Err(err)).Msg("状态文件损坏")
+			Dict(diag.ErrField, diag.Err(err))
+		bak := path + ".bak"
+		// Windows 的 rename 不覆盖已存在的目标：上一次损坏留下的 .bak 会挡住
+		// 这一次，坏文件就留在原处等着被下一次保存覆盖掉。先挪开旧的那份。
+		if _, serr := os.Stat(bak); serr == nil {
+			_ = os.Remove(bak)
+		}
+		if rerr := os.Rename(path, bak); rerr != nil {
+			// 挪不动就至少说清坏文件还在原处，别让人以为已经备份过了。
+			entry = entry.Dict("renameErr", diag.Err(rerr))
+		} else {
+			entry = entry.Str("backup", filepath.Base(bak))
+		}
+		entry.Msg("状态文件损坏，改用默认设置")
 		return persisted{}, false
 	}
 	return p, true
@@ -145,21 +159,27 @@ func (a *App) writeState(seq uint64, data []byte) {
 		a.warnStateSave()
 		return
 	}
-	// 先写临时文件再 rename：写到一半退出也不会留下半个 JSON。
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := writeFileAtomic(path, data); err != nil {
 		diag.L().Warn().Str(diag.Event, diag.EvStateSaveFail).
 			Str(diag.Stage, "write").Str("path", filepath.Base(path)).
 			Dict(diag.ErrField, diag.Err(err)).Msg("写状态失败")
 		a.warnStateSave()
-		return
+	}
+}
+
+// writeFileAtomic 先写临时文件再 rename。
+//
+// 截断重写写到一半失败就是一地半份 JSON，上一份也跟着没了；rename 在同一
+// 分区上是替换，失败时盘上还是完整的那一份。
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("写临时文件失败：%w", err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		diag.L().Warn().Str(diag.Event, diag.EvStateSaveFail).
-			Str(diag.Stage, "rename").Str("path", filepath.Base(path)).
-			Dict(diag.ErrField, diag.Err(err)).Msg("状态落盘失败")
-		a.warnStateSave()
+		return fmt.Errorf("替换目标文件失败：%w", err)
 	}
+	return nil
 }
 
 // warnStateSave 记一次「设置没能落盘」。
@@ -363,9 +383,9 @@ func (a *App) restore() {
 			s := r.streamer()
 			rooms = append(rooms, s)
 			// 每格音量是墙状态的一部分，和房间一起恢复；没存过的不写，
-			// 下次上墙继续继承全局音量。
+			// 下次上墙继续继承全局音量。存过的和 DefaultVolume 一样钳一次。
 			if r.Volume != nil {
-				a.watch.volumes[watchKey(s)] = *r.Volume
+				a.watch.volumes[watchKey(s)] = min(1, max(0, *r.Volume))
 			}
 		}
 		a.WatchRooms = normalizeWatchRooms(rooms)
@@ -374,7 +394,9 @@ func (a *App) restore() {
 		a.roomChoices = p.RoomChoices
 	}
 	if p.Volume != nil {
-		a.DefaultVolume = *p.Volume
+		// 手改或导入的文件能写进任意值：音量会流进引擎、进控件几何、也进
+		// 界面上的百分比，读回来就在这个入口钳一次。
+		a.DefaultVolume = min(1, max(0, *p.Volume))
 	}
 	if p.DanmuOn != nil {
 		a.DanmuOn = *p.DanmuOn

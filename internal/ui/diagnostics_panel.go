@@ -158,9 +158,9 @@ func (a *App) diagIconAction(c *ui.Context, ico *ui.SVG, label string, on func()
 
 // diagResult 画上一次动作的结果。
 //
-// 三种状态共用一块固定高度的位置：空 / 进行中 / 已写出。高度一变，居中的
-// 模态整体挪，用户刚点过的按钮就跑了——剖析一开始清空上一条提示，按钮会
-// 上跳二十几像素，手指还没离开。
+// 四种状态共用一块固定高度的位置：空 / 进行中 / 已写出 / 错误。高度一变，
+// 居中的模态整体挪，用户刚点过的按钮就跑了——剖析一开始清空上一条提示，
+// 按钮会上跳二十几像素，手指还没离开；出错时同理。
 //
 // 和导入页的 syncFeedback 分开：诊断的产物是文件，结果条要让用户下一步就能
 // 拿到它——复制完整路径、在资源管理器里选中——而不是自己去日志目录翻。
@@ -171,14 +171,19 @@ func (a *App) diagResult(c *ui.Context) {
 	if notice {
 		row.Height(28).Padding(0, 10, 0, 6).Radius(theme.RadiusMD).
 			Background(theme.AccentSofter).Border(1, theme.AccentSoft)
-	} else if a.SyncError == "" {
+	} else {
+		// 空 / 进行中 / 错误也占住这 28：只有「已写出」那条换的是底色，
+		// 高度四个状态一样，居中的模态才不动。
 		row.Height(28)
 	}
 	row.Children(func() {
 		switch {
 		case a.SyncError != "":
+			// 错误文案带系统给的路径和原因，一行放不下：截中间，两头都留着
+			// （「谁失败」在前，「为什么」在后）。放开换行会顶破这 28 的高度。
 			ui.Icon(c, iconAlert).FontSize(14).TextColor(theme.DangerInk)
-			ui.Text(c, a.SyncError).FontSize(theme.TextXS).TextColor(theme.DangerInk).Grow(1)
+			ui.Text(c, a.SyncError).FontSize(theme.TextXS).TextColor(theme.DangerInk).
+				Grow(1).SingleLine().TruncateMiddle()
 
 		case a.SyncBusy && a.SyncBusyAction != syncActImport:
 			// 进行中也占住这一行：用户点完就知道在等什么、等多久。

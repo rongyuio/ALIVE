@@ -70,9 +70,12 @@ type playerMedia struct {
 	// 来第二次，状态就永久停在 Buffering，左下角胶囊跟着常驻。实测 2K
 	// 直播：第 6 秒进入 Buffering 后 174 秒没退出，期间 Position 一直以
 	// 1x 推进、画面正常。所以这里自己看时间轴有没有在动。
-	// notice / noticeUntil 是播放页上的临时提示（例如平台降档）。
+	// notice / noticeUntil / noticeRoom 是播放页上的临时提示（例如平台降档）。
+	// noticeRoom 记着这条提示属于哪一间房：焦点换了，上一间的降档提示不能
+	// 跟着挂到新一间的画面上。
 	notice      string
 	noticeUntil time.Time
+	noticeRoom  string
 	// pendingQualityPick 记录用户这一次明确点选的档位，取流回来对比实际档位。
 	pendingQualityPick string
 
@@ -284,6 +287,12 @@ func (s playbackSession) expired() bool {
 // 作废时，那个回包会走「过期」分支直接 return——闸门就永远立着，此后
 // scheduleSwap 每次都在第一行退出：地址续期和断流重连一起失效，画面停住，
 // 只有用户手点重试（走 beginSession → stopPlayback）才解得开。
+//
+// **也要放下 loading。** 它是「这一轮还在取流」的记号，而这一轮刚刚作废：
+// 留着它就没有人接手。ensureFocusMedia 见 loading 就早退；观测墙的看门狗
+// 只接「没有活轮次」的焦点会话，可它撞上 loading 为真、openedAt 又是
+// beginSession 清过的零值，那一路只有一个 continue。于是取流途中离开播放页
+// 的那一格永远在转圈——那块 spinner 上没有重试按钮。
 func (m *playerMedia) cancelSession() {
 	if m.cancel != nil {
 		m.cancel()
@@ -292,6 +301,7 @@ func (m *playerMedia) cancelSession() {
 	m.ctx = nil
 	m.seq++
 	m.refreshing = false
+	m.setLoading(false)
 }
 
 // stalled 报告画面是不是真的停住了。
@@ -1021,6 +1031,11 @@ const swapMaxFailures = 2
 // 地址寿命 5 分钟，续期每 4 分钟一次，这个判据决定了那一下卡不卡。
 const swapWarmup = 1500 * time.Millisecond
 
+// swapWarmupTimeout 是等新的一路真正播起来的上限。
+//
+// 消息里报的秒数也用它：写死一个字面量的话，deadline 一改这里就在骗人。
+const swapWarmupTimeout = 12 * time.Second
+
 // swapSettle 是换完之后「别报加载态」的宽限期。
 //
 // 新引擎挂上去要按新的呈现尺寸重配一次视频输出，Ready 会短暂变假。屏幕上
@@ -1152,7 +1167,14 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 		fail(errors.New("这个平台不能取流"))
 		return
 	}
-	_, selected, err := fetchStream(sess.ctx, prov, req.roomID, req.line, req.quality)
+	// 取地址也要有预算，和起播那条路同一个（streamFetchBudget）。
+	//
+	// 这一段跑在 refreshing 闸门里面：闸门不放下，排在它后面的地址续期和
+	// 断流重连全都在 scheduleSwap 第一行被挡掉。平台慢一次，画面就冻在
+	// 原地没人接手——没有任何东西会来解开它。
+	fetchCtx, cancelFetch := context.WithTimeout(sess.ctx, streamFetchBudget)
+	defer cancelFetch()
+	_, selected, err := fetchStream(fetchCtx, prov, req.roomID, req.line, req.quality)
 	if err != nil {
 		fail(err)
 		return
@@ -1166,7 +1188,7 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 	// StartSilent 是必须的：下面等的是「新路出了画面 / 出了声音」，那本身就
 	// 证明它已经在出声。不带它，新路从 loadfile 起就是 mpv 默认的 100% 音量，
 	// 等 adoptSwap 第一次 SetVolume 时已经晚了——每次换地址都会有两路叠音，
-	// 用户静音时也漏，画面 8 秒不出就响满 8 秒。
+	// 用户静音时也漏，新路一直起不来就一直响。
 	e, err := openNative(context.Background(), selected.URL, hotSwapPlaybackOptions(sess, selected))
 	if err != nil {
 		fail(err)
@@ -1183,7 +1205,7 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 	// 解码了这么久，缓冲够接得住。多花的一秒多全在后台，屏幕上还是旧的一路。
 	//
 	// 后台收听时没人看画面，等的就是音频时钟——同一件事。
-	deadline := time.Now().Add(12 * time.Second)
+	deadline := time.Now().Add(swapWarmupTimeout)
 	ready := false
 	for time.Now().Before(deadline) {
 		if sess.expired() {
@@ -1205,9 +1227,9 @@ func (a *App) runHotSwap(sess playbackSession, req swapRequest, reason string) {
 	if !ready {
 		_ = e.Close()
 		if req.background {
-			fail(errors.New("新地址 8 秒内没有声音"))
+			fail(fmt.Errorf("新地址 %d 秒内没有声音", int(swapWarmupTimeout/time.Second)))
 		} else {
-			fail(errors.New("新地址 8 秒内没有画面"))
+			fail(fmt.Errorf("新地址 %d 秒内没有画面", int(swapWarmupTimeout/time.Second)))
 		}
 		return
 	}
@@ -1234,6 +1256,13 @@ func (a *App) adoptSwap(sess playbackSession, e *playback.Engine, v live.Variant
 	a.media.setRefresh(time.Time{})
 	a.media.refreshing = false
 	a.media.swapFailures = 0
+	// 错误层是上一枚引擎留下的：这一路已经在出图，err 不清就是一块
+	// 「播放失败」盖在画面上，用户只能点重试。起播那条路（adoptPlayback）
+	// 清过，热切换这条漏了。
+	a.media.setErr("")
+	// 断流的观测点跟着旧引擎一起作废：新引擎从 0 起播，和旧的基准一撞
+	// 就直接被判成「缓冲太久」，再换一次。
+	a.media.resetStallPoints()
 	// 新引擎按当前位置求一次呈现尺寸：墙上是格子，播放页是全尺寸，后台
 	// 收听是小图。判断只在 presentSizeFor 一处，热切换不必各自补一遍。
 	a.applyPresentForce()
@@ -1255,8 +1284,7 @@ func (m *playerMedia) stopPlayback() {
 	if s := m.session(); s != nil {
 		s.dropEngine()
 	}
-	m.lastPos, m.lastPosAt = 0, time.Time{}
-	m.stillPos, m.stillAt = 0, time.Time{}
+	m.resetStallPoints()
 	m.setRefresh(time.Time{})
 	m.lastSwapAt = time.Time{}
 	m.refreshing = false
@@ -1275,6 +1303,19 @@ func (m *playerMedia) stopPlayback() {
 	m.diagPos, m.diagAudio = 0, 0
 	m.diagFrames, m.diagCalls = 0, 0
 	m.audioStalled = false
+}
+
+// resetStallPoints 清掉「时间轴停在哪」的观测点。
+//
+// 它们描述的是**当前这枚引擎**。换引擎（新一轮起播、热切换）之后还留着，
+// 新引擎报回来的位置和旧的基准一撞就出事：直播起播常见 pos=0，旧的一路
+// 也是 0，deadReason 的 `pos != stillPos` 不成立，于是跳过「换个位置重新
+// 计时」，直接拿旧的 bufferStallSince 判超时——刚接上的一路立刻又被判
+// 「缓冲太久」，再派一次热切换。
+func (m *playerMedia) resetStallPoints() {
+	m.lastPos, m.lastPosAt = 0, time.Time{}
+	m.stillPos, m.stillAt = 0, time.Time{}
+	m.bufferStallSince = time.Time{}
 }
 
 // failPlayback 把这一轮落到可重试的终态。
@@ -2055,6 +2096,9 @@ const noticeDuration = 4 * time.Second
 // 只在主线程调用；不在错误层里，不影响播放状态。
 func (a *App) notifyPlayback(msg string) {
 	a.media.notice = msg
+	// 记下这条提示说哪一间房：焦点换了它就该消失，而不是挂到新一间的画面上
+	// 等自己过期。
+	a.media.noticeRoom = a.media.roomKey()
 	// 帧钟，不是墙钟：提示的「还剩多久」由 noticePill 每帧在构建里算，
 	// 那一侧读的是 c.Now()。用墙钟写、帧钟读的话两个时基对不上——Tester
 	// 里 tt.Advance 推不动它，提示永远不消失；生产里两者相等所以看不出来。
@@ -2067,6 +2111,11 @@ func (a *App) notifyPlayback(msg string) {
 // 保证提示能自己消失而不是靠用户下一次操作。
 func (m *playerMedia) noticeActive(now time.Time) bool {
 	if m.notice == "" {
+		return false
+	}
+	// 换了一间房：这条提示说的是上一间的事，不能挂到这一间的画面上。
+	if m.noticeRoom != m.roomKey() {
+		m.notice = ""
 		return false
 	}
 	if !now.Before(m.noticeUntil) {

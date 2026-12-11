@@ -269,9 +269,12 @@ func (a *App) pushPage(target string) {
 		a.noteRoute(from, a.Router.Path())
 		return
 	}
+	// 在播放页上换 tab：**替换**这一页，不压栈。播放页是临时的表面，焦点
+	// 随时会被 Esc 收掉；压栈之后退回去就落进那条已经没有焦点的记录，屏幕上
+	// 是一张空白的播放页。
 	a.leaveSurface(func() {
 		from := a.Router.Path()
-		a.Router.Push(target)
+		a.Router.Replace(target)
 		a.noteRoute(from, a.Router.Path())
 	})
 }

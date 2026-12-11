@@ -69,16 +69,10 @@ func (a *App) shellKeys(c *ui.Context) {
 // handleEscape 是 Esc 的层级：一次只关一层，从最内层往外。
 //
 // 浮层（PopoverBase）比这里更早拿到 Esc——它们在构建时就消费了，
-// 所以能走到这里说明浮层已经关掉或不在了。
+// 所以能走到这里说明浮层已经关掉或不在了。两片全屏模态（数据同步、快捷键
+// 说明）也是自己绑 Esc：Modal 之下窗口级快捷键收不到，这两支原本就永远走
+// 不到，留着只会让后来的人以为这里是它们的一条出口。
 func (a *App) handleEscape(wasFull bool) {
-	if a.SyncOpen {
-		a.SyncOpen = false
-		return
-	}
-	if a.ShortcutsOpen {
-		a.ShortcutsOpen = false
-		return
-	}
 	if a.Router == nil {
 		return
 	}

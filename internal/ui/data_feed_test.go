@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"alive/internal/live"
 )
 
@@ -177,4 +179,73 @@ func TestFeedKeyIsOneKeySpace(t *testing.T) {
 	if home != prefetch || home != sub {
 		t.Fatalf("同一个列表算出了三个 key：首页 %q、预取 %q、订阅 %q", home, prefetch, sub)
 	}
+}
+
+// 缓存热着的时候，点平台 tab 必须**当场**换过去。
+//
+// platformSwitchReady 曾经自己拼了一份三段键（末尾 -1），而 prefetchFirstPage
+// 和 feedKey 写的是两段：两套键永不相交，每个预热好的平台都被判成「首屏还没
+// 到位」，点了 tab 要干等 14×50ms 的看门狗才换内容。判据只看用户看得见的那
+// 件事：点下去的那一帧平台已经换了。
+func TestPlatformSwitchUsesWarmCache(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.Platform = "douyu"
+	a.GroupsByPlatform["douyin"] = []CategoryGroup{{
+		Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"},
+	}}
+	// 预取写进去的就是这一份：feedKeyOf(平台, 第一个二级分区)。
+	a.feedCache[feedKeyOf("douyin", "1")] = feedEntry{
+		rooms: convertRooms(roomsN(0, 12)), cursor: 12, hasMore: true, at: time.Now(),
+	}
+
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	if err := tt.Click("抖音"); err != nil {
+		t.Fatalf("点不到抖音 tab：%v", err)
+	}
+	// 看门狗只在「这一帧切不过去」时才走一格：计数非零就说明用户点完还
+	// 得干等一个轮询周期，而不是当场换内容。
+	if a.pendingTries != 0 {
+		t.Fatalf("缓存热着还轮询了 %d 次看门狗才换，用户白等 %v",
+			a.pendingTries, time.Duration(a.pendingTries)*platformSwitchPoll)
+	}
+	if a.Platform != "douyin" {
+		t.Fatalf("点了抖音 tab，平台还是 %q", a.Platform)
+	}
+	if len(a.Rooms) != 12 {
+		t.Fatalf("切过去没接上缓存里的首屏：%d 条", len(a.Rooms))
+	}
+}
+
+// 列表在保留的 ListState 下变短，不能拿上一帧的可见范围去索引。
+//
+// Visible 给的是上一帧的范围：关注列表从几百条刷回第一屏时 first 还停在大行
+// 号上，list[first] 越界。框架的帧循环没有 recover，这一下是整个进程崩掉。
+func TestGridSurvivesListShrinkingUnderView(t *testing.T) {
+	a := newApp()
+	ls := &ui.ListState{}
+	list := convertRooms(roomsN(0, 400))
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		a.grid(c, list, ls, nil)
+	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+
+	// 先滚到深处，让可见范围落在靠后的行号上。
+	tt.Wheel(450, 400, 0, 12000)
+	first, last := ls.Visible()
+	if first < 10 {
+		t.Fatalf("前提不成立：滚动后可见范围还在顶部 %d..%d", first, last)
+	}
+	// 列表变短：上一帧的 first 落在新长度之外。
+	list = convertRooms(roomsN(0, 6))
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("列表变短后重建网格 panic 了（first=%d，新长度 %d）：%v",
+					first, len(list), r)
+			}
+		}()
+		tt.Frame()
+	}()
 }

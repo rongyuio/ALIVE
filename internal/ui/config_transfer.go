@@ -388,8 +388,9 @@ func (a *App) planImport(name string, f configFile) importPlan {
 		}
 	}
 
-	// 弹幕段总是整段导出，读回来时逐项覆盖：开关、颜色、多彩直接取文件，
-	// 字号 / 停留 / 区域 / 不透明度只认文件里的正数（0 当没写）。
+	// 弹幕段总是整段导出，读回来时逐项覆盖：开关、多彩直接取文件，字号 /
+	// 停留 / 区域 / 不透明度只认文件里的正数（0 当没写），颜色 / 描边只在
+	// 文件里真的写了颜色时才覆盖——和 restore 同一个判据。
 	//
 	// 文件里没有 danmu 段（指针为 nil）就是「不改弹幕」：以前它是值类型，
 	// 缺段解出来是一份全零的弹幕设置，导入会把开关关掉、颜色清成透明。
@@ -409,8 +410,14 @@ func (a *App) planImport(name string, f configFile) importPlan {
 		if f.Danmu.Opacity > 0 {
 			after.Opacity = clampDanmuOpacity(f.Danmu.Opacity)
 		}
-		after.Color = f.Danmu.Color
-		after.Stroke = f.Danmu.Stroke
+		// 只写了 danmu 段、没写颜色时解出来是全零（alpha 也是 0）。无条件
+		// 覆盖会把弹幕变成全透明，用户看到「弹幕开着但一条都不显示」。
+		if !zeroColor(f.Danmu.Color) {
+			after.Color = f.Danmu.Color
+		}
+		if !zeroColor(f.Danmu.Stroke) {
+			after.Stroke = f.Danmu.Stroke
+		}
 		if f.Danmu.Colorful != nil {
 			after.Colorful = *f.Danmu.Colorful
 		}
@@ -695,7 +702,7 @@ func (a *App) exportConfig() {
 			})
 		}
 		if err == nil && path != "" {
-			err = os.WriteFile(path, data, 0o644)
+			err = writeFileAtomic(path, data)
 		}
 
 		win.Update(func() {
