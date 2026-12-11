@@ -1,6 +1,7 @@
 package support
 
 import (
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,5 +56,32 @@ func TestCollectGroupsRunPrefixedArtifacts(t *testing.T) {
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("进包的产物不对\n得到 %v\n想要 %v", names, want)
+	}
+}
+
+// TestBundleWritesReadableArchive 盯着收尾：zip 的中央目录只在 zw.Close 里写，
+// 漏掉它的时候文件头照样齐、面板照样列出一份产物，只有解压工具会报错。
+func TestBundleWritesReadableArchive(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "alive-20261210-210947-2.log"), []byte("boot\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "bundle-out.zip")
+	if _, err := Bundle(Options{Out: out, LogDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatalf("打出来的包解不开: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	var names []string
+	for _, f := range r.File {
+		names = append(names, f.Name)
+	}
+	slices.Sort(names)
+	want := []string{"alive-20261210-210947-2.log", "manifest.txt", "meta.json"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("包里的条目不对\n得到 %v\n想要 %v", names, want)
 	}
 }

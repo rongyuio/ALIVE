@@ -220,25 +220,33 @@ var (
 // noteDestroy 登记一路正在销毁的引擎。Open 创建新实例前会等这些通道关闭，
 // 保证上一个实例的 AO / mpv 真正释放完——两个实例的销毁和初始化交叠时，
 // 新实例会打不开音频、video-sync=audio 的时钟直接停住。
+//
+// 摘登记只由 waitDestroys 做：另起一条 goroutine 等通道关闭是白占一条，而
+// Done 永远不关时那条就永远醒不来。
 func noteDestroy(done <-chan struct{}) {
 	destroyMu.Lock()
 	destroyID++
-	id := destroyID
-	destroyCh[id] = done
+	destroyCh[destroyID] = done
 	destroyMu.Unlock()
-	go func() {
-		<-done
-		destroyMu.Lock()
-		delete(destroyCh, id)
-		destroyMu.Unlock()
-	}()
+}
+
+// dropDestroy 把一路从登记表里摘掉。
+func dropDestroy(id uint64) {
+	destroyMu.Lock()
+	delete(destroyCh, id)
+	destroyMu.Unlock()
 }
 
 // waitDestroys 等所有正在销毁的引擎结束，最多 destroyWaitBudget。
+//
+// 超时的那一路连同排在它后面的都摘掉登记：它卡多久是自己的事，不能让之后
+// 每一次 Open 都再付一遍五秒。
 func waitDestroys() {
 	destroyMu.Lock()
+	ids := make([]uint64, 0, len(destroyCh))
 	chans := make([]<-chan struct{}, 0, len(destroyCh))
-	for _, c := range destroyCh {
+	for id, c := range destroyCh {
+		ids = append(ids, id)
 		chans = append(chans, c)
 	}
 	destroyMu.Unlock()
@@ -248,13 +256,17 @@ func waitDestroys() {
 	start := time.Now()
 	deadline := time.NewTimer(destroyWaitBudget)
 	defer deadline.Stop()
-	for _, c := range chans {
+	for i, c := range chans {
 		select {
 		case <-c:
+			dropDestroy(ids[i])
 		case <-deadline.C:
+			for _, id := range ids[i:] {
+				dropDestroy(id)
+			}
 			diag.L().Warn().
 				Str(diag.Event, diag.EvEngineDestroyTimeout).
-				Int("pending", len(chans)).
+				Int("pending", len(ids)-i).
 				Int64("waited_ms", time.Since(start).Milliseconds()).
 				Msg("等待旧引擎销毁超时")
 			return
@@ -290,7 +302,7 @@ func Idle() bool { return liveEngine.Load() == 0 && inflight.Load() == 0 }
 //
 // e.live 是那道闸：谁先到谁扣，后到的一方什么都不做。
 //
-// 先解锁再通知：notifyIdle 会调到应用注入的 hook，持着 e.mu 调外部代码是死锁
+// 先解锁再通知：notifyIfIdle 会调到应用注入的 hook，持着 e.mu 调外部代码是死锁
 // 的种子。
 func (e *Engine) release() {
 	e.mu.Lock()
@@ -301,15 +313,24 @@ func (e *Engine) release() {
 	e.live = false
 	e.mu.Unlock()
 	liveEngine.Add(-1)
-	if liveEngine.Load() == 0 && inflight.Load() == 0 {
-		notifyIdle()
-	}
+	notifyIfIdle()
 }
 
 var (
 	idleMu   sync.Mutex
 	idleHook func()
 )
+
+// notifyIfIdle 在计数落下之后判定是否已经空闲，是空闲通知的唯一出口。
+//
+// 判定必须落在扣减之后，而且 liveEngine（release）与 inflight（Open 的收尾）
+// 两条路都走它：Open 的失败分支在 inflight 还挂着 1 时就 release，那时看计数
+// 永远不会归零，这一路的「已经空闲」就没人宣布，memtrim 从此不再被叫到。
+func notifyIfIdle() {
+	if Idle() {
+		notifyIdle()
+	}
+}
 
 // SetIdleHook 注册「最后一路引擎停下」的通知；只在这一刻调一次。去抖与回收
 // 策略归调用方（应用在 main 里接到 memtrim），这里只发信号。
@@ -348,7 +369,10 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error) {
 	// in-flight 覆盖整段初始化：此刻 liveEngine 还没记账，但引擎确实在路上，
 	// Idle 不能在这段时间里说「没人用」。
 	inflight.Add(1)
-	defer inflight.Add(-1)
+	defer func() {
+		inflight.Add(-1)
+		notifyIfIdle()
+	}()
 	started := time.Now()
 	fail := func(step string, err error) (*Engine, error) {
 		diag.L().Warn().
@@ -676,7 +700,6 @@ func (e *Engine) Close() error {
 	}
 	e.closed = true
 	e.mu.Unlock()
-	e.release()
 	diag.L().Info().
 		Str(diag.Event, diag.EvEngineClose).
 		Uint64(diag.Engine, e.id).
@@ -688,6 +711,9 @@ func (e *Engine) Close() error {
 	e.p.Close()
 	// 登记给下一次 Open：新实例要等这一路的 mpv / AO 真正释放完。
 	noteDestroy(e.p.Done())
+	// 计数最后落：mpv 已经在拆了，空闲通知不能抢在它前面把内存回收塞进来
+	// ——那就是让 FreeOSMemory 撞上 mpv 线程还在用的 CRT 堆。abandon 同理。
+	e.release()
 	return nil
 }
 

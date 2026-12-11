@@ -58,7 +58,12 @@ func sanitizeMeta(v any) any {
 }
 
 // Bundle 把日志目录里的证据打成一个 zip，返回输出路径。
-func Bundle(opts Options) (string, error) {
+//
+// 输出文件的收尾只在这一处：create 之后由一个 defer 负责关闭，失败时连文件
+// 一起删掉，中途每一步只管往回返错。半个包没有中央目录，打不开，而它又躺在
+// 日志目录里、名字还叫 bundle-*.zip——下次打开面板会被当成一份导出成功的
+// 产物列出来，用户点开的却是坏文件。
+func Bundle(opts Options) (out string, err error) {
 	if opts.Out == "" {
 		return "", fmt.Errorf("没有输出路径")
 	}
@@ -98,20 +103,29 @@ func Bundle(opts Options) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = f.Close() }()
+	defer func() {
+		// 收尾失败和写包失败是一回事：盘上那份都不完整。Windows 上不关闭
+		// 句柄删不掉文件，所以先关再删。
+		if cerr := f.Close(); cerr != nil && err == nil {
+			err, out = cerr, ""
+		}
+		if err != nil {
+			_ = os.Remove(opts.Out)
+		}
+	}()
 	zw := zip.NewWriter(f)
-	if err := addBytes(zw, "meta.json", metaJSON); err != nil {
+	if err = addBytes(zw, "meta.json", metaJSON); err != nil {
 		return "", err
 	}
-	if err := addBytes(zw, "manifest.txt", []byte(manifest)); err != nil {
+	if err = addBytes(zw, "manifest.txt", []byte(manifest)); err != nil {
 		return "", err
 	}
 	for _, path := range files {
-		if err := addFile(zw, path); err != nil {
+		if err = addFile(zw, path); err != nil {
 			return "", err
 		}
 	}
-	if err := zw.Close(); err != nil {
+	if err = zw.Close(); err != nil {
 		return "", err
 	}
 	return opts.Out, nil
