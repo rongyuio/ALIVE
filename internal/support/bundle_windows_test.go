@@ -31,6 +31,14 @@ func TestBundleRemovesPartialArchiveOnError(t *testing.T) {
 	}
 	defer func() { _ = syscall.CloseHandle(h) }()
 
+	// 先自证夹具成立：这台机器上独占句柄真的挡住了第二次打开。有的文件系统
+	// 不拦（CI 上见过），那样这条用例会红在夹具而不是代码上——代码是对的，
+	// 判据不能替它背锅，跳过并说清楚。
+	if probe, oerr := os.Open(logPath); oerr == nil {
+		_ = probe.Close()
+		t.Skip("这台机器的文件系统不拦第二次打开，独占句柄造不出「读不了」")
+	}
+
 	out := filepath.Join(dir, "bundle-out.zip")
 	if _, err := Bundle(Options{Out: out, LogDir: dir}); err == nil {
 		t.Fatal("日志读不了，打包却成功了")
