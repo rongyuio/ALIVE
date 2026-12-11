@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -119,5 +122,69 @@ func TestStateSnapshotCancelsPendingTimer(t *testing.T) {
 	}
 	if a.stateTimer != nil {
 		t.Error("快照之后定时器还立着：到点会再异步写一次盘")
+	}
+}
+
+// 解不开的 state.json 必须挪到一边，不许被下一批默认值就地覆盖。
+//
+// 用户报「设置全没了」时，唯一能捞回关注、订阅、观测墙的就是原文件。以前
+// 它只是解析失败、留在原地，等第一次保存写下去就永远没了。
+func TestCorruptStateIsQuarantinedBesideDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AppData", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := appdir.Init(); err != nil {
+		t.Skipf("拿不到配置目录：%v", err)
+	}
+	path := statePath()
+	if path == "" {
+		t.Skip("拿不到状态文件路径")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Skipf("建不了目录：%v", err)
+	}
+	broken := []byte(`{"subscriptions":[{"platformID":"bilibili"`)
+	if err := os.WriteFile(path, broken, 0o644); err != nil {
+		t.Skipf("写不了 state.json：%v", err)
+	}
+
+	a := newApp()
+	a.restore() // 坏文件：这一轮用默认值
+
+	got, err := os.ReadFile(path + ".bak")
+	if err != nil {
+		t.Fatalf("坏掉的 state.json 没留备份：%v", err)
+	}
+	if !bytes.Equal(got, broken) {
+		t.Fatalf("备份内容不是原来那份：%q", got)
+	}
+
+	// 之后默认值落盘，写的是新文件，不是把用户那份截断。
+	//
+	// 写盘水位是包级的，同一进程里别的用例把它抬过；这里要验的是「先拍一份
+	// 再写下去」，不带这层跨用例的先后关系，所以先把水位放回 0。
+	stateMu.Lock()
+	stateWriteSeq = 0
+	stateMu.Unlock()
+	a.DefaultVolume = 0.25
+	a.markDirty()
+	a.FlushState()
+	fresh, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("新状态没写出来：%v", err)
+	}
+	if !strings.Contains(string(fresh), `"volume": 0.25`) {
+		t.Errorf("新写出的状态不是这一轮的默认值：%s", fresh)
+	}
+}
+
+// 音量读回来在入口钳一次：手改过的文件写多少，都只认 [0,1]。
+func TestRestoreClampsVolume(t *testing.T) {
+	a := seedState(t, `{"volume":7.5,"watchRooms":[{"platform":"bilibili","roomId":"1","volume":-3}]}`)
+	if a.DefaultVolume != 1 {
+		t.Errorf("DefaultVolume 是 %v，应钳到 1", a.DefaultVolume)
+	}
+	if v := a.watch.volumes["bilibili|1"]; v != 0 {
+		t.Errorf("墙格音量是 %v，应钳到 0", v)
 	}
 }

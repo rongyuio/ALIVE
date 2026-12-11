@@ -658,6 +658,11 @@ func (p *douyuProvider) douyuPlayAttempts(ctx context.Context, roomID string, ra
 			strings.NewReader(form), p.douyuHeaders(roomID, did, login))
 		release()
 		if err != nil {
+			// 403/412/429（ErrBlocked）是上游点名让人停，不是「描述符过期」。
+			// 再试一次只会把请求量翻倍，正好撞在最该收敛的时刻。
+			if errors.Is(err, ErrBlocked) {
+				return nil, err
+			}
 			lastErr = err
 			continue
 		}
@@ -738,13 +743,19 @@ func (p *douyuProvider) douyuRenewAuth(ctx context.Context) error {
 	}
 	done := make(chan struct{})
 	p.renewWait = done
-	p.renewAt = time.Now()
 	p.renewMu.Unlock()
 
 	err := p.forceRenew(ctx)
 
 	p.renewMu.Lock()
 	p.renewWait = nil
+	// 冷却只属于失败。以前在尝试之前就盖上时间戳，成功的续期也把之后十分钟
+	// 锁死：新票再被上游作废时没法再续一次，只能降级成游客看满十分钟。
+	if err != nil {
+		p.renewAt = time.Now()
+	} else {
+		p.renewAt = time.Time{}
+	}
 	p.renewMu.Unlock()
 	close(done)
 	return err

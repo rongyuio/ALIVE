@@ -95,7 +95,7 @@ func (p *douyinProvider) Platform() Platform { return Douyin }
 /* ---------------------------------------------------------------- 分区 */
 
 func (p *douyinProvider) Categories(ctx context.Context) ([]CategoryGroup, error) {
-	return p.areas.load("all", douyinAreaTTL, func() ([]CategoryGroup, error) {
+	return p.areas.load(ctx, "all", douyinAreaTTL, func() ([]CategoryGroup, error) {
 		groups, _, err := p.loadCategories()
 		return groups, err
 	})
@@ -162,7 +162,7 @@ func (p *douyinProvider) RoomsFrom(ctx context.Context, areaID string, cursor, s
 	}
 
 	key := fmt.Sprintf("%s|%s|%d|%d", partitionType, partition, cursor, size)
-	chunk, err := p.rooms.load(key, douyinListTTL, func() (Chunk, error) {
+	chunk, err := p.rooms.load(ctx, key, douyinListTTL, func() (Chunk, error) {
 		_, names, _ := p.loadCategories()
 		area := names[partitionType+"_"+partition]
 
@@ -262,24 +262,37 @@ func (p *douyinProvider) partitionChunk(ctx context.Context, partitionType, part
 
 /* ---------------------------------------------------------------- 搜索 */
 
+// douyinNoRoom 是「上游明确说没有这个房间」这个结论本身。
+//
+// 抖音的「查无此房」只有两条来源：房间页回占位内容（roomId 是空串）、
+// reflow 回 10011。它和「这次请求失败了」是两件事，Search 只把前者当空的
+// 命中列表——把超时和取消也变成空列表，用户就会对着一个空结果反复重试。
+var douyinNoRoom = sentinel{msg: "抖音: 没有这个房间", class: "upstream"}
+
+// douyinNoRoomError 是带原文的「没有这个房间」：diag 要的字段沿用
+// UpstreamError，多的是能被 errors.Is 认出来。
+type douyinNoRoomError struct{ UpstreamError }
+
+func (e *douyinNoRoomError) Is(target error) bool { return target == douyinNoRoom }
+
 // Search 把关键词当房间号查房间信息。
 //
 // 抖音匿名的关键词搜索接口一律返回 2483「请先登录」，抖音的
 // 「搜索」实际就是「按直播间号查房间」。
-// 因此这里只有两种结果：查到了给一条，查不到（业务错误）给空列表——
-// 错误不往上抛，否则 UI 会把「没这个房间」显示成「搜索失败」。
-// 风控是例外：必须让上层提示「请求过于频繁」，不能假装没结果。
+// 「没有结果」只有两种：输入根本不是房间号（没有可查的东西），或者上游
+// 明确说没有这个房间。其余错误（超时、取消、风控、解析失败）一律上抛，
+// 否则一次真失败会被 UI 显示成「没搜到」。
 func (p *douyinProvider) Search(ctx context.Context, keyword string) ([]Room, error) {
 	kw := strings.TrimSpace(keyword)
-	if kw == "" {
+	if kw == "" || douyinNormalizeRoomID(kw) == "" {
 		return nil, nil
 	}
 	room, err := p.RoomInfo(ctx, kw)
 	if err != nil {
-		if errors.Is(err, ErrBlocked) {
-			return nil, err
+		if errors.Is(err, douyinNoRoom) {
+			return nil, nil
 		}
-		return nil, nil
+		return nil, err
 	}
 	return []Room{room}, nil
 }
@@ -514,7 +527,9 @@ func douyinParseCount(text string) int64 {
 
 	s = strings.TrimSpace(s)
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	// ParseFloat 认 "NaN" / "Inf" 这些字面量而且不报错，转成 int64 就是
+	// math.MinInt64（负九百二十二京）：卡片上会冒出个这样的人气。
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0
 	}
 	return int64(math.Round(v * multiplier))

@@ -96,15 +96,16 @@ var douyinTiers = []struct {
 	{"ld", "标清", "low"},
 }
 
-// douyinFlvPullKeyTier 把 flv_pull_url 的 key 映射到画质档位。
+// douyinPullKeyTier 把取流地址表的 key 映射到画质档位。
 //
-// 只在地址里判不出档位时才用这张表。实测对应关系（文件名后缀可交叉验证）：
+// flv_pull_url 与 hls_pull_url_map 用的是同一套 key，两边都只在地址里判不出
+// 档位时才查这张表。实测对应关系（文件名后缀可交叉验证）：
 //
-//	FULL_HD1 → _uhd.flv（蓝光）
-//	HD1      → _hd.flv （超清）
-//	SD1      → _ld.flv （标清，1Mbps）  ← 名字里是 SD，实际是最低档
-//	SD2      → _sd.flv （高清，2Mbps）
-var douyinFlvPullKeyTier = map[string]string{
+//	FULL_HD1 → _uhd（蓝光）
+//	HD1      → _hd （超清）
+//	SD1      → _ld （标清，1Mbps）  ← 名字里是 SD，实际是最低档
+//	SD2      → _sd （高清，2Mbps）
+var douyinPullKeyTier = map[string]string{
 	"FULL_HD1": "uhd",
 	"HD1":      "hd",
 	"SD1":      "ld",
@@ -128,7 +129,7 @@ func (p *douyinProvider) Stream(ctx context.Context, roomID, line string) (Strea
 
 	// web_rid → 内部 roomId 不随开播状态变化，复用 RoomInfo 的同一份缓存，
 	// 省掉每次取流都下载一遍 1MB 的房间页。
-	ref, err := p.ids.load(webRID, douyinRoomIDTTL, func() (douyinRoomRef, error) {
+	ref, err := p.ids.load(ctx, webRID, douyinRoomIDTTL, func() (douyinRoomRef, error) {
 		return p.douyinResolveRoom(ctx, webRID)
 	})
 	if err != nil {
@@ -399,7 +400,8 @@ func douyinTierQuality(tier, label, id string, stream *douyinTierStream) (douyin
 
 // douyinPickQualities 从房间数据里挑出可用清晰度，按画质从高到低排列。
 //
-// 优先用 stream_data（权威阶梯、带编码信息），它缺档时再用 flv_pull_url 补齐。
+// stream_data 是权威阶梯（带编码信息），它的档位优先；flv_pull_url 与
+// hls_pull_url_map 补它缺的东西，三个来源都没有阶梯时才退回原始 key。
 func douyinPickQualities(room *douyinStreamRoom) []douyinQuality {
 	if room == nil || room.StreamURL == nil {
 		return nil
@@ -426,24 +428,32 @@ func douyinPickQualities(room *douyinStreamRoom) []douyinQuality {
 		}
 		tier := douyinTierFromURL(u)
 		if tier == "" {
-			tier = douyinFlvPullKeyTier[key]
+			tier = douyinPullKeyTier[key]
 		}
-		if tier == "" || byTier[tier] != nil {
+		if tier == "" {
+			continue
+		}
+		// stream_data 已经有这一档时只补它缺的 FLV 地址：编码与分辨率仍以
+		// stream_data 为准。整档丢掉会让本来能直连的 FLV 变成 HLS。
+		if cur := byTier[tier]; cur != nil {
+			if cur.FLV == "" {
+				cur.FLV = u
+			}
 			continue
 		}
 		byTier[tier] = &douyinTierStream{FLV: u}
 	}
-	for _, u := range su.HLSPullURL {
+	for key, u := range su.HLSPullURL {
 		u = strings.TrimSpace(u)
 		if u == "" {
 			continue
 		}
 		tier := douyinTierFromURL(u)
 		if tier == "" {
-			continue
+			tier = douyinPullKeyTier[key]
 		}
 		// 独立地址表没有编码声明，不能借用另一来源同名档位的编码。
-		if byTier[tier] != nil {
+		if tier == "" || byTier[tier] != nil {
 			continue
 		}
 		byTier[tier] = &douyinTierStream{HLS: u}
@@ -459,17 +469,31 @@ func douyinPickQualities(room *douyinStreamRoom) []douyinQuality {
 	}
 
 	// 完全没有阶梯信息时，退回「最高可用档位叫原画」。
+	//
+	// 两张地址表都要看：只认 flv_pull_url 的宿主（HLS 只放在 map 里）会在这里
+	// 变成「没有可用清晰度」，房间明明在播却报取流失败。key 是同一套，同档
+	// FLV 优先。
 	if len(out) == 0 {
-		keys := make([]string, 0, len(pullURL))
-		for k, v := range pullURL {
-			if strings.TrimSpace(v) != "" {
-				keys = append(keys, k)
+		urls := make(map[string]string, len(pullURL)+len(su.HLSPullURL))
+		formats := make(map[string]string, len(urls))
+		for k, v := range su.HLSPullURL {
+			if v = strings.TrimSpace(v); v != "" {
+				urls[k], formats[k] = v, "hls"
 			}
+		}
+		for k, v := range pullURL {
+			if v = strings.TrimSpace(v); v != "" {
+				urls[k], formats[k] = v, "flv"
+			}
+		}
+		keys := make([]string, 0, len(urls))
+		for k := range urls {
+			keys = append(keys, k)
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
 			out = append(out, douyinQuality{
-				Key: k, Label: k, ID: strings.ToLower(k), URL: pullURL[k], Format: "flv",
+				Key: k, Label: k, ID: strings.ToLower(k), URL: urls[k], Format: formats[k],
 			})
 		}
 		if len(out) > 0 {

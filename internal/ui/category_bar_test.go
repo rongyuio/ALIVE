@@ -232,3 +232,52 @@ func TestCategorySearchReopensAfterEsc(t *testing.T) {
 		t.Skip("这个分区表下没有匹配「游」的分区，跳过结果行断言")
 	}
 }
+
+// 「全部」入口消失时，它开着的浮层要跟着关。
+//
+// PopoverBase 只在点浮层外面 / 按 Esc 时把 *open 置 false；按钮因为不再溢出
+// 而整个不被构建时没人收尾。值留在 true 上，窗口再窄回来浮层就自己弹开——
+// 用户没点过它。
+func TestMorePopoverClosesWhenButtonGoesAway(t *testing.T) {
+	a := newApp()
+	a.Platform = "douyu"
+	long := make([]string, 0, 40)
+	for i := 0; i < 40; i++ {
+		long = append(long, "英雄联盟"+string(rune('A'+i%26))+string(rune('a'+i/26)))
+	}
+	a.Groups = []CategoryGroup{{Name: "网游", Categories: long}}
+	a.GroupIndex, a.CategoryIndex = 0, 0
+
+	// 只画这一行：判据是这一行的溢出 / 浮层，不要整窗。
+	view := func(c *ui.Context) { a.secondaryRow(c) }
+	tt := ui.NewTesterWith(view, 640, 400,
+		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+
+	if _, ok := tt.Find("更多分区"); !ok {
+		t.Fatal("分区多到装不下时没有「全部」入口")
+	}
+	if err := tt.Click("更多分区"); err != nil {
+		t.Fatalf("点不到「全部」：%v", err)
+	}
+	tt.Frame()
+	if !a.MoreOpen {
+		t.Fatal("点了「全部」浮层没开")
+	}
+
+	// 分区少到装得下：按钮消失，浮层必须跟着关。
+	a.Groups[0].Categories = []string{"英雄联盟"}
+	tt.Frame()
+	if a.MoreOpen {
+		t.Fatal("「全部」入口不在了，MoreOpen 还是 true")
+	}
+
+	// 再变回装不下：浮层不该自己弹开。
+	a.Groups[0].Categories = long
+	tt.Frame()
+	if a.MoreOpen {
+		t.Fatal("「全部」回来时浮层自己弹开了")
+	}
+	if tt.HasText("40 个分区") {
+		t.Fatal("没点过的浮层画在屏幕上")
+	}
+}

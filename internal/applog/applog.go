@@ -461,8 +461,13 @@ type rotator struct {
 	mu   sync.Mutex
 	f    *os.File
 	path string
-	n    int64
-	max  int64
+	// closed 之后不再开新文件：Close 关掉句柄时 f 也会是 nil，两者不能混。
+	closed bool
+	// n 是这一轮记账的字节：轮转之后（成不成都算）从零开始，所以失败一次
+	// 只把下一次尝试推迟一个 max，而不是每一行都重跑一遍轮转。正常时它就
+	// 是文件大小——每次运行的日志文件都是新建的。
+	n   int64
+	max int64
 	// onRotate 在每次成功轮转后调用，把指向旧文件的句柄重装一遍。
 	onRotate func() error
 }
@@ -482,10 +487,12 @@ func newRotator(f *os.File, path string, max int64) *rotator {
 func (r *rotator) write(p []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.f == nil {
+	if r.closed {
 		return
 	}
-	if r.n+int64(len(p)) > r.max {
+	// f 为空只出现在上一次连备份都打不开之后：照样走一遍轮转，把写点接回来，
+	// 而不是就此静默到进程结束。
+	if r.f == nil || r.n+int64(len(p)) > r.max {
 		r.rotateLocked()
 	}
 	if r.f == nil {
@@ -498,29 +505,36 @@ func (r *rotator) write(p []byte) {
 	}
 }
 
-// rotateLocked 把当前文件挪到 .1，重开主文件。任何一步失败都保留旧句柄，
-// 绝不把 r.f 置 nil 之后静默不写。
+// rotateLocked 把当前文件挪到 .1，重开主文件。任何一步失败都不静默：挪不动就
+// 在原文件上接着写，重开不了就退到刚轮出去的那份，两个都打不开也要在下一次
+// 写时再走一遍这条路。
 func (r *rotator) rotateLocked() {
+	// 先放手再改名：Windows 上句柄没带 FILE_SHARE_DELETE，占着文件就挪不动。
 	_ = r.f.Sync()
 	_ = r.f.Close()
+	r.n = 0
 	backup := strings.TrimSuffix(r.path, ".log") + ".1.log"
+	moved := true
 	if err := os.Rename(r.path, backup); err != nil {
+		moved = false
 		fmt.Fprintf(os.Stderr, "alive: 日志轮转失败: %v\n", err)
-		f, openErr := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-		if openErr != nil {
-			r.f = nil
-			return
-		}
-		r.f, r.n = f, sizeOf(f)
-		return
 	}
 	f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "alive: 日志重开失败: %v\n", err)
-		r.f = nil
+		// 主文件建不回来就退到刚轮出去的那份：它还是这一次运行的日志，接着
+		// 写总比后半程一行都没有强。
+		f, err = os.OpenFile(backup, os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "alive: 日志没有可写的文件了: %v\n", err)
+			r.f = nil
+			return
+		}
+	}
+	r.f = f
+	if !moved {
 		return
 	}
-	r.f, r.n = f, 0
 	if r.onRotate != nil {
 		_ = r.onRotate()
 	}
@@ -534,6 +548,7 @@ func (r *rotator) rotateLocked() {
 func (r *rotator) close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.closed = true
 	if r.f != nil {
 		_ = r.f.Sync()
 		_ = r.f.Close()
@@ -666,6 +681,12 @@ func prune(dir string, keepAge time.Duration, keepMax int, current string) {
 			remove(path)
 			continue
 		}
+		// hang-<run>-<stamp>.log 这一段是「run 再加一段」，照着比 run 永远
+		// 不相等，本次运行的 hang 文件就自成一组、当旧证据清掉——而它正是
+		// 「卡住了」这件事唯一留下的现场。
+		if a.RunPrefixed && strings.HasPrefix(run, currentRun+"-") {
+			run = currentRun
+		}
 		if run == "" {
 			run = name // 跨运行的整名产物，自己一组
 		}
@@ -697,6 +718,9 @@ func prune(dir string, keepAge time.Duration, keepMax int, current string) {
 				continue
 			}
 			for _, p := range g.paths {
+				if p == current {
+					continue // 正在写的这份永远不进删除集
+				}
 				remove(p)
 			}
 		}

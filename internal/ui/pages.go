@@ -47,7 +47,8 @@ type subChip struct {
 // 同一行直播间，混在一起也不比分开更难理解。
 func subChipKey(name string) string { return name }
 
-// subChips 把 a.Subs 聚合成 chip：同（分组, 分区）的订阅合并成一枚。
+// subChips 把 a.Subs 聚合成 chip：同名的订阅合并成一枚，chip 里一家平台
+// 只算一次（分组名各平台不一致，见 subChipKey）。
 //
 // 顺序按首次出现的先后，不按名字排——否则订阅 / 取消一次，整条 chip
 // 就会重新洗牌，用户找不到刚才点的那枚。
@@ -57,7 +58,12 @@ func (a *App) subChips() []subChip {
 	for _, s := range a.Subs {
 		key := subChipKey(s.Name)
 		if i, ok := index[key]; ok {
-			out[i].Subs = append(out[i].Subs, s)
+			// 同一平台的同一分区可能分别订阅在两个分组下（分组名各平台不
+			// 一致，见 subChipKey）。chip 上一家只出现一次，先来的那枚留下，
+			// 否则条上会有两枚一模一样的平台胶囊。
+			if !chipHasPlatform(out[i], s.PlatformID) {
+				out[i].Subs = append(out[i].Subs, s)
+			}
 			continue
 		}
 		index[key] = len(out)
@@ -67,6 +73,16 @@ func (a *App) subChips() []subChip {
 		out[i].sortByPlatformOrder(a.PlatformOrder)
 	}
 	return out
+}
+
+// chipHasPlatform 报告 chip 里是否已经有这家平台。
+func chipHasPlatform(c subChip, platformID string) bool {
+	for _, s := range c.Subs {
+		if s.PlatformID == platformID {
+			return true
+		}
+	}
+	return false
 }
 
 // sortByPlatformOrder 把成员按顶栏平台顺序排。
@@ -311,17 +327,19 @@ func (a *App) activateSubChipPlatform(idx int, chip subChip, platformID string) 
 // 也就是顶栏顺序里的下一家。一枚 chip 的成员全被取消后，chip 自己
 // 会从 subChips 里消失，选中项跟着收拢。
 func (a *App) removeSubPlatform(chip subChip, platformID string) {
-	idx := -1
-	for i, s := range a.Subs {
+	// 删掉这家在**所有分组**下的同名订阅，不只第一条：chip 上这家只出现
+	// 一次（见 subChips），留下另一条就等于「取消了，胶囊还在」。
+	kept := a.Subs[:0]
+	for _, s := range a.Subs {
 		if s.PlatformID == platformID && s.Name == chip.Name {
-			idx = i
-			break
+			continue
 		}
+		kept = append(kept, s)
 	}
-	if idx < 0 {
+	if len(kept) == len(a.Subs) {
 		return
 	}
-	a.Subs = append(a.Subs[:idx], a.Subs[idx+1:]...)
+	a.Subs = kept
 
 	key := subChipKey(chip.Name)
 	if a.subActive[key] == platformID {

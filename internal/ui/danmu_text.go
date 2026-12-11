@@ -152,6 +152,16 @@ func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, f
 	return out
 }
 
+// setWeight 把每条 span 的字重钉成 w。
+//
+// spans 是入队时切好、飞屏层每帧只读的那一份，就地改：量宽读的是 span 自己
+// 的字重，和画上去的那个不一致时量出来偏窄，尾巴会提前离开画面。
+func (s danmuSpans) setWeight(w int) {
+	for i := range s.spans {
+		s.spans[i].Weight = w
+	}
+}
+
 // richText 按参数构建富文本，并把表情图挂到内联对象上。
 //
 // 取图在构建期完成，绘制回调里只画：回调可能被反复调用（纯重绘帧会复用它），

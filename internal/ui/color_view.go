@@ -27,12 +27,17 @@ func danmuColorView(c *ui.Context, value *ui.Color) (ui.Element, *bool) {
 		st.hsv = rgbToHSV(*value)
 		st.last = *value
 	}
+	// set 只写颜色，不回头重算 HSV：平面拖到底边（v=0）或左上角（s=0）时
+	// 8 位 RGB 里既没有色相也没有饱和度，重算会把它们抹成 0，拖回来就变成
+	// 红色、色相条跟着跳回红色。拖动期间 HSV 才是权威，RGB 只是它的投影。
+	// 颜色从外面变（输入格、父级状态）时由下面两处重新喂：
+	//   - st.last != *value：外部改的值，构建开头重算；
+	//   - 输入格自己调 set：那是 RGB/HEX 说了算，见下面的 field。
 	set := func(next ui.Color) {
 		if next != *value {
 			*value = next
 			*changed = true
 		}
-		st.hsv = rgbToHSV(*value)
 		st.last = *value
 	}
 
@@ -159,8 +164,17 @@ func danmuColorView(c *ui.Context, value *ui.Color) (ui.Element, *bool) {
 			})
 		})
 
-		// 输入格。
-		field := func(i int, label string) { colorField(c, st, value, i, label, set) }
+		// 输入格。这里给的颜色是外部输入（RGB / HEX / HSV 都先落成 RGB），
+		// HSV 得跟着它走，否则平面和色相条停在旧色上。
+		field := func(i int, label string) {
+			colorField(c, st, value, i, label, func(next ui.Color) {
+				if next == *value {
+					return
+				}
+				set(next)
+				st.hsv = rgbToHSV(next)
+			})
+		}
 		var names [3]string
 		switch st.format {
 		case 1:

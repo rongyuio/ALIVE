@@ -613,21 +613,45 @@ func douyinNewSignVM() *goja.Runtime {
 	return vm
 }
 
+// douyinSignTimeout 是单次签名调用的上限：死循环的脚本不能把进程卡住。
+// 是变量而不是常量，好让测试把这条线压到毫秒级。
+var douyinSignTimeout = 5 * time.Second
+
 // douyinRunGuarded 在超时保护下执行一段 goja 调用。
 //
 // 混淆脚本里只要死循环就能把整个进程卡住；超时后清掉 interrupt 标记，
 // 让运行时还能继续服务后续房间。
 func douyinRunGuarded(vm *goja.Runtime, fn func() (goja.Value, error)) (goja.Value, error) {
-	timer := time.AfterFunc(5*time.Second, func() {
+	// 标记只归这里清：定时器可能刚好赢过 Stop()（回调已经跑起来、正卡在
+	// Interrupt 上），光看 Stop 的返回值分不出来，标记就会留在共享的 VM 上，
+	// 下一个房间的签名刚进去就被打断。让「设置」和「清除」共用一把锁排成
+	// 先后，两边就都归所有者掌控。
+	var (
+		mu      sync.Mutex
+		settled bool // fn 已经返回，定时器再响也不许落标记
+	)
+	timer := time.AfterFunc(douyinSignTimeout, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if settled {
+			return
+		}
 		vm.Interrupt("douyin sign timeout")
 	})
-	defer timer.Stop()
+
+	// 收尾走 defer：fn 里 panic 时标记也得摘干净，否则共享的 VM 从此不能用。
+	defer func() {
+		mu.Lock()
+		settled = true
+		mu.Unlock()
+		timer.Stop()
+		vm.ClearInterrupt()
+	}()
 
 	v, err := fn()
 	if err != nil {
 		var interrupted *goja.InterruptedError
 		if errors.As(err, &interrupted) {
-			vm.ClearInterrupt()
 			return nil, errors.New("签名脚本执行超时")
 		}
 		return nil, err
@@ -689,10 +713,22 @@ type douyinPBField struct {
 }
 
 // douyinPBReadFields 顺序扫描一段 protobuf 数据。
+//
+// 字段表按载荷长度封顶：一条记录最少占 2 字节（一字节 key 加一字节的值或
+// 长度），表里每个元素却占 48 字节——密度顶到上限的帧能把 8 MiB 的载荷摊成
+// 两百多兆的切片。真实帧里一条消息上百字节，远在每 8 字节一条之下，小载荷
+// 另留 64 条余量，短消息不会被这条误杀。
 func douyinPBReadFields(data []byte) ([]douyinPBField, error) {
+	limit := len(data) / 8
+	if limit < 64 {
+		limit = 64
+	}
 	var out []douyinPBField
 	i := 0
 	for i < len(data) {
+		if len(out) >= limit {
+			return nil, fmt.Errorf("protobuf: 字段超过上限 %d 条", limit)
+		}
 		key, n := binary.Uvarint(data[i:])
 		if n <= 0 {
 			return nil, fmt.Errorf("protobuf: key 解析失败（偏移 %d）", i)

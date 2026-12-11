@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"alive/internal/live"
 	"alive/internal/theme"
 )
@@ -294,5 +296,139 @@ func TestDanmuLoopStateMigratesUnderLock(t *testing.T) {
 	stop := funcBody(t, "danmu.go", "func (a *App) stopDanmuLoop()")
 	if !strings.Contains(stop, "a.danmu.startMu.Lock()") {
 		t.Error("stopDanmuLoop 没持锁")
+	}
+}
+
+// TestDanmuTrackFitsNarrowStage 钉住「轨道比 span 还少时不许越界」。
+//
+// 纯图弹幕要高占两条轨道（span = ceil(56/30) = 2）。只剩一条轨道时（小窗口，
+// 或者弹幕区被调小），分配的两轮循环都是 `i+span <= n`，n = 1 时一条都跑不到，
+// best 停在 0，occupy(0) 往一个只有 1 个元素的切片里写 0..span-1——越界。
+// 帧循环里没有 recover，窗口直接崩。
+func TestDanmuTrackFitsNarrowStage(t *testing.T) {
+	const font = danmuFontSize
+	img := danmuLine{Emotes: []live.Emote{{URL: "u", Width: 1, Height: 1}}}
+	if span := danmuLaneSpan(img, font); span < 2 {
+		t.Fatalf("纯图弹幕 span = %d，这条用例要的是 >= 2", span)
+	}
+	now := time.Now()
+	for tracks := 1; tracks <= 3; tracks++ {
+		for span := 1; span <= 4; span++ {
+			a := &App{DanmuFont: font, DanmuDur: danmuDuration}
+			a.danmuTracks = tracks
+			a.danmuStageW = 1200
+			got := a.takeDanmuTrack(now, 100, span) // 越界会在这里 panic
+			if got < 0 || got >= tracks {
+				t.Fatalf("tracks=%d span=%d：分到第 %d 轨，不在 0..%d 里", tracks, span, got, tracks-1)
+			}
+			if len(a.danmuLanes) != tracks {
+				t.Fatalf("tracks=%d span=%d：轨道表长 %d", tracks, span, len(a.danmuLanes))
+			}
+		}
+	}
+}
+
+// TestDanmuTrackKeepsQueuedLifespan 钉住「在飞的那批按入队时的时长算」。
+//
+// 用户把速度调快（时长 15s → 5s）不追溯已经在飞的那批，它们还得飞满 15 秒。
+// 拿当前设置去算前一条的入场和离场，就会以为它早走了，把新弹幕排到同一条轨道
+// 上压过去。
+func TestDanmuTrackKeepsQueuedLifespan(t *testing.T) {
+	const font = danmuFontSize
+	const w float32 = 150
+	a := &App{DanmuFont: font, DanmuDur: 15 * time.Second}
+	a.danmuTracks = 3
+	a.danmuStageW = 1200
+	base := time.Now()
+
+	// 15 秒那一档下占满前两条轨道。
+	if got := a.takeDanmuTrack(base, w, 1); got != 0 {
+		t.Fatalf("第一条排到第 %d 轨", got)
+	}
+	if got := a.takeDanmuTrack(base, w, 1); got != 1 {
+		t.Fatalf("第二条排到第 %d 轨", got)
+	}
+
+	// 调快到 5 秒。1 秒时前两条连身子都没进完——它们的入场要
+	// 150*15/(1200+150) ≈ 1.7 秒；按 5 秒算却只要 0.56 秒。所以第三条该排到空着的
+	// 第 2 轨，而不是压回第 0 轨。
+	a.DanmuDur = 5 * time.Second
+	if got := a.takeDanmuTrack(base.Add(time.Second), w, 1); got != 2 {
+		t.Fatalf("下一条排到第 %d 轨：按调快后的 5 秒算，会以为前两条已经进完了", got)
+	}
+}
+
+// TestDanmuWidthEstimateRuneClasses 钉住宽度估算的分类。
+//
+// 这份宽度只用来判入场和追尾：估窄了会放出会相撞的弹幕，所以 ☀ ✅ ✨ 这类在
+// 字体里占一整颗字形的符号不能按半宽算；反过来 ZWJ 连起来的一家四口是一颗
+// 字形，按码点逐个算会估成七颗，轨道就白白空着。
+func TestDanmuWidthEstimateRuneClasses(t *testing.T) {
+	const font = danmuFontSize
+	em := font * 1.15 // 一个全角字的宽度，加上 15% 余量
+	cases := []struct {
+		name string
+		text string
+		want float32
+	}{
+		{"两个半角字母", "ab", font * 0.55 * 2 * 1.15},
+		{"两个汉字", "弹幕", em * 2},
+		{"杂项符号占整颗", "☀", em},
+		{"装饰符号占整颗", "✨", em},
+		{"ZWJ 家庭是一颗字形", "👨‍👩‍👧‍👦", em},
+		{"肤色修饰不占宽", "👍🏽", em},
+		{"一面旗是一个字宽", "🇨🇳", em},
+	}
+	for _, c := range cases {
+		if got := danmuWidthEstimate(danmuLine{Text: c.text}, font); got-c.want > 0.01 || c.want-got > 0.01 {
+			t.Errorf("%s：估出 %v，应为 %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestDanmuOffDropsFlight 钉住「关掉弹幕不留僵尸」。
+//
+// 关掉的那一刻时钟停了（danmuLayer 直接返回、推动器也停），画面上那批的位置
+// 冻在切换时。重新打开时它们从半路接着飞，而 DanmuLog 已经往下滚了一大截，
+// 飞屏和面板对不上。
+func TestDanmuOffDropsFlight(t *testing.T) {
+	a := &App{DanmuFont: danmuFontSize, DanmuDur: danmuDuration}
+	born := time.Now()
+	a.Danmu = []danmuLine{{Text: "还在飞", Born: born, Dur: danmuDuration}}
+	a.danmuLanes = []danmuLane{{at: born, w: 100, dur: danmuDuration}}
+
+	tt := ui.NewTesterWith(a.danmuLayer, 800, 600,
+		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	if len(a.Danmu) != 0 {
+		t.Fatalf("弹幕关着，画面上还留着 %d 条：重新打开时它们会从半路复活", len(a.Danmu))
+	}
+	if len(a.danmuLanes) != 0 {
+		t.Errorf("弹幕关着，轨道表还留着 %d 条旧的占用", len(a.danmuLanes))
+	}
+
+	// 开着的时候一条都不清：这条用例不能靠「无条件清空」通过。
+	a.DanmuOn = true
+	a.clock = time.Now
+	a.Danmu = []danmuLine{{Text: "还在飞", Born: born, Dur: danmuDuration}}
+	tt.Frame()
+	if len(a.Danmu) != 1 {
+		t.Errorf("弹幕开着，在飞的那条被清掉了")
+	}
+}
+
+// TestDanmuFlyWeightMatchesMeasurement 钉住「量宽和画字同一个字重」。
+//
+// 缺陷是带表情的弹幕按默认字重量、按 700 画：量出来偏窄，弹幕走到左边缘时
+// 尾巴还在画面里，整条先被丢掉。字重只能有一处来源，两处各写一份就会漂。
+func TestDanmuFlyWeightMatchesMeasurement(t *testing.T) {
+	body := funcBody(t, "danmu.go", "func (a *App) danmuLayer(c *ui.Context) {")
+	if strings.Contains(body, "FontWeight(700)") || strings.Contains(body, "FontWeight(400)") {
+		t.Error("danmuLayer 里又写死了字重：量宽和画字各写一份就会漂")
+	}
+	if !strings.Contains(body, "setWeight(danmuFlyWeight)") {
+		t.Error("量宽前没把 spans 的字重钉成画上去的那个")
+	}
+	if !strings.Contains(body, "FontWeight(danmuFlyWeight)") {
+		t.Error("画字没读 danmuFlyWeight")
 	}
 }

@@ -88,7 +88,7 @@ func newBilibili() *bilibiliProvider {
 func (p *bilibiliProvider) Platform() Platform { return Bilibili }
 
 func (p *bilibiliProvider) Categories(ctx context.Context) ([]CategoryGroup, error) {
-	return p.areas.load("all", biliAreaTTL, func() ([]CategoryGroup, error) {
+	return p.areas.load(ctx, "all", biliAreaTTL, func() ([]CategoryGroup, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return nil, err
@@ -147,7 +147,7 @@ func (p *bilibiliProvider) Rooms(ctx context.Context, areaID string, page, size 
 	}
 
 	key := fmt.Sprintf("%d|%d|%d|%d", parent, child, page, size)
-	return p.rooms.load(key, biliListTTL, func() (Page, error) {
+	return p.rooms.load(ctx, key, biliListTTL, func() (Page, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return Page{}, err
@@ -218,7 +218,7 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Room, 
 
 	// 上游偶发返回 code=0、numResults>0 但 result 为空（限流/瞬态）。
 	// 直接透给 UI 会显示「无结果」，等一小会儿重试一次。
-	if len(result.Result) == 0 && result.NumResults > 0 {
+	if biliEmptyResult(result.Result) && result.NumResults > 0 {
 		select {
 		case <-time.After(biliSearchWait):
 		case <-ctx.Done():
@@ -228,7 +228,7 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Room, 
 			result = retry
 		}
 	}
-	if len(result.Result) == 0 {
+	if biliEmptyResult(result.Result) {
 		return []Room{}, nil
 	}
 
@@ -260,6 +260,19 @@ func (p *bilibiliProvider) Search(ctx context.Context, keyword string) ([]Room, 
 		})
 	}
 	return rooms, nil
+}
+
+// biliEmptyResult 报告搜索结果的 result 字段是不是空的。
+//
+// 库把 result 原样留在 RawMessage 里，空值有三种写法：字段缺失（0 字节）、
+// null（4 字节）、[]（2 字节）。拿 len(raw)==0 判空只挡得住第一种，另外两种
+// 字节数都不是 0，会一路走到解析，把「上游没给结果」当成「有结果、只是解不出房间」。
+func biliEmptyResult(raw json.RawMessage) bool {
+	switch strings.TrimSpace(string(raw)) {
+	case "", "null", "[]":
+		return true
+	}
+	return false
 }
 
 // wrap 把库的错误分三类：账号被点名（冻结平台）、接口限速（放慢节奏）、

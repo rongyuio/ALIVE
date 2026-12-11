@@ -166,31 +166,54 @@ func (p *huyaProvider) huyaRoomIDs(ctx context.Context, roomID string) (channelI
 	// 档案字段同样会在数字 / 字符串 / 科学计数法之间漂移，走柔性取值。
 	var root map[string]any
 	_ = json.Unmarshal(env.Data, &root)
-	liveData, _ := root["liveData"].(map[string]any)
-	profile, _ := root["profileInfo"].(map[string]any)
 
-	id := int64(huyaJSONFloat(liveData["channel"]))
-	if stream, ok := root["stream"].(map[string]any); ok && id == 0 {
-		if list, ok := stream["baseSteamInfoList"].([]any); ok && len(list) > 0 {
-			if first, ok := list[0].(map[string]any); ok {
-				id = int64(huyaJSONFloat(first["lChannelId"]))
-			}
-		}
-	}
+	id := huyaChannelID(root)
 	if id == 0 {
-		id = int64(huyaJSONFloat(profile["yyid"]))
-	}
-	if id == 0 {
-		// 兜底与参考实现一致：没有频道字段时按房间号订阅，能收到控制帧。
-		id, _ = strconv.ParseInt(roomID, 10, 64)
-	}
-	if id == 0 {
+		// 只剩 profileInfo.yyid（主播 uid）和房间号可退：两者都能连上、
+		// 也都能收到控制帧，但聊天一条都不会来。宁可在这里报错，也不要
+		// 交回一条「连上了、弹幕永远空着」的流。
 		return 0, &UpstreamError{
 			Platform: Huya, Op: "弹幕频道",
-			Message: fmt.Sprintf("房间 %s 没有可用的频道 id", roomID),
+			Message: fmt.Sprintf("房间 %s 的档案里没有频道 id", roomID),
 		}
 	}
 	return id, nil
+}
+
+// huyaChannelID 从房间档案里取订阅用的频道 id。
+//
+// 频道 id 是「房间频道」，和主播 uid（profileInfo.yyid）不是一个东西：
+// 这一点文件头已经写过，但档案里两者都在，取错完全不会报错。
+// 优先级：liveData.channel → 直播流候选里成对的扁平 lChannelId/lSubChannelId
+// → 偶尔平铺在档案根上的 lChannelId。
+func huyaChannelID(root map[string]any) int64 {
+	liveData, _ := root["liveData"].(map[string]any)
+	if id := int64(huyaJSONFloat(liveData["channel"])); id > 0 {
+		return id
+	}
+	if stream, ok := root["stream"].(map[string]any); ok {
+		if list, ok := stream["baseSteamInfoList"].([]any); ok {
+			for _, item := range list {
+				entry, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				for _, key := range [2]string{"lChannelId", "lSubChannelId"} {
+					if id := int64(huyaJSONFloat(entry[key])); id > 0 {
+						return id
+					}
+				}
+			}
+		}
+	}
+	for _, holder := range [2]map[string]any{root, liveData} {
+		for _, key := range [2]string{"lChannelId", "lSubChannelId"} {
+			if id := int64(huyaJSONFloat(holder[key])); id > 0 {
+				return id
+			}
+		}
+	}
+	return 0
 }
 
 // Close 停止会话。重复调用安全。
@@ -411,6 +434,9 @@ func (s *huyaDanmaku) handleChat(payload []byte) {
 		_ = r.readInt64Tag(1, -1)
 		nickname = r.readStringTag(2, "")
 		_ = r.readInt32Tag(3, -1)
+		// 这几个字段都是可缺的（缺了就按默认值走），所以不管读到哪，
+		// 都先把用户结构体整个跳过：正文的 tag3 在结构体后面。
+		r.skipToStructEnd()
 	}
 	text := r.readStringTag(3, "")
 
@@ -827,6 +853,10 @@ var errHuyaTarsTagNotFound = errors.New("tars: 找不到 tag")
 // find 从当前位置向后找 tag 匹配的字段，途中跳过其它字段。
 // 找不到时回退到起点（对齐 crate 的 TarsTagNotFoundErr 行为）；
 // 跳过字段失败说明数据已损坏，如实返回错误，不伪装成「字段不存在」。
+//
+// 遇到结构体结束符就停：那是当前这一层的边界，再往后是外层的数据。
+// 越过去「找」等于把外层的同号字段当成内层的——一条缺了可选字段的
+// 用户信息会把后面的正文字段整个吃掉。
 func (r *huyaTarsReader) find(tag uint8) (huyaTarsHead, error) {
 	start := r.pos
 	for r.pos < len(r.buf) {
@@ -835,7 +865,11 @@ func (r *huyaTarsReader) find(tag uint8) (huyaTarsHead, error) {
 			r.pos = start
 			return huyaTarsHead{}, fmt.Errorf("tars: 找 tag=%d 时头部损坏: %w", tag, err)
 		}
-		if head.tag == tag && head.typ != huyaTarsStructEnd {
+		if head.typ == huyaTarsStructEnd {
+			r.pos = start
+			return huyaTarsHead{}, fmt.Errorf("%w=%d", errHuyaTarsTagNotFound, tag)
+		}
+		if head.tag == tag {
 			return head, nil
 		}
 		if err := r.skipField(head.typ); err != nil {
@@ -961,6 +995,23 @@ func (r *huyaTarsReader) readInt32(tag uint8, def int32) int32 {
 	return r.intFromHead(head, def)
 }
 
+// readLen 读一个长度或计数。
+//
+// 不能用 readInt32：它的默认值是给「字段可以缺」准备的，长度前缀读不到时
+// 会退成 0，于是一帧被截断的字节数组会解成「长度 0 的空数组 + nil」，
+// 调用方看到的是「上游说没有」。长度本身坏了就是坏帧，要报出去。
+func (r *huyaTarsReader) readLen() (int, error) {
+	head, err := r.takeHead()
+	if err != nil {
+		return 0, err
+	}
+	size := r.intFromHead(head, -1)
+	if size < 0 {
+		return 0, fmt.Errorf("tars: 长度前缀损坏（type=%d）", head.typ)
+	}
+	return int(size), nil
+}
+
 // intFromHead 按类型解出整数值（含各种压缩形式）。
 func (r *huyaTarsReader) intFromHead(head huyaTarsHead, def int32) int32 {
 	var v int64
@@ -1059,8 +1110,11 @@ func (r *huyaTarsReader) readBytesTag(tag uint8) ([]byte, error) {
 	if _, err := r.takeHead(); err != nil {
 		return nil, err
 	}
-	size := int(r.readInt32(0, 0))
-	if size < 0 || r.pos+size > len(r.buf) {
+	size, err := r.readLen()
+	if err != nil {
+		return nil, fmt.Errorf("tars: 字节数组长度: %w", err)
+	}
+	if r.pos+size > len(r.buf) {
 		return nil, fmt.Errorf("tars: 字节数组长度异常 %d", size)
 	}
 	out := r.buf[r.pos : r.pos+size]

@@ -28,7 +28,7 @@ type huyaHeadline struct {
 	ID        int64
 	Nickname  string
 	Content   string
-	Price     int // 元
+	Price     int // 元，向上取整
 	Countdown int // 剩余秒数，<=0 表示已经过时
 }
 
@@ -210,7 +210,9 @@ func huyaParseHeadlines(raw []byte) []huyaHeadline {
 				_ = r.skipField(f.typ)
 			}
 		}
-		it.Price = costPay / 100
+		// costPay 的单位是分。向下取整会把 199 分显示成 1 元，不足 1 元的
+		// 留言更是直接变成 0 元被下面的判据丢掉，所以向上取整。
+		it.Price = (costPay + 99) / 100
 		// 正文是网页端转义过的（&lt; &amp; &#39;），网页自己用 HUYA_UTIL.unescape
 		// 还原；这里同样要还原，否则面板里会直接显示实体。
 		it.Nickname = html.UnescapeString(strings.TrimSpace(it.Nickname))

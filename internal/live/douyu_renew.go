@@ -172,12 +172,22 @@ func (d *douyuAuthDriver) safeAuth(ctx context.Context, cookie, did string) ([]*
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	var all []*http.Cookie
+	latest := make(map[string]*http.Cookie) // 同名只留最新的一份
+	reached := false
 	for hop := 0; hop < douyuMaxHops; hop++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return nil, fmt.Errorf("续期请求构造失败: %w", err)
 		}
 		douyuRenewHeaders(req, cookie)
+		// 浏览器在跳转链上带着每一跳种下的 cookie。这里没有 Jar，又只发原始
+		// 那一份，第二跳就少了上一跳刚种的票——而这条链本来就是靠 passport
+		// 一路种票才走到首页的。同站才带，别把斗鱼的票送去外域。
+		if douyuHomeHost(req.URL.Hostname()) {
+			for _, c := range latest {
+				req.AddCookie(c)
+			}
+		}
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("续期请求失败: %w", err)
@@ -185,12 +195,16 @@ func (d *douyuAuthDriver) safeAuth(ctx context.Context, cookie, did string) ([]*
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, douyuMaxSafeBody))
 		_ = resp.Body.Close()
 		all = append(all, resp.Cookies()...)
+		for _, c := range resp.Cookies() {
+			latest[c.Name] = c
+		}
 
 		loc := resp.Header.Get("Location")
 		if resp.StatusCode/100 != 3 || loc == "" {
 			if resp.StatusCode != http.StatusOK {
 				return nil, fmt.Errorf("续期失败: HTTP %d", resp.StatusCode)
 			}
+			reached = true
 			break
 		}
 		next, err := url.Parse(loc)
@@ -200,7 +214,19 @@ func (d *douyuAuthDriver) safeAuth(ctx context.Context, cookie, did string) ([]*
 		base, _ := url.Parse(u)
 		u = base.ResolveReference(next).String()
 	}
+	// 走满预算还没落到终态：链没走完，手上只是半套 cookie。以前这里当成
+	// 续期成功返回，调用方会把半套票落盘，下一次取流才 403。
+	if !reached {
+		return nil, fmt.Errorf("续期跳转 %d 跳仍未回到本站", douyuMaxHops)
+	}
 	return all, nil
+}
+
+// douyuHomeHost 报告主机是不是斗鱼自己的（含子域）：续期链上的 cookie 只在
+// 同站之间带，跳转出站时不能把票送过去。
+func douyuHomeHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "douyu.com" || strings.HasSuffix(host, ".douyu.com")
 }
 
 // fetchDID 领一个 did——网页 douyu-user-sdk.js 每次加载走的那条 JSONP。

@@ -72,7 +72,7 @@ func (p *huyaProvider) Platform() Platform { return Huya }
 
 // Categories 返回分区树。数据是随包静态表，没有网络请求，也就没有限流。
 func (p *huyaProvider) Categories(ctx context.Context) ([]CategoryGroup, error) {
-	return p.areas.load("all", huyaAreaTTL, func() ([]CategoryGroup, error) {
+	return p.areas.load(ctx, "all", huyaAreaTTL, func() ([]CategoryGroup, error) {
 		return parseHuyaCategories()
 	})
 }
@@ -89,34 +89,18 @@ func (p *huyaProvider) Rooms(ctx context.Context, areaID string, page, size int)
 		size = huyaDefaultPageSize
 	}
 
-	// 逻辑页换算成上游页；同一上游页内的不同逻辑页要各自切片，
-	// 所以缓存键带上原始 page/size 而不是上游页码。
-	offset := (page - 1) * size
-	upstreamPage := offset/huyaUpstreamPageSize + 1
-
+	// 同一上游页内的不同逻辑页要各自切片，所以缓存键带上原始 page/size
+	// 而不是上游页码。
 	key := fmt.Sprintf("%s|%d|%d", gid, page, size)
-	cached, err := p.rooms.load(key, huyaListTTL, func() (Page, error) {
-		release, err := p.lim.acquire(ctx)
-		if err != nil {
-			return Page{}, err
-		}
-		defer release()
-
-		q := url.Values{}
-		q.Set("iGid", gid)
-		q.Set("iPageNo", strconv.Itoa(upstreamPage))
-		// 传了也不生效，显式带上只为对齐上游预期；真正决定页宽的是常量。
-		q.Set("iPageSize", strconv.Itoa(huyaUpstreamPageSize))
-
-		body, err := p.api.get(ctx, "直播列表", huyaLiveListURL+"?"+q.Encode(), nil)
-		if err != nil {
-			return Page{}, p.wrap("直播列表", err)
-		}
-		result, err := parseHuyaLiveList(body, page, size)
-		if err != nil {
-			return Page{}, p.wrap("直播列表", err)
-		}
-		return result, nil
+	cached, err := p.rooms.load(ctx, key, huyaListTTL, func() (Page, error) {
+		return huyaListPage(page, size, func(upstreamPage int) (huyaListBatch, error) {
+			release, err := p.lim.acquire(ctx)
+			if err != nil {
+				return huyaListBatch{}, err
+			}
+			defer release()
+			return p.fetchHuyaListBatch(ctx, gid, upstreamPage)
+		})
 	})
 	if err != nil {
 		return Page{}, err
@@ -130,7 +114,7 @@ func (p *huyaProvider) Search(ctx context.Context, keyword string) ([]Room, erro
 	if kw == "" {
 		return nil, nil
 	}
-	return p.search.load(kw, huyaSearchTTL, func() ([]Room, error) {
+	return p.search.load(ctx, kw, huyaSearchTTL, func() ([]Room, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return nil, err
@@ -181,49 +165,109 @@ type huyaLiveList struct {
 	Rooms     []map[string]any `json:"vList"`
 }
 
-// parseHuyaLiveList 把一个上游页映射成逻辑页。
+// huyaListBatch 是上游一页解析后的样子：房间、总数、总页数。
+type huyaListBatch struct {
+	rooms     []Room
+	total     float64
+	totalPage int
+}
+
+// fetchHuyaListBatch 取一个上游页。
+func (p *huyaProvider) fetchHuyaListBatch(ctx context.Context, gid string, pageNo int) (huyaListBatch, error) {
+	q := url.Values{}
+	q.Set("iGid", gid)
+	q.Set("iPageNo", strconv.Itoa(pageNo))
+	// 传了也不生效，显式带上只为对齐上游预期；真正决定页宽的是常量。
+	q.Set("iPageSize", strconv.Itoa(huyaUpstreamPageSize))
+
+	body, err := p.api.get(ctx, "直播列表", huyaLiveListURL+"?"+q.Encode(), nil)
+	if err != nil {
+		return huyaListBatch{}, p.wrap("直播列表", err)
+	}
+	batch, err := parseHuyaLiveList(body)
+	if err != nil {
+		return huyaListBatch{}, p.wrap("直播列表", err)
+	}
+	return batch, nil
+}
+
+// huyaListPage 把逻辑页换算成上游页，切出 [offset, offset+size) 这一段。
 //
-// 上游固定 120 条/页且不认 iPageSize，因此调用方要的 page/size 得在这里
-// 换算成「上游第几页 + 页内偏移」再切片；hasMore 优先看 iTotalPage，
-// 缺失时退化成“本页满员”。
-func parseHuyaLiveList(body []byte, page, size int) (Page, error) {
+// 上游固定 120 条/页且不认 iPageSize，逻辑页因此可能横跨两个上游页：只按
+// offset%120 在单页里切，跨过边界的那几间既不在本页也不在下一页的起点，
+// 全局 120..149 这段会永远取不到（page=4、size=50 从下一页第 30 条开始，
+// 中间 20 条沉在缝里）。所以跨页时多取一页拼起来再切；size ≤ 120，最多跨一页。
+func huyaListPage(page, size int, fetch func(pageNo int) (huyaListBatch, error)) (Page, error) {
+	offset := (page - 1) * size
+	upstreamPage := offset/huyaUpstreamPageSize + 1
+	start := offset % huyaUpstreamPageSize
+
+	first, err := fetch(upstreamPage)
+	if err != nil {
+		return Page{}, err
+	}
+	rows, lastLen, lastPage := first.rooms, len(first.rooms), upstreamPage
+	if start+size > huyaUpstreamPageSize {
+		next, err := fetch(upstreamPage + 1)
+		if err != nil {
+			return Page{}, err
+		}
+		rows = append(rows, next.rooms...)
+		lastLen, lastPage = len(next.rooms), upstreamPage+1
+	}
+
+	sliced, moreInBatch := huyaWindow(rows, start, size)
+	hasMore := moreInBatch
+	if !hasMore {
+		// 这批已经切完，更多与否只能看总数：iTotalPage 最可靠，其次是 iTotal，
+		// 两者都缺时退化成“最后一批满员”。
+		fetched := (lastPage-1)*huyaUpstreamPageSize + lastLen
+		switch {
+		case first.totalPage > 0:
+			hasMore = lastPage < first.totalPage
+		case first.total > 0:
+			hasMore = float64(fetched) < first.total
+		default:
+			hasMore = lastLen >= huyaUpstreamPageSize
+		}
+	}
+	return Page{Rooms: sliced, HasMore: hasMore}, nil
+}
+
+// huyaWindow 从拼好的上游批里切出 [start, start+size)；
+// 第二个返回值表示切完之后这批是否还有剩余。
+func huyaWindow(rows []Room, start, size int) ([]Room, bool) {
+	if start < 0 || size <= 0 || start >= len(rows) {
+		return nil, false
+	}
+	end := start + size
+	if end > len(rows) {
+		end = len(rows)
+	}
+	return rows[start:end], end < len(rows)
+}
+
+// parseHuyaLiveList 解一个上游页。逻辑页的换算与跨页拼接在 huyaListPage，
+// 这里只把一页解干净。
+func parseHuyaLiveList(body []byte) (huyaListBatch, error) {
 	var resp huyaLiveList
 	if err := json.Unmarshal(body, &resp); err != nil {
-		// 正常响应一定是 JSON；解不出来基本是被换成了验证页或空页。
-		return Page{}, fmt.Errorf("%w: 直播列表响应不是 JSON: %v", ErrBlocked, err)
+		// 解不出来要看响应本身：验证页或空正文才是风控（bodyVerdict 判），
+		// 是 JSON 却解不进结构体，说明上游换了字段类型，那是它的错——
+		// 让整个平台冷却 60 秒既治不好，也会把别的请求一起挡在门外。
+		if blocked, reason := bodyVerdict(body); blocked {
+			return huyaListBatch{}, fmt.Errorf("%w: 直播列表%s: %v", ErrBlocked, reason, err)
+		}
+		return huyaListBatch{}, fmt.Errorf("直播列表响应结构变了: %v（%s）", err, snippet(body))
 	}
 
-	offset := (page - 1) * size
-	start := offset % huyaUpstreamPageSize
-	end := start + size
-	if end > len(resp.Rooms) {
-		end = len(resp.Rooms)
-	}
-	var items []map[string]any
-	if start < end {
-		items = resp.Rooms[start:end]
-	}
-
-	rooms := make([]Room, 0, len(items))
-	for _, raw := range items {
+	rooms := make([]Room, 0, len(resp.Rooms))
+	for _, raw := range resp.Rooms {
 		if room, ok := mapHuyaLiveRoom(raw); ok {
 			rooms = append(rooms, room)
 		}
 	}
-
-	totalPages := int(resp.TotalPage)
-	hasMore := end < len(resp.Rooms)
-	if !hasMore {
-		switch {
-		case totalPages > 0:
-			hasMore = offset/huyaUpstreamPageSize+1 < totalPages
-		case resp.Total > 0:
-			hasMore = float64(offset+len(rooms)) < resp.Total
-		default:
-			hasMore = len(resp.Rooms) >= huyaUpstreamPageSize
-		}
-	}
-	return Page{Rooms: rooms, HasMore: hasMore}, nil
+	return huyaListBatch{rooms: rooms, total: resp.Total, totalPage: int(resp.TotalPage)}, nil
 }
 
 func mapHuyaLiveRoom(raw map[string]any) (Room, bool) {
@@ -273,7 +317,12 @@ type huyaSearchSet struct {
 func parseHuyaSearch(body []byte) ([]Room, error) {
 	var resp huyaSearch
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("%w: 搜索响应不是 JSON: %v", ErrBlocked, err)
+		// 同直播列表：验证页或空正文才是风控，能解成 JSON 只是字段变了
+		// 就不该让整个平台冷却。
+		if blocked, reason := bodyVerdict(body); blocked {
+			return nil, fmt.Errorf("%w: 搜索%s: %v", ErrBlocked, reason, err)
+		}
+		return nil, fmt.Errorf("搜索响应结构变了: %v（%s）", err, snippet(body))
 	}
 	if resp.Header.Status != 0 {
 		return nil, &UpstreamError{

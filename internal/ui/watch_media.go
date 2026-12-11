@@ -809,10 +809,11 @@ func (a *App) watchOpenSession(s *roomSession) {
 	}
 	prov, ok := providerFor(live.Platform(s.room.Platform))
 	if !ok {
-		s.err = "该平台还不支持取流"
-		s.log.Warn().Str(diag.Event, diag.EvWallFail).
-			Str("stage", "provider").Str("cause", "unsupported").
-			Msg("墙格取流失败")
+		// 走失败那一档，不自己写一句 err 就返回：loading / retryAt / offline
+		// 全留在零值，watchTick 会把这一格当成「可以开」，于是每一帧都再进来
+		// 一次——一格一秒六十行同样的告警，而且永远不退避。取流失败的落点是
+		// 「记一笔、定一个退避时刻」，这里要的是同一个落点。
+		a.watchFail(s, "provider", "该平台还不支持取流", nil)
 		return
 	}
 	// 记下来给 watchEnded 用：判死后要先问平台是不是真下播，没填的话
@@ -823,6 +824,10 @@ func (a *App) watchOpenSession(s *roomSession) {
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.seq++
+	// 新的一轮作废在途的探测与确认：它们回来时按 seq 被丢掉，不会再自己清掉
+	// 「在查」这两个标记。不在这里清，这一格就再也探不了、也确认不了。
+	s.probing = false
+	s.checking = false
 	s.log = wallLog(s.key, fmt.Sprintf("watch#%d", s.seq))
 	s.loading = true
 	s.err = ""
@@ -1041,6 +1046,15 @@ func (a *App) watchOffline(s *roomSession) {
 		return
 	}
 	s.dropEngine()
+	// 这一轮到此为止：在途的取流必须停，代次也要推进。
+	//
+	// 只落 offline 是不够的——取流回来时守卫看的是「同一个会话 + 同一个
+	// seq」，两样都没变，一份「还没下播」的旧结论就会把解码器挂到一格已经
+	// 写着未开播的画面上。watchFail 早就这么做，两条终态必须一样。
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.seq++
 	s.loading = false
 	s.offline = true
 	s.err = "主播暂时没有开播"
@@ -1141,13 +1155,16 @@ func (a *App) watchProbe(s *roomSession, now time.Time) {
 	a.watch.lastProbe = now
 	s.failures++
 	s.retryAt = now.Add(offlineProbeBackoff(s.failures, s.key))
-	key, roomID := s.key, s.room.RoomID
+	key, roomID, seq := s.key, s.room.RoomID, s.seq
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		room, err := ri.RoomInfo(ctx, roomID)
 		a.scheduleOnMain(win, func() {
-			if a.watch.sessions[key] != s {
+			// 结论只属于发起它的那一轮。探测最久十五秒，用户在这中间点了
+			// 「重新加载」时这一格已经是另一轮了：一份陈旧的「开播了」会把
+			// 刚起的引擎换掉，一份陈旧的「还是没开播」会把新的那一路按住。
+			if a.watch.sessions[key] != s || s.seq != seq {
 				return
 			}
 			s.probing = false
@@ -1227,13 +1244,15 @@ func (a *App) watchFirstFrameLost(s *roomSession) {
 		return
 	}
 	s.checking = true
-	key, roomID := s.key, s.room.RoomID
+	key, roomID, seq := s.key, s.room.RoomID, s.seq
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		room, err := ri.RoomInfo(ctx, roomID)
 		a.scheduleOnMain(win, func() {
-			if a.watch.sessions[key] != s {
+			// 同 watchProbe：判定绑定在发起它的那一轮上，新一轮开出来之后
+			// 一份十秒前的「没开播」不许把新引擎收掉。
+			if a.watch.sessions[key] != s || s.seq != seq {
 				return
 			}
 			s.checking = false
@@ -1501,7 +1520,7 @@ func (a *App) confirmEnded(s *roomSession, why string, onLive func(*roomSession,
 		// 变成「平台说还在播」，那会把真下播的一格送进无谓的重连。
 		prov, _ = providerFor(live.Platform(s.room.Platform))
 	}
-	roomID, win := s.room.RoomID, a.Win
+	roomID, win, seq := s.room.RoomID, a.Win, s.seq
 	go func() {
 		liveNow := true
 		result := "unknown"
@@ -1525,7 +1544,9 @@ func (a *App) confirmEnded(s *roomSession, why string, onLive func(*roomSession,
 			}
 		}
 		a.scheduleOnMain(win, func() {
-			if a.watch.sessions[s.key] != s {
+			// 这个结论是替某一轮问的：那一轮已经被用户重新加载换掉时，
+			// 「没开播」照着执行就是把刚起的引擎连同画面一起收掉。
+			if a.watch.sessions[s.key] != s || s.seq != seq {
 				return
 			}
 			s.checking = false

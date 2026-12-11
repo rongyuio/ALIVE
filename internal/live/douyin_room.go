@@ -67,9 +67,9 @@ type douyinRoomRef struct {
 
 // RoomInfo 查单个房间的实时状态（不缓存）。
 //
-// 错误分类：风控返回 ErrBlocked 并让 limiter 冷却；房间号非法、房间不存在、
-// reflow 业务报错一律返回 UpstreamError，上层据此区分「请求过于频繁」和
-// 「没有这个房间」。
+// 错误分类：风控返回 ErrBlocked 并让 limiter 冷却；房间号非法和 reflow 业务
+// 报错返回 UpstreamError，「没有这个房间」单独带 douyinNoRoom 标记——搜索
+// 靠它把「查无此房」和「这次请求失败了」分开，其余上层照旧只看有没有错。
 //
 // 房间存在但未开播不算错误：reflow 对下播房间仍然返回完整房间对象
 // （status=4，实测 web_rid 8888 / 10086），Room.Live 会置为 false。
@@ -84,7 +84,7 @@ func (p *douyinProvider) RoomInfo(ctx context.Context, roomID string) (Room, err
 		}
 	}
 
-	ref, err := p.ids.load(webRID, douyinRoomIDTTL, func() (douyinRoomRef, error) {
+	ref, err := p.ids.load(ctx, webRID, douyinRoomIDTTL, func() (douyinRoomRef, error) {
 		return p.douyinResolveRoom(ctx, webRID)
 	})
 	if err != nil {
@@ -122,11 +122,11 @@ func (p *douyinProvider) douyinResolveRoom(ctx context.Context, webRID string) (
 		return ref, nil
 	}
 	// 房间号不存在时页面仍然 200（走的是占位内容，roomId 为空串）。
-	return douyinRoomRef{}, &UpstreamError{
+	return douyinRoomRef{}, &douyinNoRoomError{UpstreamError{
 		Platform: Douyin,
 		Op:       "房间信息",
 		Message:  fmt.Sprintf("房间 %s 不存在", webRID),
-	}
+	}}
 }
 
 // douyinFetchRoom 用内部 roomId 取房间对象。
@@ -158,11 +158,11 @@ func (p *douyinProvider) douyinFetchRoom(ctx context.Context, internalID string)
 // douyinParseReflow 解析响应并做业务错误分类（拆出来是为了离线测试）。
 func douyinParseReflow(resp douyinReflowResponse) (douyinReflowRoom, error) {
 	if resp.StatusCode == douyinReflowInvalidRoom {
-		return douyinReflowRoom{}, &UpstreamError{
+		return douyinReflowRoom{}, &douyinNoRoomError{UpstreamError{
 			Platform: Douyin,
 			Op:       "房间信息",
 			Message:  "房间不存在或已失效",
-		}
+		}}
 	}
 	if resp.StatusCode != 0 {
 		return douyinReflowRoom{}, &UpstreamError{

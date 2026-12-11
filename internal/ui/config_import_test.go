@@ -128,6 +128,30 @@ func TestRestoreClampsDanmuParams(t *testing.T) {
 	}
 }
 
+// 文件里有 danmu 段却没写颜色：不能把正在用的颜色冲成全透明。
+//
+// 缺 key 解出来是全零（alpha 也是 0），无条件覆盖之后用户看到的是「弹幕开
+// 着但一条都不显示」。恢复路径早就按「全零 = 没存过」处理，导入这里是同
+// 一个判据。
+func TestImportKeepsColorWhenDanmuSectionOmitsIt(t *testing.T) {
+	a := newApp()
+	working := [4]uint8{0xFF, 0xD0, 0x40, 0xFF}
+	stroke := [4]uint8{1, 2, 3, 0xFF}
+	a.DanmuColor = rgbaColor(working)
+	a.DanmuStroke = rgbaColor(stroke)
+
+	// 只写了开关和字号：颜色 / 描边这两组 key 整个缺失。
+	p := a.planImport("t.json", configFile{Danmu: &fileDanmu{On: true, Font: 32}})
+	a.applyImportPlan(p)
+
+	if got := colorBytes(a.DanmuColor); got != working {
+		t.Fatalf("导入把弹幕颜色改成了 %v，应为 %v：弹幕会变成全透明", got, working)
+	}
+	if got := colorBytes(a.DanmuStroke); got != stroke {
+		t.Fatalf("导入把描边改成了 %v，应为 %v", got, stroke)
+	}
+}
+
 // itoa 只用于拼上面那段 JSON。
 func itoa(n int64) string {
 	if n == 0 {

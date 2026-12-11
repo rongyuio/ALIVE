@@ -154,11 +154,15 @@ func (p *bilibiliProvider) roomWithFace(ctx context.Context, item bilibiliLive.G
 }
 
 // biliFace 按 uid 取主播头像，取不到就留空，不算这次查询失败。
+//
+// 「留空」分两种：上游明确说这个号没有头像（face 是空串），那是答案，可以
+// 进缓存；上游这次没答上来（info 为 nil），那不是答案，返回错误让 cache 不
+// 缓存它——否则一次抖动会变成七天里这个主播都没有头像。
 func (p *bilibiliProvider) biliFace(ctx context.Context, uid int64) string {
 	if uid <= 0 {
 		return ""
 	}
-	raw, err := p.faces.load(strconv.FormatInt(uid, 10), biliFaceTTL, func() (string, error) {
+	raw, err := p.faces.load(ctx, strconv.FormatInt(uid, 10), biliFaceTTL, func() (string, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return "", err
@@ -169,7 +173,10 @@ func (p *bilibiliProvider) biliFace(ctx context.Context, uid int64) string {
 			return "", p.wrap("主播信息", err)
 		}
 		if info == nil {
-			return "", nil
+			return "", &UpstreamError{
+				Platform: Bilibili, Op: "主播信息",
+				Message: "上游没有返回主播信息",
+			}
 		}
 		return info.Info.Face, nil
 	})

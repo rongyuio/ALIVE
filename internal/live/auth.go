@@ -142,6 +142,18 @@ type qrAuth struct {
 	renewer cookieRenewer
 	// renewCancel 停掉上一轮续期的定时器，换号 / 退出时调用。
 	renewCancel context.CancelFunc
+	// fly 是在飞的那一次续期，见 renewFlight。
+	flyMu sync.Mutex
+	fly   *renewCall
+}
+
+// renewCall 是一次在飞的续期。
+type renewCall struct {
+	// force 表示这一次是强制续期。
+	force bool
+	done  chan struct{}
+	// err 是结果，done 关闭后才能读。
+	err error
 }
 
 func newQRAuth(p Platform, drv qrDriver) *qrAuth {
@@ -425,34 +437,88 @@ func (a *qrAuth) runRenew(ctx context.Context) {
 }
 
 func (a *qrAuth) renewOnce(ctx context.Context) {
-	sess, ok := loadAuthSession(a.platform)
-	if !ok || sess.Cookies == "" {
-		return
-	}
-	// 捕获代次：续期请求在飞的时候用户可能退出登录（Logout 会 seq++ 并删
-	// 会话文件）。回来时不再核对，就会把服务端仍有效的票据重新写回磁盘，
-	// 下次启动 restore 又把账号点亮——和 verify 那条是同一个形状。
-	seq := a.currentSeq()
-	c, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cookies, token, changed, err := applyRenew(c, a.renewer, sess)
-	if err != nil {
-		var skip errNoRenewNeeded
-		if errors.As(err, &skip) {
-			return
+	// 结果由这里记日志，所以 renewFlight 的错误不用再往上传。
+	_ = a.renewFlight(ctx, false, func() error {
+		sess, ok := loadAuthSession(a.platform)
+		if !ok || sess.Cookies == "" {
+			return nil
 		}
-		// 续期失败只记日志：续不上就下次再试，绝不删存下来的会话。
-		diag.L().Info().Str("platform", string(a.platform)).Dict(diag.ErrField, diag.Err(err)).Msg("cookie 续期失败")
-		return
+		// 捕获代次：续期请求在飞的时候用户可能退出登录（Logout 会 seq++ 并删
+		// 会话文件）。回来时不再核对，就会把服务端仍有效的票据重新写回磁盘，
+		// 下次启动 restore 又把账号点亮——和 verify 那条是同一个形状。
+		seq := a.currentSeq()
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cookies, token, changed, err := applyRenew(c, a.renewer, sess)
+		if err != nil {
+			var skip errNoRenewNeeded
+			if errors.As(err, &skip) {
+				return nil
+			}
+			// 续期失败只记日志：续不上就下次再试，绝不删存下来的会话。
+			diag.L().Info().Str("platform", string(a.platform)).Dict(diag.ErrField, diag.Err(err)).Msg("cookie 续期失败")
+			return nil
+		}
+		if !changed {
+			return nil
+		}
+		if !a.commitRenew(seq, cookies, token, sess) {
+			diag.L().Info().Str("platform", string(a.platform)).Msg("续期期间登录态已变化，丢弃结果")
+			return nil
+		}
+		diag.L().Info().Str("platform", string(a.platform)).Msg("cookie 已续期")
+		return nil
+	})
+}
+
+// renewFlight 让同一时刻只有一次续期在网上飞，后到的调用等这一次的结果。
+//
+// 定时续期和 RenewNow 读的是同一份会话快照（会话文件 + 驱动当前的 cookie），
+// 两边各打一次上游时，晚回来的那份响应会把先到的新票据覆盖掉：commitRenew
+// 只核对登录代次 seq，而两份续期之间 seq 没变，谁新谁旧它认不出来。
+//
+// force 是 RenewNow 的那一档。定时续期可能因为「本地看着还没到期」什么都
+// 不做（errNoRenewNeeded），而那正是强制续期要绕过的情形，所以强制续期只
+// 认领强制续期或空闲：遇到在飞的定时续期就先等它落地，再按自己的方式续一次。
+func (a *qrAuth) renewFlight(ctx context.Context, force bool, fn func() error) error {
+	for {
+		a.flyMu.Lock()
+		f := a.fly
+		if f == nil {
+			f = &renewCall{force: force, done: make(chan struct{})}
+			a.fly = f
+			a.flyMu.Unlock()
+
+			func() {
+				// panic 也要把 done 关掉，否则后来者永远挂在一条不会关闭的
+				// 通道上（同 cache 的 inflight）。
+				defer func() {
+					a.flyMu.Lock()
+					a.fly = nil
+					a.flyMu.Unlock()
+					close(f.done)
+				}()
+				f.err = fn()
+			}()
+			return f.err
+		}
+		a.flyMu.Unlock()
+
+		if !force || f.force {
+			select {
+			case <-f.done:
+				return f.err
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		// 在飞的是定时续期：等它落地，再按强制续期自己来一次。
+		select {
+		case <-f.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	if !changed {
-		return
-	}
-	if !a.commitRenew(seq, cookies, token, sess) {
-		diag.L().Info().Str("platform", string(a.platform)).Msg("续期期间登录态已变化，丢弃结果")
-		return
-	}
-	diag.L().Info().Str("platform", string(a.platform)).Msg("cookie 已续期")
 }
 
 // commitRenew 在登录代次未变时把续期结果写回驱动并落盘。
@@ -490,33 +556,37 @@ func (a *qrAuth) RenewNow(ctx context.Context) error {
 	if !a.Auth().LoggedIn {
 		return errNoRenewNeeded{"当前是游客"}
 	}
-	seq := a.currentSeq()
+	// 快照在单飞里读：排队等的是别人的续期，轮到自己的时候票据可能已经换新，
+	// 拿等之前那份去强制续期等于白打一次上游。
+	return a.renewFlight(ctx, true, func() error {
+		seq := a.currentSeq()
 
-	// 有会话文件就沿用（带 UID / 昵称 / refresh token），cookie 以驱动
-	// 当前持有的为准——它可能比文件新。
-	sess := authSession{Cookies: a.drv.cookieString()}
-	if stored, ok := loadAuthSession(a.platform); ok {
-		sess = stored
-		sess.Cookies = a.drv.cookieString()
-	}
-	if sess.Cookies == "" {
-		return errSessionInvalid
-	}
+		// 有会话文件就沿用（带 UID / 昵称 / refresh token），cookie 以驱动
+		// 当前持有的为准——它可能比文件新。
+		sess := authSession{Cookies: a.drv.cookieString()}
+		if stored, ok := loadAuthSession(a.platform); ok {
+			sess = stored
+			sess.Cookies = a.drv.cookieString()
+		}
+		if sess.Cookies == "" {
+			return errSessionInvalid
+		}
 
-	c, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cookies, token, err := fr.forceRenew(c, sess)
-	if err != nil {
-		return err
-	}
-	if cookies == "" || cookies == sess.Cookies {
-		return errNoRenewNeeded{"续期没有返回新票据"}
-	}
-	if !a.commitRenew(seq, cookies, token, sess) {
-		return errNoRenewNeeded{"续期期间登录态已变化"}
-	}
-	diag.L().Info().Str("platform", string(a.platform)).Msg("cookie 已强制续期")
-	return nil
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		cookies, token, err := fr.forceRenew(c, sess)
+		if err != nil {
+			return err
+		}
+		if cookies == "" || cookies == sess.Cookies {
+			return errNoRenewNeeded{"续期没有返回新票据"}
+		}
+		if !a.commitRenew(seq, cookies, token, sess) {
+			return errNoRenewNeeded{"续期期间登录态已变化"}
+		}
+		diag.L().Info().Str("platform", string(a.platform)).Msg("cookie 已强制续期")
+		return nil
+	})
 }
 
 // writeSession 用现成的 authSession 覆盖会话文件（temp + rename）。

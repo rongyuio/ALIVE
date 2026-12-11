@@ -1040,6 +1040,12 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 	}
 
 	first, last := ls.Visible()
+	// Visible 给的是**上一帧**的可见范围：关注列表从几百条刷回第一屏、或者
+	// 换了分区之后列表变短，last 会落在这帧的末尾之外。收回到最后一行；
+	// first 也落在外面时，下面的 last >= first 自己就挡住了。
+	if last >= len(list) {
+		last = len(list) - 1
+	}
 	if last >= first {
 		// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
 		// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
@@ -1492,7 +1498,9 @@ func (a *App) platformSwitchReady(id string) bool {
 	if len(groups) == 0 || len(groups[0].CategoryIDs) == 0 {
 		return false
 	}
-	entry, ok := a.feedCache[id+"|"+groups[0].CategoryIDs[0]+"|-1"]
+	// 键必须和 prefetchFirstPage 写进去的那一份逐字相同（feedKeyOf：平台 +
+	// 二级分区 id），多拼一段就永远查不中，切平台又退回等满 700ms 的老路。
+	entry, ok := a.feedCache[feedKeyOf(id, groups[0].CategoryIDs[0])]
 	return ok && len(entry.rooms) > 0
 }
 

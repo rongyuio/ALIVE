@@ -116,6 +116,15 @@ func (p *bilibiliProvider) biliRealRoomID(ctx context.Context, id int64) (int64,
 	if err != nil {
 		return 0, p.wrap("弹幕房间号", err)
 	}
+	// 库在 HTTP 200 而 data 缺失 / 为 null 时返回 (nil, nil)。这时拿不到
+	// 真实房间号，退一步用短号去连会连进错的房间，表现是「连上就 EOF」的
+	// 后台重连；房间号解不出来就该让调用方现在就知道。
+	if info == nil {
+		return 0, &UpstreamError{
+			Platform: Bilibili, Op: "弹幕房间号",
+			Message: "上游没有返回房间信息",
+		}
+	}
 	if info.RoomID > 0 {
 		return int64(info.RoomID), nil
 	}
@@ -287,6 +296,14 @@ func (p *bilibiliProvider) biliDanmuInfo(ctx context.Context, realID int64) (bil
 	release()
 	if err != nil {
 		return biliDanmuAuth{}, nil, p.wrap("弹幕服务器", err)
+	}
+	// 同 biliRealRoomID：data 缺失时库返回 (nil, nil)，下面的 HostList 是
+	// nil 解引用，而弹幕会话跑在调用方的 goroutine 上，panic 没人接。
+	if info == nil {
+		return biliDanmuAuth{}, nil, &UpstreamError{
+			Platform: Bilibili, Op: "弹幕服务器",
+			Message: "上游没有返回弹幕服务器信息",
+		}
 	}
 
 	// 同一个 host 会在不同端口出现多次，去重保序。

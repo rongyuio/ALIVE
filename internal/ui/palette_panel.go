@@ -139,9 +139,11 @@ func (a *App) themeModeButton(c *ui.Context) {
 	btn := ui.Box(c).Size(26, 26).Radius(theme.RadiusFull).
 		Center().Cursor(ui.CursorPointer).
 		Label("配色模式 " + label).
-		Tooltip("配色模式：" + label + "（点击切换）").
-		Background(theme.FillQuaternary)
-	btn.Background(hoverSurface(btn, "palette-mode-bg", btn.Hovered(), theme.FillTertiary))
+		Tooltip("配色模式：" + label + "（点击切换）")
+	// 常态就有底：这颗圆钮坐在 SurfaceChrome 托盘里，透明着只剩一个图标。
+	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
+	btn.Background(hoverSurfaceRest(btn, "palette-mode-bg", btn.Hovered(),
+		theme.FillQuaternary, theme.FillTertiary))
 	if btn.Clicked() {
 		a.ThemeMode = themeModeNext(a.ThemeMode)
 		// 立即按新选择换到同色系的另一半，面板里的格子跟着换。
@@ -183,12 +185,13 @@ func (a *App) paletteItem(c *ui.Context, p *theme.Palette) {
 	active := p.ID == a.PaletteID
 
 	item := ui.Column(c).Width((palettePanelW-24-6)/2).Gap(6).Padding(7).
-		Radius(theme.RadiusMD).Background(theme.FillQuaternary).
+		Radius(theme.RadiusMD).
 		Border(1, ui.Transparent).Cursor(ui.CursorPointer).Label("配色:" + p.Name)
 	if active {
 		item.Border(1, theme.AccentLine).Background(theme.FillTertiary)
 	} else {
-		item.BorderColor(theme.BorderStrong).Background(hoverSurface(item, "palette-item-bg", item.Hovered(), theme.FillTertiary))
+		item.BorderColor(theme.BorderStrong).Background(hoverSurfaceRest(item, "palette-item-bg",
+			item.Hovered(), theme.FillQuaternary, theme.FillTertiary))
 	}
 	if item.Clicked() {
 		a.PaletteID = p.ID

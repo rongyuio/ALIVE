@@ -19,10 +19,16 @@ var shortcuts = []struct{ key, action string }{
 func (a *App) shortcutsOverlay(c *ui.Context) {
 	// 和数据同步面板同一套：Modal 让窗口级快捷键等待，否则遮罩盖住整屏时
 	// Space / K / F / M 仍会穿到 Shell 的 shellKeys，对背后正在播的那一路
-	// 生效。Esc 由这一层自己消费，handleEscape 里的分支留作兜底。
+	// 生效。
+	//
+	// 代价是 shellKeys 在这一层开着时一个键也收不到——Context.Shortcut 在
+	// 模态子树之外恒返回 false（third_party/mygo/ui/context.go 的 insideModal）。
+	// 所以 Esc 和唤起它的那个 ? 都得由这一层自己绑：OverlayShortcut 走的是
+	// 浮层的投递，不受这道闸门影响。少绑 ? 的话，面板打开就再也关不掉，
+	// 只有点遮罩一条路。
 	bg := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 		Background(ui.RGBA(0, 0, 0, .18)).AlignItems(ui.Center).Padding(c.Theme().Space(5)).Modal().Label("关闭快捷键说明")
-	if bg.Clicked() || bg.OverlayShortcut(0, ui.KeyEscape) {
+	if bg.Clicked() || bg.OverlayShortcut(0, ui.KeyEscape) || bg.OverlayShortcut(ui.Shift, ui.KeySlash) {
 		a.ShortcutsOpen = false
 	}
 	bg.Children(func() {

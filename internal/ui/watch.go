@@ -451,7 +451,8 @@ func watchWheelStep(dy float32) float32 {
 // 现在它就叫"在墙上听"——唯一一个只换声音、不进播放页的入口。滑条和滚轮
 // 不再激活这一格：调预览格的音量，改的就只是那一格记下的数。
 func (a *App) watchTileAudio(c *ui.Context, m controlMetrics, room Streamer) {
-	volume := a.watchVolume(watchKey(room))
+	key := watchKey(room)
+	volume := a.watchVolume(key)
 	ui.Row(c).Gap(m.leftGap).AlignItems(ui.Center).Children(func() {
 		a.iconBtnSized(c, iconVolumeMute, m.iconSize, m.iconHit, false,
 			"在墙上听 "+room.Name, func() {
@@ -467,7 +468,10 @@ func (a *App) watchTileAudio(c *ui.Context, m controlMetrics, room Streamer) {
 			// watchWheelStep 返回的是音量增量（上滚为负、下滚为正，与播放页
 			// 的 `volume - dy*k` 同一套）；所以这里是「加增量」。以前写成
 			// `volume - watchWheelStep` 等于取负两次，上滚变小、下滚变大。
-			a.setTileVolume(room, volume+watchWheelStep(ev.DY))
+			//
+			// 读的是**此刻**的值，不是建这一帧时抓到的 volume：一帧里可能积了
+			// 好几个滚轮事件，它们都从同一个快照起算的话，只有最后一个落地。
+			a.setTileVolume(room, a.watchVolume(key)+watchWheelStep(ev.DY))
 			return true
 		})
 		if hot.Clicked() {
@@ -533,6 +537,11 @@ func (a *App) watchState(c *ui.Context, room Streamer, sess *roomSession, player
 		// 重连中：给的是"正在重连"，不是内部原因（首帧超时 / 地址到期）。
 		// 那是排障用的字眼，用户看到"地址到期"会以为这一路坏了。
 		msg = "正在重连…"
+	case player != nil && player.Err() != nil:
+		// 播放器自己失败（首片坏 / 编码不支持）：播放页有「播放失败」这一档，
+		// 墙上以前一条都不画——要么一张封面、要么一直转着"正在拉取"，用户
+		// 看不出这一格已经死了。失败是状态，和另外几条终态一起从顶上出来。
+		msg = "播放失败，请重试或切换线路"
 	case !ownsVideo && player == nil && sess != nil && !sess.loading:
 		// 画面交给别的表面了（播放页的舞台）：这一格此刻不报状态。
 	case sess != nil && player == nil && sess.loading:
