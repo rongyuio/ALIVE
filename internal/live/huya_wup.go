@@ -75,6 +75,14 @@ func huyaWupCall(ctx context.Context, client *http.Client, servant, fn string, b
 	}
 	// 前 4 字节是总长度。
 	r := newHuyaTarsReader(raw[4:])
+	// 报文头里 iRet(tag5) 和 sBuffer 是平级的。业务出错时 sBuffer 里仍是一个
+	// 结构完整的空响应，只看载荷会把它读成「成功，只是没有数据」——表情包于是
+	// 空着，还得等满 60 秒冷却才重试。所以先看 iRet。
+	if head, err := r.find(5); err == nil {
+		if ret := r.intFromHead(head, 0); ret != 0 {
+			return nil, fmt.Errorf("huya wup: %s 返回 iRet=%d", fn, ret)
+		}
+	}
 	// Wup 响应把 sBuffer 放在 tag7；TUP 布局才在 tag6，按顺序兜底。
 	sbuf, err := r.readBytesTag(7)
 	if err != nil {

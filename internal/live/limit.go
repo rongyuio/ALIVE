@@ -82,13 +82,15 @@ func (l *limiter) acquire(ctx context.Context) (func(), error) {
 		if wait <= 0 {
 			break
 		}
-		// 冷却比这次调用剩下的预算还长：等下去只会在预算耗尽时报一个
+		// 等得下去就等，等不下去就立刻说清楚：空等到预算耗尽只会报一个
 		// 「超时」，然后上层把它当成网络问题重试、再等一轮。这正是关注刷新
 		// 「48 个房间 / 6 个 worker × (15s + 20s) = 4 分 40 秒」的算式——
 		// 时间全花在闸门上，一个请求都没发出去。
 		//
-		// 冷却是有截止时刻的已知状态，立刻说清楚比空等有用：上层能马上落
-		// 「风控中」而不是「超时」，用户也不必对着转圈等 15 秒。
+		// 两种等法要分开说。真冷却（上游点名）是风控，上层据 ErrBlocked 冷
+		// 却平台；单纯的排队只是我们自己的节奏，一个请求都还没出门，报成风控
+		// 会让一条落在队尾的慢请求把整个平台冻结一分钟。所以只有冷却那一档
+		// 带 ErrBlocked。
 		//
 		// 只对带 deadline 的调用生效：无预算的后台调用没有「等不到」这回事。
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
@@ -99,14 +101,24 @@ func (l *limiter) acquire(ctx context.Context) (func(), error) {
 			// 这一条也要落日志：日志里只看到一条 412、却有 48 个失败，读的人
 			// 会以为其余 47 个也发出去了。实际情况是那 47 个根本没出门——
 			// 「被拒一次」和「被拒四十八次」是两种病，处置也不同。
+			if cool > 0 && time.Until(deadline) < cool {
+				remain := cool.Round(time.Second)
+				diag.L().Info().Str(diag.Event, diag.EvNetGate).
+					Str(diag.ErrPlatformField, l.name).
+					Str(diag.Reason, "cooling").
+					Int64(diag.RetryMS, remain.Milliseconds()).
+					Msg("风控冷却中，请求未发出")
+				return nil, fmt.Errorf("%w: %s 风控冷却中，还需 %s",
+					ErrBlocked, l.name, remain)
+			}
 			remain := wait.Round(time.Second)
 			diag.L().Info().Str(diag.Event, diag.EvNetGate).
 				Str(diag.ErrPlatformField, l.name).
-				Str(diag.Reason, "cooling").
+				Str(diag.Reason, "pacing").
 				Int64(diag.RetryMS, remain.Milliseconds()).
-				Msg("风控冷却中，请求未发出")
-			return nil, fmt.Errorf("%w: %s 风控冷却中，还需 %s",
-				ErrBlocked, l.name, remain)
+				Msg("闸门排队超出请求预算，请求未发出")
+			return nil, fmt.Errorf("live: %s 排队超出本次请求预算（平台闸门，还需 %s）",
+				l.name, remain)
 		}
 		timer := time.NewTimer(wait)
 		select {

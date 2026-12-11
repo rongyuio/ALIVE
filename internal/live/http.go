@@ -1,6 +1,7 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // 各平台共用的一套 HTTP 细节：桌面 UA、超时、响应体上限、错误分类。
@@ -119,10 +121,82 @@ func (c *apiClient) getJSON(ctx context.Context, op, url string, out any, h head
 		return err
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		// 解不出来通常是被换成了验证页或风控空页
-		return fmt.Errorf("%w: %s 响应不是 JSON: %v", ErrBlocked, op, err)
+		return jsonBodyError(op, body, err)
 	}
 	return nil
+}
+
+// jsonBodyError 给「解不出 JSON」的响应对症下药：分类归 bodyVerdict，这里只
+// 负责把结论拼成一条带 op 的错误。
+//
+// 状态码不在这里看：403/412/429 在 do() 里已经是 ErrBlocked，其余非 2xx
+// 是 UpstreamError，走到这里的响应都是 2xx，「成功却给了我们别的东西」只能
+// 从正文认。
+func jsonBodyError(op string, body []byte, parseErr error) error {
+	if blocked, reason := bodyVerdict(body); blocked {
+		return fmt.Errorf("%w: %s %s", ErrBlocked, op, reason)
+	} else if reason != "" {
+		return fmt.Errorf("%s %s: %v", op, reason, parseErr)
+	}
+	return fmt.Errorf("%s 响应不是 JSON: %v", op, parseErr)
+}
+
+// bodyVerdict 认一段响应体到底是什么：上游拒了我们，还是它只是不是我们要的
+// JSON。
+//
+// 谁都能调：四家平台各自解自己的格式，但「200 回来一页别的东西」是同一种
+// 病，判据只能有一份——两份实现必然分叉（一份认验证页、一份不认，同一张页面
+// 在列表接口上冻平台、在房间接口上不冻）。所以这里不碰 http.Response，也不
+// 碰 op，只吃 body、只交出结论和一句人话。
+//
+// 反过来，判据里带了 json.Valid：能解成 JSON 就说明不是被换成了验证页，解不进
+// 结构体是上游换了字段，那是它的错，冷却 60 秒既治不好又会把别的请求一起挡在
+// 门外。调用方不必自己再判一次 JSON。
+//
+// 三类结论：
+//   - 空正文与验证页是上游拒了我们（types.go 把「空响应」算在 ErrBlocked 里：
+//     抖音签名或 cookie 有一处不对就回空 body，见 douyin.go）；
+//   - 到顶 8MB 的截断是我们自己的 io.LimitReader 造成的，跟上游无关；
+//   - 自己就是合法 JSON、或者只是别的东西（维护页也算这一档）：没有特别信号，
+//     reason 为空。
+func bodyVerdict(body []byte) (blocked bool, reason string) {
+	// 到顶说明 8MB 的 LimitReader 把响应截断了，JSON 断在半截。
+	if len(body) >= httpMaxBody {
+		return false, fmt.Sprintf("响应超过 %d 字节被截断", httpMaxBody)
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return true, "上游回了空正文"
+	}
+	if json.Valid(body) {
+		return false, ""
+	}
+	if riskPage(body) {
+		return true, "响应是验证页"
+	}
+	return false, ""
+}
+
+// riskPageMarkers 是四家验证页里都会出现的词，写在标题或首屏脚本里。
+var riskPageMarkers = []string{"验证", "captcha", "geetest"}
+
+// riskPage 报告这段响应是不是被换成了风控 / 验证页。
+//
+// 只看开头 2KB：验证页的字样都在 <head> 里，扫完 8MB 的正文既慢又容易撞上
+// 正常内容（房间标题里就有「验证」两个字）。所以它只走「这次响应不是我们要
+// 的格式」那条路（bodyVerdict 的调用方都在那条路上），解出来的正常响应不用
+// 再过一遍。
+func riskPage(body []byte) bool {
+	const head = 2 << 10
+	if len(body) > head {
+		body = body[:head]
+	}
+	body = bytes.ToLower(body)
+	for _, marker := range riskPageMarkers {
+		if bytes.Contains(body, []byte(marker)) {
+			return true
+		}
+	}
+	return false
 }
 
 // postForm 发一个 application/x-www-form-urlencoded POST。
@@ -208,7 +282,13 @@ func snippet(b []byte) string {
 	if len(b) <= max {
 		return string(b)
 	}
-	return string(b[:max]) + "…"
+	// 切在字节上会把一个多字节字符劈成两半，日志里落一个替换字符；
+	// 退到最近的字符边界再截。
+	cut := max
+	for cut > 0 && !utf8.RuneStart(b[cut]) {
+		cut--
+	}
+	return string(b[:cut]) + "…"
 }
 
 // ---------------------------------------------------------------- 错误归一

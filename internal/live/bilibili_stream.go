@@ -382,7 +382,15 @@ var biliRequestFn = func(ctx context.Context, api *biblib.Client, realID, qn int
 }
 
 // biliRequest 按网页端参数请求一次 getRoomPlayInfo。
+//
+// 和别的接口一样排队：降档探测按档位逐个请求，观测墙同时起播十几格时，
+// 这些请求不排队就是一片没有节奏的裸请求，正是限流器要挡的形状。
 func (p *bilibiliProvider) biliRequest(ctx context.Context, realID, qn int64) (*bilibiliLive.GetRoomPlayInfoResult, error) {
+	release, err := p.lim.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return biliRequestFn(ctx, p.api, realID, qn)
 }
 
@@ -641,18 +649,25 @@ func biliShortHost(raw string) string {
 }
 
 // biliJoinURL 拼 host + base_url + extra。
+//
+// base_url 有两种形态：不带 query 的裸路径，和已经带上 query 的（末尾停在
+// ?，或已经带着 a=1 这样的参数）；extra 也有 ?a=1 和 a=1 两种写法。四种
+// 组合都得接对，「base 带 ? 而 extra 不带 ?」这一种漏了就会拼成
+// ...?expires=1expires=2，签名参数整个作废。
 func biliJoinURL(host, base, extra string) string {
 	if host == "" || base == "" {
 		return ""
 	}
 	full := strings.TrimSuffix(host, "/") + base
 	if extra != "" {
-		// base_url 里可能已经带了 ?，extra 也可能是 ?a=1 或 a=1 两种形态
-		if !strings.HasPrefix(extra, "?") && !strings.Contains(base, "?") {
-			full += "?"
-		} else if strings.HasPrefix(extra, "?") && strings.Contains(base, "?") {
-			extra = strings.TrimPrefix(extra, "?")
+		extra = strings.TrimPrefix(extra, "?")
+		switch {
+		case strings.HasSuffix(base, "?") || strings.HasSuffix(base, "&"):
+			// base 自己已经停在分隔符上，不用再补。
+		case strings.Contains(base, "?"):
 			full += "&"
+		default:
+			full += "?"
 		}
 		full += extra
 	}

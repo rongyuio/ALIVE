@@ -109,7 +109,7 @@ func newDouyu() *douyuProvider {
 func (p *douyuProvider) Platform() Platform { return Douyu }
 
 func (p *douyuProvider) Categories(ctx context.Context) ([]CategoryGroup, error) {
-	return p.areas.load("all", douyuAreaTTL, func() ([]CategoryGroup, error) {
+	return p.areas.load(ctx, "all", douyuAreaTTL, func() ([]CategoryGroup, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return nil, err
@@ -187,7 +187,7 @@ func (p *douyuProvider) Search(ctx context.Context, keyword string) ([]Room, err
 	if kw == "" {
 		return nil, nil
 	}
-	return p.searches.load(kw, douyuSearchTTL, func() ([]Room, error) {
+	return p.searches.load(ctx, kw, douyuSearchTTL, func() ([]Room, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return nil, err
@@ -215,7 +215,7 @@ func (p *douyuProvider) Search(ctx context.Context, keyword string) ([]Room, err
 // directory 拉上游某一批目录数据，按「分区 + 上游页号」缓存。
 func (p *douyuProvider) directory(ctx context.Context, areaID string, page int) (douyuDirectoryPage, error) {
 	key := fmt.Sprintf("%s|%d", areaID, page)
-	return p.pages.load(key, douyuListTTL, func() (douyuDirectoryPage, error) {
+	return p.pages.load(ctx, key, douyuListTTL, func() (douyuDirectoryPage, error) {
 		release, err := p.lim.acquire(ctx)
 		if err != nil {
 			return douyuDirectoryPage{}, err
