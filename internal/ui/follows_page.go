@@ -418,7 +418,7 @@ func (a *App) followsActions() {
 					a.FollowsQuery = ""
 					a.followsSearchOpen = false
 					return true
-				}).Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).Bind(&a.FollowsSearch).
+				}).Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).Ref(&a.FollowsSearch).
 				Label("搜索已关注的主播")
 
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

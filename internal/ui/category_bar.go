@@ -315,7 +315,7 @@ func (a *App) categorySearch() {
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		ui.TextInputBase(&a.CategoryQuery).
 			Placeholder("搜索分区").
-			OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(k) }).Bind(&a.CategorySearchHandle).
+			OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(k) }).Ref(&a.CategorySearchHandle).
 			Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).
 			Label("搜索分区")
 
@@ -370,7 +370,7 @@ func (a *App) categorySearch() {
 		// 否则下一帧「聚焦就展开」的逻辑会把面板又打开。
 		a.CategoryQuery = ""
 		a.CategorySearchOpen = false
-		a.CategorySearchHandle.CancelFocus()
+		a.CategorySearchHandle.Blur()
 	}
 }
 
@@ -383,7 +383,7 @@ func (a *App) categorySearchKey(k ui.TextKey) bool {
 		a.CategoryQuery = ""
 		a.CategorySearchOpen = false
 		// 焦点要一起放掉，否则下一帧 FocusWithin 又把它展开
-		a.CategorySearchHandle.CancelFocus()
+		a.CategorySearchHandle.Blur()
 		return true
 	case ui.KeyDown:
 		if len(hits) == 0 {

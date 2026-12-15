@@ -70,7 +70,7 @@ type App struct {
 	// 展开（见 category_bar.go）。
 	catSearchFocused     bool
 	catSearchQuery       string
-	CategorySearchHandle ui.Handle
+	CategorySearchHandle ui.Element
 
 	// 「全部」浮层（二级分区放不下时出现）是否展开
 	MoreOpen bool
@@ -280,7 +280,7 @@ type App struct {
 	// 「关注」页是一等页面（顶栏 tab 组第一格），和首页同级。
 	// 这些字段是它自己的筛选状态，切走再回来还留着。
 	FollowsQuery  string
-	FollowsSearch ui.Handle
+	FollowsSearch ui.Element
 	// followsSearchOpen 是关注页搜索框的展开状态；聚焦边沿置真，失焦边沿或 Esc 置假。
 	followsSearchOpen    bool
 	followsSearchFocused bool
