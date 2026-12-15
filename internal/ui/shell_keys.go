@@ -21,16 +21,12 @@ func (a *App) shellKeys() {
 	// Esc 只认一次按键，但不需要自己去重：框架保证一次按键只投递一次
 	// （ui/input.go 的 engine.shortcut 命中后把它从 delivered 里摘掉）。以前这里
 	// 拿 200ms 时间窗口去重，多此一举，还吞掉了手快时的第二次 Esc。
-	if c.Shortcut(0, ui.KeyEscape) {
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		a.handleEscape(wasFull)
-		return
-	}
+	})
 
-	if a.Router.Path() != routePlayer {
-		return
-	}
 	// 播放页没有输入框，但浮层里的控件可能出现；有焦点在文本上时一律让开
-	if c.FocusTakesText() {
+	if a.Router.Path() != routePlayer || c.FocusTakesText() {
 		return
 	}
 
@@ -40,31 +36,14 @@ func (a *App) shellKeys() {
 	// 先调 Shortcut 再读它。提前读出来拿到的是本帧更早的快捷（或上一帧）
 	// 留下的状态，通常恒为 false，闸门形同虚设：按住空格时每个自动重复
 	// 都会被当成一次新按下。
-	if c.Shortcut(0, ui.KeySpace) || c.Shortcut(0, ui.KeyK) {
-		if !c.ShortcutRepeated() {
-			a.setFocusPlaying(!a.focusPlaying())
-		}
+	if a.Router.Path() != routePlayer {
 		return
 	}
-	if c.Shortcut(0, ui.KeyF) {
-		if !c.ShortcutRepeated() {
-			a.toggleFullscreen()
-		}
-		return
-	}
-	if c.Shortcut(0, ui.KeyM) {
-		if !c.ShortcutRepeated() {
-			a.toggleMute()
-		}
-		return
-	}
+	a.onceKeys()
 	// Shift + / 就是 ?
-	if c.Shortcut(ui.Shift, ui.KeySlash) {
-		if !c.ShortcutRepeated() {
-			a.ShortcutsOpen = !a.ShortcutsOpen
-		}
-		return
-	}
+	ui.Shortcut(ui.Shift, ui.KeySlash, func() {
+		a.ShortcutsOpen = !a.ShortcutsOpen
+	})
 }
 
 // handleEscape 是 Esc 的层级：一次只关一层，从最内层往外。
@@ -153,4 +132,32 @@ func (a *App) toggleMute() {
 	// 这里以前硬写 0.6，和 DefaultVolume 是两份语义：导入过配置、或者落盘的
 	// volume 不是 0.6 时，按 M 会跳到一个用户没设过的值。
 	a.setVolume(a.DefaultVolume)
+}
+
+// onceKeys 是播放页那几个开关：空格 / K 播放暂停、F 全屏、M 静音。
+//
+// 按住不放不该连续触发。1.0 的 ui.Shortcut 在命中的那一刻调一次回调，
+// 自动重复的按键由调用方用 Context.ShortcutRepeated 挡掉——它说的是
+// 「刚刚命中的那个键是不是自动重复」，所以必须在回调里读。
+func (a *App) onceKeys() {
+	ui.Shortcut(0, ui.KeySpace, func() {
+		if !ui.Current().ShortcutRepeated() {
+			a.setFocusPlaying(!a.focusPlaying())
+		}
+	})
+	ui.Shortcut(0, ui.KeyK, func() {
+		if !ui.Current().ShortcutRepeated() {
+			a.setFocusPlaying(!a.focusPlaying())
+		}
+	})
+	ui.Shortcut(0, ui.KeyF, func() {
+		if !ui.Current().ShortcutRepeated() {
+			a.toggleFullscreen()
+		}
+	})
+	ui.Shortcut(0, ui.KeyM, func() {
+		if !ui.Current().ShortcutRepeated() {
+			a.toggleMute()
+		}
+	})
 }

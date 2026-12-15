@@ -517,7 +517,7 @@ func newApp() *App {
 	// 顶栏这些 tab 是同一层级的横向页面，没有谁是「进入谁的下一层」。
 	// Router 按路径层级决定往哪边滑，在这套结构上只会滑出三种不一样的结果，
 	// 所以干脆关掉页面过渡：切过去就是切过去，动的只有那颗滑块。
-	a.Router.Transition = ui.TransitionNone
+	a.Router.Transition = ui.PageNone
 	// 媒体层读焦点用；焦点是 App 上的唯一真相，媒体层不再自己存一份。
 	a.media.app = a
 	return a
@@ -687,9 +687,11 @@ func (a *App) Shell() {
 
 	// Ctrl/Cmd + K 唤起搜索；输入框里打字时不抢
 	// 没有平台上下文的页面连搜索入口都没有，快捷键也不该把它打开。
-	if a.searchAvailable() && !c.FocusTakesText() && c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.SearchOpen = true
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		if a.searchAvailable() && !c.FocusTakesText() {
+			a.SearchOpen = true
+		}
+	})
 
 	// 离开播放页的窗口级收尾在 tickLeavePlayer 里（构建之前）。
 	// 注意它不管媒体层：后台收听要的正是「界面收了、声音留着」，引擎的
