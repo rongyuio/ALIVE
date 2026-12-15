@@ -99,10 +99,12 @@ func TestOfflineReturnsNil(t *testing.T) {
 	offline.Store(true)
 	t.Cleanup(func() { offline.Store(false) })
 
-	if got := Image(nil, "https://example.invalid/a.jpg", 100); got != nil {
+	// TODO(mygo 1.0): Image reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if got := Image("https://example.invalid/a.jpg", 100); got != nil {
 		t.Errorf("offline Image = %v, want nil", got)
 	}
-	if got := Avatar(nil, "https://example.invalid/a.jpg"); got != nil {
+	// TODO(mygo 1.0): Avatar reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if got := Avatar("https://example.invalid/a.jpg"); got != nil {
 		t.Errorf("offline Avatar = %v, want nil", got)
 	}
 }
@@ -110,15 +112,17 @@ func TestOfflineReturnsNil(t *testing.T) {
 func TestInjectedLoader(t *testing.T) {
 	offline.Store(false)
 	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4)))
-	SetLoaderForTest(func(*ui.Context, string, ...netimage.Options) (ui.ImageSource, error) {
+	SetLoaderForTest(func(string, ...netimage.Options) (ui.ImageSource, error) {
 		return bmp, nil
 	})
 	t.Cleanup(func() { SetLoaderForTest(nil) })
 
-	if got := Image(nil, "https://example.invalid/a.jpg", 100); got != bmp {
+	// TODO(mygo 1.0): Image reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if got := Image("https://example.invalid/a.jpg", 100); got != bmp {
 		t.Errorf("Image = %v, want injected bitmap", got)
 	}
-	if got := Avatar(nil, "https://example.invalid/a.jpg"); got != bmp {
+	// TODO(mygo 1.0): Avatar reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if got := Avatar("https://example.invalid/a.jpg"); got != bmp {
 		t.Errorf("Avatar = %v, want injected bitmap", got)
 	}
 }
