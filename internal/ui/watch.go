@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -33,17 +34,19 @@ const (
 //
 // 它不滚动，也不显示弹幕。每一格都是一个无弹幕的单直播间缩小版：全档取流、
 // 静音、按格子物理像素呈现；单击切音频焦点，双击或点岛进播放页。
-func (a *App) watchWall(c *ui.Context) {
+func (a *App) watchWall() {
+	c := ui.Current()
 	rooms := a.WatchRooms
 	if len(rooms) == 0 {
-		a.watchEmpty(c)
+		a.watchEmpty()
 		return
 	}
-	box := ui.Box(c.Key("watch-wall")).Grow(1).Clip()
+	box := ui.Box().Key("watch-wall").Style(style.Grow(1), style.Overflow(style.Clip))
 	b := box.Bounds()
 	if b.W <= 0 || b.H <= 0 {
 		// Bounds 是上一帧的布局。第一帧先把容器交给布局，请下一帧再来。
 		// 用 c.Invalidate 而不是 c.After(1ms)：要的是"再建一帧"，不是"等一毫秒"。
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		c.Invalidate()
 		return
 	}
@@ -64,7 +67,7 @@ func (a *App) watchWall(c *ui.Context) {
 		// 格子自己读得到。先画格子，收集这两个信号，再把编号层画在它们上面。
 		dragging, overKey := false, ""
 		for i, room := range rooms {
-			drag, over := a.watchTile(c, room, rects[i])
+			drag, over := a.watchTile(room, rects[i])
 			dragging = dragging || drag
 			if over {
 				overKey = watchKey(room)
@@ -74,7 +77,7 @@ func (a *App) watchWall(c *ui.Context) {
 			return
 		}
 		for i, room := range rooms {
-			a.watchDropZone(c, rects[i], i+1, watchKey(room) == overKey)
+			a.watchDropZone(rects[i], i+1, watchKey(room) == overKey)
 		}
 	})
 }
@@ -93,17 +96,20 @@ func watchTileLabel(s Streamer) string {
 
 // watchTile 画一格，并回报它是不是拖动源、是不是指针下的落点。这两个信号
 // 只有格子自己读得到，watchWall 收集后再画落点提示。
-func (a *App) watchTile(c *ui.Context, room Streamer, r watch.Rect) (dragging, dropOver bool) {
+func (a *App) watchTile(room Streamer, r watch.Rect) (dragging, dropOver bool) {
 	key := watchKey(room)
 	active := key == a.wallActiveKey()
-	tile := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
-		Radius(theme.RadiusMD).Clip().Background(theme.BgSecondary).
-		Cursor(ui.CursorPointer).Focusable().
+	// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	tile := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Overflow(style.Clip), style.Background(theme.BgSecondary), style.Cursor(style.CursorPointer)).Focusable().
 		// Role + AccessSelected：读屏要听得出「哪一格在响」。只靠那颗绿点，
 		// 视觉用户在墙上一眼看见，读屏用户什么也拿不到。AccessSelected 只
 		// 上报状态、不改外观（Selected 会把格子染成强调色）。
 		Role(ui.RoleListItem).AccessSelected(active).
 		Label(watchTileLabel(room))
+	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	tile.InsetShadow(0, 1, 0, 0, theme.TopLight)
 	// 这一格是"同一间房"在墙上的那一份：播放页的外壳凭同一个身份飞过来，
 	// 画面从这块矩形长到整屏，而不是硬切（见 surface_motion.go）。
@@ -116,19 +122,26 @@ func (a *App) watchTile(c *ui.Context, room Streamer, r watch.Rect) (dragging, d
 	//
 	// 键盘和读屏没有双击：Enter 与单击同义（激活），打开播放页走底栏的
 	// 「放大观测」。双击是鼠标的快捷方式，不是唯一入口。
+	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if tile.DoubleClicked() {
 		a.watchOpenPlayer(room)
 	} else if tile.Clicked() {
 		a.watchActivate(room)
 	}
 	tile.Drag(key)
+	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
 	_, dropOver = ui.DragOver[string](tile)
+	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if dragged, dropped := ui.Drop[string](tile); dropped && dragged != key {
 		a.watchSwap(dragged, key)
 	}
+	// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
 	dragging = tile.Dragging()
 	if dragging {
-		tile.Opacity(0.35)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		tile.Style(ui.LiveOpacity(0.35))
 	}
 	// 同一个播放器一帧只有一处画它（videoOwnerOf）。过渡中「去的那一侧」
 	// 才是 owner：进播放页时是舞台，回墙上时是格子。
@@ -146,21 +159,21 @@ func (a *App) watchTile(c *ui.Context, room Streamer, r watch.Rect) (dragging, d
 		// 原来它们是三个 Fill 兄弟，MyGo 的 flex 收缩会把 100% 高度
 		// 平分：井占上半截、封面只在下半截，未加载态就是黑+占位色两块。
 		// 播放页的 stageFrame 也是绝对四边贴死，同一个理由。
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(theme.IslandInk)
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(theme.IslandInk))
 		if player != nil {
-			ui.Video(c, player).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Fit(ui.Contain)
+			ui.Video(player).
+				Fit(ui.Contain).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+
 		}
 		if player == nil || !player.Ready() {
 			// connecting 看的是"这一格有没有引擎"，不是"这一格画不画它"：
 			// 过渡中被舞台接管的格子仍然在接通中，只是那一帧的画面归舞台。
-			a.watchCover(c, room, r, engine != nil)
+			a.watchCover(room, r, engine != nil)
 		}
 		// 激活标记必须画在视频井之后：格子自己的 InsetShadow 在填充层里，
 		// 被铺满整格的井盖住，屏幕上看不见。
 		if active {
-			a.watchLiveDot(c, key)
+			a.watchLiveDot(key)
 		}
 		// 信息与控件收成一条底栏，遮罩就是它本身；常态不可见，hover 或
 		// 键盘聚焦才露出来。墙上因此只剩画面和 active 那颗绿点。
@@ -170,15 +183,18 @@ func (a *App) watchTile(c *ui.Context, room Streamer, r watch.Rect) (dragging, d
 		// 指针扫过的那一瞬间元素树变化也会吞掉一次点击。MyGo 的写法是常驻 +
 		// 透明 + `IgnoreInput(!可见)`（docs/ui/input.md「A button that shows while
 		// its row is hovered」）。
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		shown := tile.Hovered() || tile.FocusVisible()
-		bar := a.watchBar(c, room, active, r.W)
+		bar := a.watchBar(room, active, r.W)
 		bar.IgnoreInput(!shown)
 		op := float32(1)
 		if !shown {
 			op = 0
 		}
-		bar.Opacity(bar.AnimateTo("watch-bar-op", op, theme.Micro()))
-		a.watchState(c, room, sess, player, ownsVideo)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
+		bar.Style(ui.LiveOpacity(bar.AnimateTo("watch-bar-op", op, theme.Micro())))
+		a.watchState(room, sess, player, ownsVideo)
 	})
 	return dragging, dropOver
 }
@@ -191,22 +207,24 @@ func (a *App) watchTile(c *ui.Context, room Streamer, r watch.Rect) (dragging, d
 //
 // 指针下的目标格只把底色加重，不另加描边：MyGo 会把被拖格子的副本跟着
 // 指针画在最上层，描边不是被副本盖掉，就是变成一圈游离在格子外的框。
-func (a *App) watchDropZone(c *ui.Context, r watch.Rect, n int, over bool) {
+func (a *App) watchDropZone(r watch.Rect, n int, over bool) {
 	alpha := float32(0.16)
 	if over {
 		alpha = 0.34
 	}
-	zone := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
-		Radius(theme.RadiusMD).
-		Background(theme.Accent.Mix(ui.Transparent, alpha)).
+	// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(theme.Accent.Mix(style.Transparent, alpha)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	zone := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Background(theme.Accent.Mix(style.Transparent, alpha))).
 		Label(fmt.Sprintf("第 %d 格", n)).
 		IgnoreInput(true)
+	// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
 	zone.Center().Children(func() {
 		// 序号本身就是名字，别让读屏把数字再读一遍。
-		ui.Text(c, strconv.Itoa(n)).
-			FontSize(theme.Text2XL).FontWeight(700).
-			TextColor(theme.MediaText).
-			TextShadow(0, 2, 8, theme.MediaShadowStrong).
+		ui.Text(strconv.Itoa(n)).
+			Style(style.FontSize(theme.Text2XL), style.FontWeight(700), style.TextColor(theme.MediaText), ui.TextShadow(0, 2, 8, theme.MediaShadowStrong)).
 			AccessHidden(true)
 	})
 }
@@ -219,55 +237,54 @@ func (a *App) watchDropZone(c *ui.Context, r watch.Rect, n int, over bool) {
 //
 // 两个元素都 PassThrough：它们只是装饰，压在格子上不能吞掉激活/进播放页
 // 的点击——否则左上角十几个像素会变成死区。
-func (a *App) watchLiveDot(c *ui.Context, key string) {
+func (a *App) watchLiveDot(key string) {
+	c := ui.Current()
 	dotKey := "watch-live-" + key
 	ringSize := watchLiveDotSize + 4
 	// 环比点宽 2，保持同心：两边各外扩 2。
 	ringInset := watchLiveDotInset - (ringSize-watchLiveDotSize)/2
 
-	ring := ui.Box(c.Key(dotKey+"-ring")).Absolute().
-		Left(ringInset).Top(ringInset).Size(ringSize, ringSize).
-		Radius(theme.RadiusFull).Border(2, theme.StatusOnline).PassThrough()
+	// TODO(mygo 1.0): .Left(ringInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(ringInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ring := ui.Box().Key(dotKey+"-ring").Style(style.Position(style.Absolute), style.Left(ringInset), style.Top(ringInset), style.Width(ringSize), style.Height(ringSize), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline)).PassThrough(true)
 	if c.Preferences().ReduceMotion {
 		// reduced motion 下不脉冲，只留静态绿点
-		ring.Opacity(0)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		ring.Style(ui.LiveOpacity(0))
 	} else {
 		// 相位用 Loop 驱动，理由同关注页：这版 MyGo 的 Keyframes +
 		// RepeatForever 播完一次就停在末值，环会扩满后透明。
+		// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 		p := ring.Loop(dotKey+"-pulse", 2*time.Second, ui.Linear)
 		scale, alpha := livePulse(p)
+		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 		ring.Scale(scale, scale)
-		ring.Opacity(alpha)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		ring.Style(ui.LiveOpacity(alpha))
 	}
 
 	// 深色描边把绿点从亮画面上「抠」出来，和关注页那颗是同一套做法。
-	ui.Box(c.Key(dotKey)).Absolute().
-		Left(watchLiveDotInset).Top(watchLiveDotInset).
-		Size(watchLiveDotSize, watchLiveDotSize).
-		Radius(watchLiveDotSize/2).
-		Background(theme.StatusOnline).
-		Border(2, theme.OverlayInk).
-		PassThrough()
+	ui.Box().Key(dotKey).Style(style.Position(style.Absolute), style.Left(watchLiveDotInset), style.Top(watchLiveDotInset), style.Width(watchLiveDotSize), style.Height(watchLiveDotSize), style.Radius(watchLiveDotSize/2), style.Background(theme.StatusOnline), style.BorderWidth(2), style.BorderColor(theme.OverlayInk)).
+		PassThrough(true)
 }
 
 // watchCover 是没有画面时的底：真封面（可裁）或首页卡片同款占位。
 //
 // 每层都绝对铺满整格：和视频井一样不能走流式 Fill，否则会被平分。
-func (a *App) watchCover(c *ui.Context, room Streamer, r watch.Rect, connecting bool) {
-	if src := images.Image(c, room.CoverURL, r.W); src != nil {
-		ui.Image(c, src).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+func (a *App) watchCover(room Streamer, r watch.Rect, connecting bool) {
+	if src := images.Image(room.CoverURL, r.W); src != nil {
+		ui.Image(src).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 	} else {
 		// 和首页卡片同一套占位（coverArt）：中性底 + 中心柔光。
 		// 原来按房间色相画色块，冷启动缓存里还没有封面时整面墙先亮一片绿，
 		// 和真封面的质感完全对不上。
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
-			coverArt(c, r.W, r.H)
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
+			coverArt(r.W, r.H)
 		})
 	}
 	if connecting {
 		// 有播放器但还没首帧：只压一层很淡的暗，不挡住“正在接通”的提示。
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(theme.MediaScrimSoft)
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(theme.MediaScrimSoft))
 	}
 }
 
@@ -277,30 +294,26 @@ func (a *App) watchCover(c *ui.Context, room Streamer, r watch.Rect, connecting 
 // 第二行：直接复用播放页控制台的结构——44 高玻璃条、左侧播放/刷新/音量，
 // 右侧放大/移出。弹幕、清晰度、线路、小窗、两种全屏都精简掉。
 // 只有 hover / 键盘聚焦时构建。
-func (a *App) watchBar(c *ui.Context, room Streamer, active bool, w float32) ui.Element {
-	bar := ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(84).
-		Background(theme.MediaScrimTile).Padding(6, 10, 6, 10)
+func (a *App) watchBar(room Streamer, active bool, w float32) ui.Element {
+	bar := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(84), style.Background(theme.MediaScrimTile), style.Padding(6, 10, 6, 10))
 	bar.Children(func() {
-		ui.Column(c).Fill().Gap(4).Justify(ui.Center).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Height(20).Padding(0, 8, 0, 8).Radius(theme.RadiusFull).
-					Background(platformBrand(room.Platform)).Center().Children(func() {
-					ui.Text(c, platformLabel(room.Platform)).
-						FontSize(theme.Text2XS).FontWeight(600).
-						TextColor(theme.IslandInk).SingleLine()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Justify(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .Background(platformBrand(room.Platform)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Height(20), style.Padding(0, 8, 0, 8), style.Radius(theme.RadiusFull), style.Background(platformBrand(room.Platform)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Text(platformLabel(room.Platform)).
+						Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.IslandInk), style.SingleLine(true))
 				})
-				ui.Text(c, room.Name).FontSize(theme.TextSM).FontWeight(600).
-					TextColor(theme.MediaText).SingleLine()
+				ui.Text(room.Name).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true))
 				title := room.Title
 				if title == "" {
 					title = "暂无直播标题"
 				}
-				ui.Box(c).Grow(1).Clip().Children(func() {
-					ui.Text(c, title).FontSize(theme.Text2XS).
-						TextColor(theme.MediaTextDim).SingleLine()
+				ui.Box().Style(style.Grow(1), style.Overflow(style.Clip)).Children(func() {
+					ui.Text(title).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.MediaTextDim), style.SingleLine(true))
 				})
 			})
-			a.watchControlBar(c, room, active, w)
+			a.watchControlBar(room, active, w)
 		})
 	})
 	return bar
@@ -311,17 +324,22 @@ func (a *App) watchBar(c *ui.Context, room Streamer, active bool, w float32) ui.
 // 玻璃条比播放页小一档：34 高、12 圆角、24 热区 + 16 图标、音量条 64。
 // 结构和左右两组不变，只是去掉弹幕组、清晰度/线路下拉、小窗和两种全屏，
 // 右边只留放大和移出。
-func (a *App) watchControlBar(c *ui.Context, room Streamer, active bool, w float32) {
+func (a *App) watchControlBar(room Streamer, active bool, w float32) {
+	c := ui.Current()
 	s := watchBarSizeFor(w)
 	m := s.controls
-	bar := ui.Row(c).Height(s.rowH).Padding(s.padY, s.padX, s.padY, s.padX).
-		Radius(s.radius).FillWidth().
-		Border(1, playerBarBorder).AlignItems(ui.Center)
+	// TODO(mygo 1.0): .Height(s.rowH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Padding(s.padY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Radius(s.radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	bar := ui.Row().Style(style.Height(s.rowH), style.Padding(s.padY, s.padX, s.padY, s.padX), style.Radius(s.radius), style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(playerBarBorder), style.Align(style.Center))
 	if c.Preferences().ReduceTransparency {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		bar.Background(playerBarBg)
 	} else {
 		bar.Material(glass.Glass{Style: glass.Regular, Tint: playerBarBg})
 	}
+	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	bar.Shadow(0, 18, 44, -20, theme.MediaShadowStrong).
 		InsetShadow(0, 0, 0, 1, theme.TopLight)
 
@@ -329,7 +347,8 @@ func (a *App) watchControlBar(c *ui.Context, room Streamer, active bool, w float
 		// 左：播放 / 重新加载 / 音量（音量带滑条和百分比）。
 		// 播放/暂停切的是这一格自己的播放状态，不改变 active、不换台。
 		// 音量仍是单直播间那条全局音量；刷新只重载这一格。
-		ui.Row(c).Gap(m.leftGap).AlignItems(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Gap(m.leftGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
 			key := watchKey(room)
 			playing := active && a.focusPlaying()
 			if !active {
@@ -341,7 +360,7 @@ func (a *App) watchControlBar(c *ui.Context, room Streamer, active bool, w float
 			if playing {
 				playIcon, playLabel = iconPause, "暂停"
 			}
-			a.iconBtnSized(c, playIcon, m.iconSize, m.iconHit, false, playLabel, func() {
+			a.iconBtnSized(playIcon, m.iconSize, m.iconHit, false, playLabel, func() {
 				if active {
 					a.togglePlayback()
 					return
@@ -356,26 +375,27 @@ func (a *App) watchControlBar(c *ui.Context, room Streamer, active bool, w float
 					s.player.Play()
 				}
 			})
-			a.iconBtnSized(c, iconSync, m.iconSize, m.iconHit, false, "重新加载", func() {
+			a.iconBtnSized(iconSync, m.iconSize, m.iconHit, false, "重新加载", func() {
 				// active 不一定在播放页上：取流中 / 未开播的 active 只有墙上
 				// 这一份会话。watchReload 自己分播放页和墙上两条路。
 				a.watchReload(room)
 			})
 			if active {
-				a.volumeControlFor(c, m, room.Name)
+				a.volumeControlFor(m, room.Name)
 			} else {
-				a.watchTileAudio(c, m, room)
+				a.watchTileAudio(m, room)
 			}
 		})
 
-		ui.Box(c).Grow(1)
+		ui.Box().Style(style.Grow(1))
 
 		// 右：放大 / 移出。放大就是进播放页，移出就是离开观测墙。
-		ui.Row(c).Gap(m.rightGap).AlignItems(ui.Center).Children(func() {
-			a.iconBtnSized(c, iconFullscreen, m.iconSize, m.iconHit, false, "放大观测 "+room.Name, func() {
+		// TODO(mygo 1.0): .Gap(m.rightGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(m.rightGap), style.Align(style.Center)).Children(func() {
+			a.iconBtnSized(iconFullscreen, m.iconSize, m.iconHit, false, "放大观测 "+room.Name, func() {
 				a.watchOpenPlayer(room)
 			})
-			a.iconBtnSized(c, iconX, m.iconSize, m.iconHit, false, "移出观测 "+room.Name, func() {
+			a.iconBtnSized(iconX, m.iconSize, m.iconHit, false, "移出观测 "+room.Name, func() {
 				a.watchRemove(room)
 			})
 		})
@@ -450,17 +470,20 @@ func watchWheelStep(dy float32) float32 {
 //
 // 现在它就叫"在墙上听"——唯一一个只换声音、不进播放页的入口。滑条和滚轮
 // 不再激活这一格：调预览格的音量，改的就只是那一格记下的数。
-func (a *App) watchTileAudio(c *ui.Context, m controlMetrics, room Streamer) {
+func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 	key := watchKey(room)
 	volume := a.watchVolume(key)
-	ui.Row(c).Gap(m.leftGap).AlignItems(ui.Center).Children(func() {
-		a.iconBtnSized(c, iconVolumeMute, m.iconSize, m.iconHit, false,
+	// TODO(mygo 1.0): .Gap(m.leftGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
+		a.iconBtnSized(iconVolumeMute, m.iconSize, m.iconHit, false,
 			"在墙上听 "+room.Name, func() {
 				a.watchActivate(room)
 			})
-		hot := ui.Box(c).Width(m.volumeW).Height(18).Center().
-			Cursor(ui.CursorPointer).Label("音量 " + room.Name)
+		// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		hot := ui.Box().Style(style.Width(m.volumeW), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("音量 " + room.Name)
+		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		hot.HandleInput(func(ev ui.InputEvent) bool {
+			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 			if ev.Kind != ui.InputScroll || ev.DY == 0 {
 				return false
 			}
@@ -474,35 +497,36 @@ func (a *App) watchTileAudio(c *ui.Context, m controlMetrics, room Streamer) {
 			a.setTileVolume(room, a.watchVolume(key)+watchWheelStep(ev.DY))
 			return true
 		})
-		if hot.Clicked() {
+		hot.OnClick(func() {
+			// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 			x, _, _ := hot.PointerPosition()
 			v := min(1, max(0, x/m.volumeW))
 			a.setTileVolume(room, float32(math.Round(float64(v)*100))/100)
-		}
+		})
 		hot.Children(func() {
-			track := ui.Box(c).Width(m.volumeW).Height(4).Radius(999).
-				Background(theme.MediaTrack)
+			// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			track := ui.Box().Style(style.Width(m.volumeW), style.Height(4), style.Radius(999), style.Background(theme.MediaTrack))
 			track.Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if volume > 0 {
 					// 暗一档的 accent：这格设了这个音量，但现在没在响。
-					ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).
-						Width(m.volumeW * volume).Radius(999).
-						Background(theme.Accent.Mix(ui.Transparent, 0.45))
+					// TODO(mygo 1.0): .Width(m.volumeW * volume) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Background(theme.Accent.Mix(style.Transparent, 0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(m.volumeW*volume), style.Radius(999), style.Background(theme.Accent.Mix(style.Transparent, 0.45)))
 				}
 			})
 		})
 		if m.showPercent {
 			// 玻璃条是恒定暗面，不能用跟配色走的 TextSecondary：
 			// 浅色主题里那是深墨，数字直接消失。
-			ui.Text(c, fmt.Sprintf("%d%%", int(volume*100+0.5))).
-				FontSize(theme.TextXS).TextColor(theme.MediaTextDim).
-				FontFeatures("tnum").Width(36).TextAlign(ui.End)
+			ui.Textf("%d%%", int(volume*100+0.5)).
+				Style(style.FontSize(theme.TextXS), style.TextColor(theme.MediaTextDim), style.FontFeatures("tnum"), style.Width(36), style.TextAlign(style.End))
 		}
 	})
 }
 
 // platformBrand 是平台胶囊的底色；认不出来的平台退到中性填充。
-func platformBrand(id string) ui.Color {
+func platformBrand(id string) style.Color {
 	switch id {
 	case "bilibili":
 		return theme.BrandBilibili
@@ -524,7 +548,7 @@ func platformBrand(id string) ui.Color {
 // ownsVideo 是「这一帧这一格自己画着画面」。过渡中画面归舞台时，
 // player 是 nil 而 sess 还带着一个活的播放器——那时既不该报「正在拉取
 // 直播流」，也不该报「缓冲中…」：那一格此刻没有在画，报任何一条都是假的。
-func (a *App) watchState(c *ui.Context, room Streamer, sess *roomSession, player *ui.VideoPlayer, ownsVideo bool) {
+func (a *App) watchState(room Streamer, sess *roomSession, player *ui.VideoPlayer, ownsVideo bool) {
 	msg, loading := "", false
 	switch {
 	case sess != nil && sess.offline:
@@ -557,9 +581,9 @@ func (a *App) watchState(c *ui.Context, room Streamer, sess *roomSession, player
 		msg = "缓冲中…"
 	}
 	if loading {
-		a.overlayLayer(c, func() {
-			spinner(c, 30)
-			a.overlayText(c, "正在拉取直播流…")
+		a.overlayLayer(func() {
+			spinner(30)
+			a.overlayText("正在拉取直播流…")
 		})
 		return
 	}
@@ -569,27 +593,25 @@ func (a *App) watchState(c *ui.Context, room Streamer, sess *roomSession, player
 	// 这里以前补一句「· 点击重试」。单击改成"进这一间"之后那句话不成立了：
 	// 点下去会打开播放页，播放页里有「立即刷新」。真正的一步重试在 hover
 	// 底栏的「重新加载」上，所以这里只报状态，不承诺动作。
-	ui.Box(c).Absolute().Top(8).Left(0).Right(0).Height(26).Center().Children(func() {
-		ui.Box(c).Height(22).Padding(0, 9, 0, 9).Radius(theme.RadiusFull).
-			Background(theme.MediaScrimSoft).Center().Children(func() {
-			ui.Text(c, msg).FontSize(theme.Text2XS).TextColor(theme.MediaTextBody)
+	ui.Box().Style(style.Position(style.Absolute), style.Top(8), style.Left(0), style.Right(0), style.Height(26), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Box().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(theme.RadiusFull), style.Background(theme.MediaScrimSoft), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(msg).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.MediaTextBody))
 		})
 	})
 }
 
 // watchEmpty 是空墙：不放示例房间，只给两条去路。
-func (a *App) watchEmpty(c *ui.Context) {
-	ui.Box(c).Grow(1).Center().Children(func() {
-		ui.Column(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "观测墙是空的").FontSize(theme.TextLG).FontWeight(600).
-				TextColor(theme.TextPrimary)
-			ui.Text(c, "从关注列表或首页把直播间收进来，这里会同时显示它们的实时画面。").
-				FontSize(theme.TextXS).TextColor(theme.TextTertiary)
-			ui.Row(c).Gap(8).Children(func() {
-				a.watchEmptyBtn(c, "去关注列表", func() {
+func (a *App) watchEmpty() {
+	ui.Box().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Text("观测墙是空的").Style(style.FontSize(theme.TextLG), style.FontWeight(600), style.TextColor(theme.TextPrimary))
+			ui.Text("从关注列表或首页把直播间收进来，这里会同时显示它们的实时画面。").
+				Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextTertiary))
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				a.watchEmptyBtn("去关注列表", func() {
 					a.selectFollowsSection(followsSectionStreamers)
 				})
-				a.watchEmptyBtn(c, "去首页", func() {
+				a.watchEmptyBtn("去首页", func() {
 					a.pushPage(routeHome)
 				})
 			})
@@ -602,18 +624,19 @@ func (a *App) watchEmpty(c *ui.Context) {
 // 常态底色必须从 hoverSurfaceRest 传进去：Background 是赋值不是叠加，
 // 先 Background(FillTertiary) 再 Background(hoverSurface(...)) 会把常态
 // 抹成透明，按钮只剩一行字浮在墙上。
-func (a *App) watchEmptyBtn(c *ui.Context, label string, on func()) {
-	btn := ui.Box(c).Height(32).Padding(0, 14, 0, 14).Radius(theme.RadiusMD).
-		Center().Cursor(ui.CursorPointer).Label(label)
+func (a *App) watchEmptyBtn(label string, on func()) {
+	btn := ui.Box().Style(style.Height(32), style.Padding(0, 14, 0, 14), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurfaceRest(btn, "watch-empty-bg", btn.Hovered(),
 		theme.FillTertiary, theme.FillQuaternary))
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	down := btn.Pressed()
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(theme.TextSM).FontWeight(500).
-			TextColor(theme.TextPrimary)
-		pressDim(c, down, theme.RadiusMD)
+		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(500), style.TextColor(theme.TextPrimary))
+		pressDim(down, theme.RadiusMD)
 	})
 }

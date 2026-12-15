@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -132,18 +133,18 @@ func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, f
 	pos := 0
 	for _, p := range parts {
 		if p.emote == nil {
-			out.spans = append(out.spans, ui.Span{Text: p.text, Size: fontSize})
+			out.spans = append(out.spans, ui.Span{Text: p.text, Style: style.FontSize(fontSize)})
 			pos += len([]rune(p.text))
 			continue
 		}
 		w, h := danmuEmoteSize(*p.emote, fontSize)
 		out.spans = append(out.spans, ui.Span{
 			Text: "￼",
-			Size: fontSize,
+
 			// 表情不坐在基线上：留一点下沉，和汉字的重心对齐。
 			ObjectWidth:   w,
 			ObjectHeight:  h * 0.78,
-			ObjectDescent: h * 0.22,
+			ObjectDescent: h * 0.22, Style: style.FontSize(fontSize),
 		})
 		out.objs[pos] = danmuObject{emote: *p.emote, w: w}
 		out.hasEmote = true
@@ -166,14 +167,15 @@ func (s danmuSpans) setWeight(w int) {
 //
 // 取图在构建期完成，绘制回调里只画：回调可能被反复调用（纯重绘帧会复用它），
 // 在里面取图会变成每帧一次缓存查询，甚至触发加载。
-func (s danmuSpans) richText(c *ui.Context, fontSize float32, color ui.Color) ui.Element {
-	el := ui.RichText(c, s.spans...).FontSize(fontSize).TextColor(color)
+func (s danmuSpans) richText(fontSize float32, color style.Color) ui.Element {
+	el := ui.Spans(s.spans).Style(style.FontSize(fontSize), style.TextColor(color))
 	srcs := make(map[int]ui.ImageSource, len(s.objs))
 	for at, ob := range s.objs {
-		if src := images.Image(c, ob.emote.URL, ob.w); src != nil {
+		if src := images.Image(ob.emote.URL, ob.w); src != nil {
 			srcs[at] = src
 		}
 	}
+	// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
 	el.DrawObjects(func(p *ui.Painter, at int, r ui.Rect) {
 		if src, ok := srcs[at]; ok {
 			p.Image(src, r, ui.Contain)

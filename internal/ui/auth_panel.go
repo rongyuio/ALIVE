@@ -1,6 +1,7 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -69,7 +70,7 @@ func (a *App) closeAuthPanel() {
 // 账号是**按平台**的：当前 tab 是 B 站就显示 B 站的号，切到斗鱼换成斗鱼的。
 // 播放页跟着正在看的主播走（viewPlatform），不是进房之前停留的那个 tab。
 // 没有登录能力的平台（抖音）整块不出现，而不是摆一个点了没用的图标。
-func (a *App) authButton(c *ui.Context) {
+func (a *App) authButton() {
 	auth := a.currentAuth()
 	if auth == nil {
 		return
@@ -80,70 +81,82 @@ func (a *App) authButton(c *ui.Context) {
 	size := chromeH
 	dia := size - 12
 
-	btn := ui.Box(c).Size(size, size).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer)
+	btn := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
 	if st.LoggedIn {
 		btn.Label("账号")
 	} else {
 		btn.Label("登录")
 	}
 
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := btn.Hovered()
 	switch {
 	case a.AuthOpen:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.FillSecondary)
 	case hovered:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.FillTertiary)
 	}
 
-	if btn.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.AuthOpen = !a.AuthOpen
 		// 第一次打开就顺手要一张码：进去还要再点一下才出码太啰嗦。
 		if a.AuthOpen && !st.LoggedIn && len(st.QR) == 0 && st.Err == "" {
 			auth.BeginLogin()
 		}
-	}
+	})
 	btn.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.LoggedIn && st.Avatar != "" {
-			if src := images.Avatar(c, st.Avatar); src != nil {
-				ui.Image(c, src).Size(dia, dia).Radius(dia / 2).Fit(ui.Cover)
+			if src := images.Avatar(st.Avatar); src != nil {
+				ui.Image(src).Fit(ui.Cover).Style(s.Width(dia), s.Height(dia), s.Radius(dia/2))
 				return
 			}
 		}
 		// 未登录，或者头像还在路上：画占位人像。
-		ui.Box(c).Size(dia, dia).Radius(dia / 2).
-			Background(theme.FillTertiary).Center().Children(func() {
+		ui.Box().Style(s.Width(dia), s.Height(dia), s.Radius(dia/2), s.Background(theme.FillTertiary), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			col := theme.TextSecondary
 			if a.AuthOpen || hovered {
 				col = theme.TextPrimary
 			}
-			ui.Icon(c, iconUser).FontSize(dia * 0.6).TextColor(col)
+			ui.Icon(iconUser).Style(s.FontSize(dia*0.6), s.TextColor(col))
 		})
 	})
 
-	ui.PopoverBase(c, btn, &a.AuthOpen, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.AuthOpen in a *ui.Signal and pass it
+	ui.PopoverBase(btn, &a.AuthOpen, func(panel ui.Element) {
 		// 用 MinWidth 而不是 Width：内容（二维码 / 长一点的错误文案）
 		// 比这个宽时要能自己撑开，写死宽度会把二维码右侧裁掉。
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
 		panel.MinWidth(authPanelW).Padding(14).Radius(theme.RadiusXL).
 			Background(theme.BgElevated).Border(1, theme.Border).
 			Label("登录浮层").
 			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.85)
 			Shadow(0, 38, 72, -30, theme.ShadowModal).Shadow(0, 6, 16, 0, theme.ShadowContact).
 			Margin(10, 0, 0, 0).
-			AttachTo(btn, ui.AnchorBottomRight, ui.AnchorTopRight)
+			AttachTo(btn, s.AnchorBottomRight, s.AnchorTopRight)
 		if st.LoggedIn {
-			a.authAccountPanel(c, auth, st)
+			a.authAccountPanel(auth, st)
 			return
 		}
-		a.authScanPanel(c, auth, st, key)
+		a.authScanPanel(auth, st, key)
 	})
 }
 
 // authScanPanel 是未登录时的扫码面板。
-func (a *App) authScanPanel(c *ui.Context, auth live.Authenticator, st live.AuthState, key string) {
-
+func (a *App) authScanPanel(auth live.Authenticator, st live.AuthState, key string) {
 	// 二维码是 PNG，解一次缓存起来；每帧重解码是白烧 CPU。
 	// 解码要在主线程做（会建纹理），所以放在这里而不是后台。
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if st.QRSeq != a.authQRSeq[key] {
 		a.authQRSeq[key] = st.QRSeq
 		a.authQR[key] = nil
@@ -157,83 +170,78 @@ func (a *App) authScanPanel(c *ui.Context, auth live.Authenticator, st live.Auth
 
 	// 列要显式居中：默认是左对齐，二维码 168 摆进 212 宽的面板里会全挤到
 	// 左边，右边空一大块，标题和文案也跟着贴左。
-	ui.Column(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "登录 "+platformLabel(key)).FontSize(theme.TextSM).FontWeight(600).
-			TextColor(theme.TextPrimary).TextAlign(ui.Center).MaxLines(1)
+	ui.Column().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Text("登录 "+platformLabel(key)).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary), s.TextAlign(s.Center), s.MaxLines(1))
 
-		ui.Box(c).Size(authQRSize, authQRSize).Radius(theme.RadiusMD).
-			Background(theme.White).Center().Children(func() {
+		ui.Box().Style(s.Width(authQRSize), s.Height(authQRSize), s.Radius(theme.RadiusMD), s.Background(theme.White), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if qr != nil {
-				ui.Image(c, qr).Size(authQRSize-20, authQRSize-20).Fit(ui.Contain)
+				ui.Image(qr).Fit(ui.Contain).Style(s.Width(authQRSize-20), s.Height(authQRSize-20))
 				return
 			}
-			ui.Icon(c, iconQRCode).FontSize(30).TextColor(theme.AuthQrIconInk)
+			ui.Icon(iconQRCode).Style(s.FontSize(30), s.TextColor(theme.AuthQrIconInk))
 		})
 
 		// 状态文案最多两行：错误信息带接口原文，一行放不下，
 		// 但也不能任它把面板撑得老高。
 		switch {
 		case st.Err != "":
-			ui.Text(c, st.Err).FontSize(theme.TextXS).TextColor(theme.DangerInk).
-				TextAlign(ui.Center).MaxLines(2)
-			a.authRetry(c, auth)
+			ui.Text(st.Err).Style(s.FontSize(theme.TextXS), s.TextColor(theme.DangerInk), s.TextAlign(s.Center), s.MaxLines(2))
+			a.authRetry(auth)
 		case st.Status != "":
-			ui.Text(c, st.Status).FontSize(theme.TextXS).
-				TextColor(theme.TextTertiary).TextAlign(ui.Center).MaxLines(2)
+			ui.Text(st.Status).Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextTertiary), s.TextAlign(s.Center), s.MaxLines(2))
 		default:
-			ui.Text(c, "正在获取二维码…").FontSize(theme.TextXS).
-				TextColor(theme.TextTertiary).TextAlign(ui.Center)
+			ui.Text("正在获取二维码…").Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextTertiary), s.TextAlign(s.Center))
 		}
 	})
 }
 
 // authAccountPanel 是已登录时的账号面板。
-func (a *App) authAccountPanel(c *ui.Context, auth live.Authenticator, st live.AuthState) {
-	ui.Column(c).Gap(12).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if src := images.Avatar(c, st.Avatar); src != nil {
-				ui.Image(c, src).Size(36, 36).Radius(18).Fit(ui.Cover)
+func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			if src := images.Avatar(st.Avatar); src != nil {
+				ui.Image(src).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(18))
 			} else {
-				ui.Box(c).Size(36, 36).Radius(18).Background(theme.FillTertiary).
-					Center().Children(func() {
-					ui.Icon(c, iconUser).FontSize(20).TextColor(theme.TextSecondary)
+				ui.Box().Style(s.Width(36), s.Height(36), s.Radius(18), s.Background(theme.FillTertiary), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(iconUser).Style(s.FontSize(20), s.TextColor(theme.TextSecondary))
 				})
 			}
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, st.Name).FontSize(theme.TextSM).FontWeight(600).
-					TextColor(theme.TextPrimary).SingleLine()
-				ui.Text(c, platformLabel(string(st.Platform))+" 账号").
-					FontSize(theme.Text2XS).TextColor(theme.TextTertiary).NoWrap()
+			ui.Column().Style(s.Gap(2)).Children(func() {
+				ui.Text(st.Name).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary), s.SingleLine(true))
+				ui.Text(platformLabel(string(st.Platform))+" 账号").
+					Style(s.FontSize(theme.Text2XS), s.TextColor(theme.TextTertiary), s.NoWrap(true))
 			})
 		})
 
-		logout := ui.Row(c).Height(32).FillWidth().Padding(0, 10, 0, 10).Gap(6).
-			Radius(theme.RadiusMD).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer).Label("退出登录")
+		logout := ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 10, 0, 10), s.Gap(6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("退出登录")
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		logout.Background(hoverSurfaceRest(logout, "logout-bg", logout.Hovered(),
 			theme.FillTertiary, theme.FillSecondary))
-		if logout.Clicked() {
+		// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		logout.OnClick(func() {
 			auth.Logout()
 			a.AuthOpen = false
 			a.markDirty()
-		}
+		})
 		logout.Children(func() {
-			ui.Icon(c, iconLogOut).FontSize(14).TextColor(theme.TextSecondary)
-			ui.Text(c, "退出登录").FontSize(theme.TextXS).
-				TextColor(theme.TextSecondary)
+			ui.Icon(iconLogOut).Style(s.FontSize(14), s.TextColor(theme.TextSecondary))
+			ui.Text("退出登录").Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextSecondary))
 		})
 	})
 }
 
 // authRetry 是二维码拿不到时的重试按钮。
-func (a *App) authRetry(c *ui.Context, auth live.Authenticator) {
-	btn := ui.Row(c).Height(30).FillWidth().Radius(theme.RadiusMD).
-		Center().Cursor(ui.CursorPointer).Label("重新获取")
+func (a *App) authRetry(auth live.Authenticator) {
+	btn := ui.Row().Style(s.Height(30), s.Width(s.Fill), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("重新获取")
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurface(btn, "retry-bg", btn.Hovered(), theme.FillSecondary))
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		auth.RefreshQRCode()
-	}
+	})
 	btn.Children(func() {
-		ui.Text(c, "重新获取").FontSize(theme.TextXS).TextColor(theme.TextPrimary)
+		ui.Text("重新获取").Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextPrimary))
 	})
 }

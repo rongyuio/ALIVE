@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -118,15 +119,17 @@ func (a *App) showMain() {
 //
 // 整个画面就是拖动区（我的窗口移动不了比什么都难受），
 // 控制条浮在底部、指针进来才淡入——系统的 PiP 也是鼠标移上去才出控件。
-func (a *App) MiniPlayer(c *ui.Context) {
+func (a *App) MiniPlayer() {
 	// 小窗存在的时候主窗口是收起来的，播放页不再构建——那边每帧做的
 	// syncPlayer / trackFirstFrame 全部停摆，得在这里接上：
 	//   syncPlayer    暂停键翻了焦点会话的播放意图之后真的要推给播放器
 	//   trackFirstFrame  首帧预算、地址到期、断流看门狗
+	c := ui.Current()
 	a.syncPlayer()
 	a.trackFirstFrame()
 
-	root := ui.Box(c).Fill().Background(theme.Black).Clip()
+	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Black), s.Overflow(s.Clip))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := root.Hovered()
 
 	root.Children(func() {
@@ -137,33 +140,36 @@ func (a *App) MiniPlayer(c *ui.Context) {
 		// 时推进，mpv 的画面也是那时才被取走。之前这里只有封面，主窗口一藏，
 		// 全应用就没有任何一帧在显示这个播放器，画面自然永远是静止的封面。
 		p := a.media.eng()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p != nil {
-			ui.Video(c, p).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain)
+			ui.Video(p).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p == nil || !p.Ready() {
+			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 			w, _ := c.Size()
-			if src := images.Image(c, a.currentCover(), w); src != nil {
-				ui.Image(c, src).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
+			if src := images.Image(a.currentCover(), w); src != nil {
+				ui.Image(src).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 			} else {
 				// 封面还在路上：给小窗自己排一次重绘，否则它不会跟着缓存刷新
+				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 				c.After(200 * time.Millisecond)
 			}
 		}
 
 		// 拖动区：铺满整个画面。控制条后画，所以仍然可点。
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).DragWindow()
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).DragWindow()
 
 		// 底部控制条：半透明长条，和主控制台同一套材质。
 		//
 		// 浏览器的 PiP 由系统托管，里面一个自绘控件都没有；原生版的窗口
 		// 没有系统给的关闭键，所以留最少的两个：播放/暂停、关闭。别的都不放，
 		// 小窗越小越不碍事。
-		bar := ui.Row(c).Absolute().Left(8).Right(8).Bottom(8).Height(36).
-			Padding(4, 8, 4, 8).Radius(12).Gap(8).AlignItems(ui.Center).
-			Background(theme.MediaBarBg).
-			Border(1, theme.MediaHair)
+		bar := ui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Height(36), s.Padding(4, 8, 4, 8), s.Radius(12), s.Gap(8), s.Align(s.Center), s.Background(theme.MediaBarBg), s.BorderWidth(1), s.BorderColor(theme.MediaHair))
+		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 		op := bar.AnimateTo("mini-bar", boolF(hovered), theme.Micro())
-		bar.Opacity(op)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		bar.Style(ui.LiveOpacity(op))
 		// 淡出时既不该还能点到，也不该留在 Tab 序列里：看不见的按钮最烦人，
 		// 而读屏会照样念到它们。IgnoreInput 同时解决这两件。
 		bar.IgnoreInput(!hovered)
@@ -177,13 +183,13 @@ func (a *App) MiniPlayer(c *ui.Context) {
 			if a.focusPlaying() {
 				playLabel = "暂停"
 			}
-			a.miniBtn(c, playIcon, playLabel, 20, func() {
+			a.miniBtn(playIcon, playLabel, 20, func() {
 				a.setFocusPlaying(!a.focusPlaying())
 			})
 
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 
-			a.miniBtn(c, iconPlayerBack, "关闭小窗", 16, a.closePip)
+			a.miniBtn(iconPlayerBack, "关闭小窗", 16, a.closePip)
 		})
 	})
 
@@ -191,24 +197,29 @@ func (a *App) MiniPlayer(c *ui.Context) {
 	// 节拍和播放页一致——等首帧时催得紧，出图之后降成健康检查。
 	if p := a.media.eng(); a.focusPlaying() && p != nil && p.Err() == nil {
 		if !a.media.firstFrame() {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(firstFramePollInterval)
 		} else {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(playbackHealthPollInterval)
 		}
 	}
 }
 
 // miniBtn 是小窗控制条上的一枚图标按钮：无底色，hover 才亮。
-func (a *App) miniBtn(c *ui.Context, ico *ui.SVG, label string, size float32, on func()) {
-	btn := ui.Box(c).Size(28, 28).Radius(8).Center().
-		Cursor(ui.CursorPointer).Label(label)
+func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
+	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurface(btn, "mini-btn-bg", btn.Hovered(), theme.MediaHair))
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	col := hoverInk(btn, "mini-btn-ink", btn.Hovered(), theme.MediaTextBody, theme.White)
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(size).TextColor(col)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(ico).Style(s.FontSize(size), s.TextColor(col))
 	})
 }
 
@@ -218,6 +229,7 @@ func (a *App) miniBtn(c *ui.Context, ico *ui.SVG, label string, size float32, on
 // （pipOn 为真、Mini 为空），照样没有可以重画的对象。
 func (a *App) invalidateWindows() {
 	if a.Win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.Win.Invalidate()
 	}
 	if a.Mini != nil && !a.Mini.IsDestroyed() {
@@ -255,7 +267,7 @@ var (
 //
 // 全屏时应用自己的标题栏被画面盖住了，最小化 / 最大化 / 关闭得有地方可去。
 // 尺寸 46×32、无底色，hover 一层白 10%，关闭键 hover 转 Win11 的 #C42B1C。
-func (a *App) playerCaption(c *ui.Context) {
+func (a *App) playerCaption() {
 	if !a.playerFullscreen() || a.Win == nil {
 		return
 	}
@@ -263,42 +275,45 @@ func (a *App) playerCaption(c *ui.Context) {
 
 	// Key 见 chromeFade：这一排排在控制条之后，前面有兄弟来去时按位置算的
 	// 身份照样会挪，窗口按钮会跟着一帧到位。
-	row := ui.Row(c.Key("player-caption")).Absolute().Top(0).Right(0).Height(32)
+	row := ui.Row().Key("player-caption").Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Height(32))
 	a.chromeFade(row)
 	row.Children(func() {
-		a.captionBtn(c, captionMin, "最小化", false, func() { a.Win.Minimize() })
+		a.captionBtn(captionMin, "最小化", false, func() { a.Win.Minimize() })
 		icon := captionMax
 		if maximized {
 			icon = captionRestore
 		}
-		a.captionBtn(c, icon, "最大化", false, func() {
+		a.captionBtn(icon, "最大化", false, func() {
 			if maximized {
 				a.Win.Unmaximize()
 			} else {
 				a.Win.Maximize()
 			}
 		})
-		a.captionBtn(c, captionClose, "关闭窗口", true, func() { a.Win.Close() })
+		a.captionBtn(captionClose, "关闭窗口", true, func() { a.Win.Close() })
 	})
 }
 
 // captionBtn 是一枚 caption 按钮。close 决定 hover 是不是 Win11 的关闭红。
-func (a *App) captionBtn(c *ui.Context, ico *ui.SVG, label string, close bool, on func()) {
+func (a *App) captionBtn(ico *ui.SVG, label string, close bool, on func()) {
 	w := float32(46)
-	btn := ui.Box(c).Width(w).Height(32).Center().
-		Cursor(ui.CursorPointer).Label(label)
+	btn := ui.Box().Style(s.Width(w), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := btn.Hovered()
 	switch {
 	case hovered && close:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.MediaCaptionClose)
 	case hovered:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.MediaHair)
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
 	col := hoverInk(btn, "caption-btn-ink", hovered, theme.MediaText, theme.White)
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(10).TextColor(col)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(ico).Style(s.FontSize(10), s.TextColor(col))
 	})
 }

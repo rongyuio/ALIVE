@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -96,9 +97,9 @@ func TestFollowsGridRendersDuplicateRows(t *testing.T) {
 		{Platform: "bilibili", RoomID: "2", Name: "另一个主播"},
 	}
 	a := &App{}
-	view := func(c *ui.Context) {
-		ui.Column(c).Grow(1).Children(func() {
-			a.followsGrid(c, list)
+	view := func() {
+		ui.Column().Style(style.Grow(1)).Children(func() {
+			a.followsGrid(list)
 		})
 	}
 	tt := ui.NewTester(view, 900, 400)

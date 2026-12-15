@@ -3,6 +3,7 @@ package ui
 import (
 	"sort"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -142,7 +143,7 @@ func (a *App) subIndex(s Subscription) int {
 //
 // 取消订阅放在这一行最右侧，和首页分区栏的「＋订阅分区」同一个位置、
 // 同一套按钮语言。
-func (a *App) subscribeRow(c *ui.Context) {
+func (a *App) subscribeRow() {
 	// 空订阅不画任何东西：这一行是二级分级，没有分级就没有行。说明由
 	// 内容区的空态承担（subscribeEmpty）——两处各说一遍同一句话，用户读到
 	// 的第一条还是个只占一行、下面立刻重复的横条。
@@ -156,19 +157,19 @@ func (a *App) subscribeRow(c *ui.Context) {
 
 	// chip 的宽度从里面量出来：左右内边距、分区名、每个平台胶囊，
 	// 外加这两段 gap。量法和真实布局必须一致，否则滑块会停在半个 chip 上。
-	box := subscribeBox(c, chips)
+	box := subscribeBox(chips)
 	a.subsBox = box
 
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.ScrollHorizontal(c).Scrollbars(false).Grow(1).Padding(2).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				slider(c, "subs-slide", box, a.SubIndex, 34, theme.RadiusFull, theme.Accent)
+	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Padding(2)).Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				slider("subs-slide", box, a.SubIndex, 34, theme.RadiusFull, theme.Accent)
 				for i := range chips {
-					a.subscribeChip(c, i, chips[i])
+					a.subscribeChip(i, chips[i])
 				}
 			})
 		})
-		a.unsubscribeButton(c, chips[a.SubIndex])
+		a.unsubscribeButton(chips[a.SubIndex])
 	})
 }
 
@@ -176,46 +177,50 @@ func (a *App) subscribeRow(c *ui.Context) {
 //
 // 取消的是「当前 chip 的当前平台」：用户看到的就是这一屏，胶囊上实底的
 // 那家就是它。所以按钮不需要再解释取消谁。
-func (a *App) unsubscribeButton(c *ui.Context, chip subChip) {
+func (a *App) unsubscribeButton(chip subChip) {
 	active := a.activeSub(chip)
-	btn := ui.Row(c).Height(chipH).Padding(0, 13, 0, 13).Gap(6).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-		Label("取消订阅").Border(1, theme.Border)
+	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(theme.Border)).Label("取消订阅")
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurface(btn, "unsub-bg", btn.Hovered(), theme.AccentSoft))
+	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.BorderColor(hoverInk(btn, "unsub-border", btn.Hovered(), theme.Border, theme.AccentInk))
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		a.removeSubPlatform(chip, active.PlatformID)
-	}
+	})
 	btn.Children(func() {
 		col := theme.AccentInk
-		ui.Icon(c, iconMinus).FontSize(13).TextColor(col)
-		ui.Text(c, "取消订阅").FontSize(theme.TextSM).
-			FontWeight(600).TextColor(col)
+		ui.Icon(iconMinus).Style(style.FontSize(13), style.TextColor(col))
+		ui.Text("取消订阅").Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
 	})
 }
 
 // subscribeChip 是订阅条上的一枚 chip：分区名在前，平台胶囊在后。
-func (a *App) subscribeChip(c *ui.Context, idx int, chip subChip) ui.Element {
+func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
 	selected := idx == a.SubIndex
 	active := a.activeSub(chip)
 
-	el := ui.Row(c).Height(34).Padding(0, 14, 0, 10).Gap(6).
-		Radius(theme.RadiusFull).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label("订阅分区:" + chip.Name).
+	el := ui.Row().Style(style.Height(34), style.Padding(0, 14, 0, 10), style.Gap(6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("订阅分区:" + chip.Name).
 		// 平台集合是这枚 chip 的关键信息，读屏也要拿到
 		Description("订阅了 " + chipPlatforms(chip))
 	// 选中态由滑块画。未选中不画底，否则会把经过的滑块盖住；
 	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	el.Background(hoverSurfaceOn(el, "subs-chip-bg", el.Hovered() && !el.Clicked(), !selected, theme.FillTertiary))
-	if el.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.SubList, a.SubIndex, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	el.OnClick(func() {
 		if idx != a.SubIndex {
 			// 换 chip 后列表回到顶部。换的是另一套行，
 			// 整份状态重置（只挪偏移会先用旧位置铺新数据，闪一下）。
+			// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 			a.SubList = ui.ListState{}
 			a.navFlip(&a.followsSeq)
 		}
 		a.SubIndex = idx
-	}
+	})
 
 	el.Children(func() {
 		// 分区名是主体，比平台大一档
@@ -223,18 +228,22 @@ func (a *App) subscribeChip(c *ui.Context, idx int, chip subChip) ui.Element {
 		if selected {
 			nameColor = theme.AccentText
 		}
-		txt := ui.Text(c, chip.Name).FontSize(theme.TextSM).SingleLine()
+		txt := ui.Text(chip.Name).Style(style.FontSize(theme.TextSM), style.SingleLine(true))
+		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 		txt.TextColor(txt.AnimateColor("sub-name", nameColor, theme.Slide()))
 		if selected {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(600)
 		} else {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500)
 		}
 
 		// 平台胶囊：当前看的那家实底，其余只留字
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			for _, sub := range chip.Subs {
-				a.subPlatformTag(c, idx, chip, sub, selected, sub.PlatformID == active.PlatformID)
+				a.subPlatformTag(idx, chip, sub, selected, sub.PlatformID == active.PlatformID)
 			}
 		})
 	})
@@ -264,14 +273,13 @@ func subTagGrow() ui.Animation {
 // 布局：chip 宽度和滑块位置全程不动，否则 hover 一下整行就会抖。
 // MyGo 的命中测试走反变换后的世界矩阵，所以放大后的区域连点击范围
 // 一起变大——这也是放大有意义的地方。
-func (a *App) subPlatformTag(c *ui.Context, idx int, chip subChip, sub Subscription, selected, current bool) {
-	tag := ui.Box(c).Height(20).Padding(0, 6, 0, 6).
-		Radius(theme.RadiusFull).Center().
-		Cursor(ui.CursorPointer).
+func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected, current bool) {
+	tag := ui.Box().Style(style.Height(20), style.Padding(0, 6, 0, 6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("平台:" + sub.Platform + " " + chip.Name)
 
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := tag.Hovered()
-	bg, fg := ui.Transparent, theme.TextTertiary
+	bg, fg := style.Transparent, theme.TextTertiary
 	// 指针下的胶囊取当前平台那套实底：放大只有字变大时，看起来像字号
 	// 变了而不是「这里是个按钮」；底色一起亮起来，放大才有块的分量。
 	if current || hovered {
@@ -283,25 +291,33 @@ func (a *App) subPlatformTag(c *ui.Context, idx int, chip subChip, sub Subscript
 			bg, fg = theme.AccentText, theme.Accent
 		}
 	}
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 	tag.Background(tag.AnimateColor("sub-tag-bg-"+sub.PlatformID, bg, theme.Slide()))
 
 	target := float32(1)
 	if hovered {
 		target = subTagHoverScale
 	}
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	scale := tag.AnimateTo("sub-tag-scale-"+sub.PlatformID, target, subTagGrow())
+	// TODO(mygo 1.0): a transform's origin is an attribute in 1.0 (s.Origin(x, y), fractions of the box, its center when not set)
+	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 	tag.Scale(scale, scale).TransformOrigin(0.5, 0.5)
 
-	if tag.Clicked() {
+	tag.OnClick(func() {
 		a.activateSubChipPlatform(idx, chip, sub.PlatformID)
-	}
+	})
 
 	tag.Children(func() {
-		txt := ui.Text(c, sub.Platform).FontSize(10).LetterSpacing(0.02)
+		txt := ui.Text(sub.Platform).Style(style.FontSize(10), style.LetterSpacing(0.02))
+		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		txt.TextColor(txt.AnimateColor("sub-tag-"+sub.PlatformID, fg, theme.Slide()))
 		if current {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(600)
 		} else {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500)
 		}
 	})
@@ -317,6 +333,7 @@ func (a *App) activateSubChipPlatform(idx int, chip subChip, platformID string) 
 	}
 	a.subActive[key] = platformID
 	a.SubIndex = idx
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a.SubList = ui.ListState{}
 	a.followsSeq++
 }
@@ -346,6 +363,7 @@ func (a *App) removeSubPlatform(chip subChip, platformID string) {
 		delete(a.subActive, key)
 	}
 	a.clampSubIndex()
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a.SubList = ui.ListState{}
 	a.markDirty()
 	a.toastTone("已取消订阅"+chip.Name, toastSuccess)
@@ -372,19 +390,16 @@ func chipPlatforms(chip subChip) string {
 }
 
 // subscribeEmpty 是还没有任何订阅时的空态。
-func (a *App) subscribeEmpty(c *ui.Context) {
-	ui.Box(c).Grow(1).Center().Children(func() {
-		ui.Column(c).Gap(9).Center().Children(func() {
-			box := ui.Box(c).Size(64, 64).Radius(theme.RadiusXL).
-				Background(theme.AccentSofter).
-				Border(1, theme.AccentSoft).Center()
+func (a *App) subscribeEmpty() {
+	ui.Box().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(9), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			box := ui.Box().Style(style.Width(64), style.Height(64), style.Radius(theme.RadiusXL), style.Background(theme.AccentSofter), style.BorderWidth(1), style.BorderColor(theme.AccentSoft), style.Align(style.Center), style.Justify(style.Center))
 			box.Children(func() {
-				ui.Icon(c, iconBookmark).FontSize(26).TextColor(theme.AccentInk)
+				ui.Icon(iconBookmark).Style(style.FontSize(26), style.TextColor(theme.AccentInk))
 			})
-			ui.Text(c, "还没有订阅任何分区").FontSize(theme.TextLG).
-				FontWeight(600).TextColor(theme.TextPrimary).Padding(0, 0, 6, 0)
-			ui.Text(c, "进入任意主播列表，在分区栏点击「订阅分区」即可加到这里。").
-				FontSize(theme.TextSM).TextColor(theme.TextTertiary)
+			ui.Text("还没有订阅任何分区").Style(style.FontSize(theme.TextLG), style.FontWeight(600), style.TextColor(theme.TextPrimary), style.Padding(0, 0, 6, 0))
+			ui.Text("进入任意主播列表，在分区栏点击「订阅分区」即可加到这里。").
+				Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
 		})
 	})
 }
@@ -394,16 +409,16 @@ func (a *App) subscribeEmpty(c *ui.Context) {
 // chip 是 14/10 的内边距、分区名（13px）、一段 6 的 gap、每个平台胶囊
 // （6+6 内边距、10px 字）、胶囊之间 4 的 gap。量法和真实布局必须一致，
 // 否则滑块会停在半个 chip 上。
-func subscribeBox(c *ui.Context, chips []subChip) rowBox {
+func subscribeBox(chips []subChip) rowBox {
 	box := rowBox{x: make([]float32, len(chips)), w: make([]float32, len(chips))}
 	var x float32
 	for i, chip := range chips {
-		w := 14 + textWidth(c, chip.Name, theme.TextSM, labelWeight) + 6 + 10
+		w := 14 + textWidth(chip.Name, theme.TextSM, labelWeight) + 6 + 10
 		for j, sub := range chip.Subs {
 			if j > 0 {
 				w += 4
 			}
-			w += 12 + textWidth(c, sub.Platform, 10, 600)
+			w += 12 + textWidth(sub.Platform, 10, 600)
 		}
 		box.x[i], box.w[i] = x, w
 		x += w + 6 // bar 的 gap

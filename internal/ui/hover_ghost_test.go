@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -31,7 +32,7 @@ func pillProbe(t *testing.T, tt *ui.Tester, label string, dx, dy float32) (int, 
 }
 
 // isClose 是「同一种填充」：实色填充渲染出来就是那个值，留 3 给抗锯齿。
-func isClose(c [3]uint8, want ui.Color) bool {
+func isClose(c [3]uint8, want s.Color) bool {
 	d := func(a, b uint8) int {
 		if a > b {
 			return int(a - b)

@@ -1,10 +1,10 @@
 package ui
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -185,23 +185,22 @@ func (a *App) toggleSubscribe() {
 //
 // 一整块面板和卡片同一块材质：radius 16 + 受光边，不描边。
 // 三行之间 gap 10，行内一律横滑、永不换行。
-func (a *App) categoryBar(c *ui.Context) {
+func (a *App) categoryBar() {
 	if len(a.Groups) == 0 {
 		return
 	}
-	panel := ui.Column(c).Gap(10).Padding(12, 14, 14, 14).
-		Radius(theme.RadiusXL).
-		Background(theme.BgSecondary)
+	panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	panel.Shadow(0, 1, 0, 0, theme.TopLight)
 
 	panel.Children(func() {
-		a.primaryRow(c)
-		a.secondaryRow(c)
+		a.primaryRow()
+		a.secondaryRow()
 	})
 }
 
 // primaryRow 是一级分区行：左侧可横滑的分组 tab，右侧分区搜索框。
-func (a *App) primaryRow(c *ui.Context) {
+func (a *App) primaryRow() {
 	names := make([]string, len(a.Groups))
 	for i, g := range a.Groups {
 		names[i] = g.Name
@@ -209,19 +208,19 @@ func (a *App) primaryRow(c *ui.Context) {
 	// 滑块要有一个跟着内容走的定位基准，所以横滑容器里再套一层 Row：
 	// 绝对定位的元素量的是它父级的边，挂在 ScrollHorizontal 上会在
 	// 滚动时和内容错开。
-	box := measureRow(c, names, groupFont, labelWeight, groupTabPadH, groupGap, 0)
+	box := measureRow(names, groupFont, labelWeight, groupTabPadH, groupGap, 0)
 
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 		// 这一行是 overflow-x:auto + 隐藏滚动条，只是能横滑
-		ui.ScrollHorizontal(c).Scrollbars(false).Grow(1).Padding(2).Children(func() {
-			ui.Row(c).Gap(groupGap).Children(func() {
-				slider(c, "group-slide", box, a.GroupIndex, groupTabH, theme.RadiusMD, theme.AccentSoft)
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Padding(2)).Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Gap(groupGap)).Children(func() {
+				slider("group-slide", box, a.GroupIndex, groupTabH, theme.RadiusMD, theme.AccentSoft)
 				for i, g := range a.Groups {
-					a.groupTab(c, i, g.Name, box.w[i])
+					a.groupTab(i, g.Name, box.w[i])
 				}
 			})
 		})
-		a.categorySearch(c)
+		a.categorySearch()
 	})
 }
 
@@ -232,31 +231,40 @@ func (a *App) primaryRow(c *ui.Context) {
 // 宽度定死之后，选中不再改变格子大小，后面的项也不会跟着挪。
 const labelWeight float32 = 600
 
-func (a *App) groupTab(c *ui.Context, i int, name string, w float32) {
+func (a *App) groupTab(i int, name string, w float32) {
 	selected := i == a.GroupIndex
 	// 自绘 Box 不进无障碍树，没有 Label 时自动化只能按坐标点。
-	tab := ui.Box(c).Height(groupTabH).
-		Padding(0, groupTabPadH, 0, groupTabPadH).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).Label("分区:" + name)
+	tab := ui.Box().Style(style.Height(groupTabH), style.Padding(0, groupTabPadH, 0, groupTabPadH), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("分区:" + name)
 	// 选中态的底色由下面的滑块画：同一块材质移过去，而不是旧的白一下、
 	// 新的亮一下。这里只留 hover 的反应，而且选中项不叠 hover 底，
 	// 否则会把滑块盖掉半块——点下去的那一帧也不叠，这一帧滑块还在上一格，
 	// 而选中态已经交出去了（见 hoverSurfaceOn）。
-	if tab.Clicked() {
+	tab.OnClick(func() {
 		a.selectGroup(i)
-	}
+	})
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	hovering := tab.Hovered() && !tab.Clicked()
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	tab.Background(hoverSurfaceOn(tab, "group-bg", hovering, !selected, theme.FillQuaternary))
 	tab.Children(func() {
-		txt := ui.Text(c, name).FontSize(groupFont)
+		txt := ui.Text(name).Style(style.FontSize(groupFont))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		switch {
 		case selected:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 			txt.FontWeight(600).
 				TextColor(txt.AnimateColor("group-ink", theme.AccentInk, theme.Slide()))
 		case tab.Hovered():
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500).
 				TextColor(txt.AnimateColor("group-ink", theme.TextPrimary, theme.Slide()))
 		default:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500).
 				TextColor(txt.AnimateColor("group-ink", theme.TextSecondary, theme.Slide()))
 		}
@@ -266,10 +274,8 @@ func (a *App) groupTab(c *ui.Context, i int, name string, w float32) {
 // categorySearch 是分区搜索：胶囊输入框 + 结果浮层。
 //
 // 搜索框常态宽 176，聚焦或有输入时 240ms 过渡到 220；边框在聚焦时变 accent-ink。
-func (a *App) categorySearch(c *ui.Context) {
-	field := ui.Row(c).Height(catSearchH).Padding(0, 8, 0, 12).Gap(7).
-		Radius(theme.RadiusFull).Background(theme.FillQuaternary).
-		Center().Cursor(ui.CursorText).Label("分区搜索框")
+func (a *App) categorySearch() {
+	field := ui.Row().Style(style.Height(catSearchH), style.Padding(0, 8, 0, 12), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText)).Label("分区搜索框")
 
 	// 输入框拿到焦点、或者用户又改了词，就要展开到 220 并给出结果面板。
 	//
@@ -298,74 +304,96 @@ func (a *App) categorySearch(c *ui.Context) {
 	// 静态不描边：填充和卡片差 8.8 个 L*，形状自己就站得住；描边只留给聚焦。
 	// .catSearch { transition: width 240ms var(--ease-out) }
 	// .catField:focus-within { border-color: accent-ink }，190ms
-	border := ui.Transparent
+	border := style.Transparent
 	if field.FocusWithin() {
 		border = theme.AccentInk
 	}
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 	field.Border(1, field.AnimateColor("cat-search-border", border,
 		theme.Chrome()))
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	field.Width(field.AnimateTo("cat-search-w", width,
 		theme.Reveal()))
 
 	field.Children(func() {
-		ui.TextInputBase(c, &a.CategoryQuery).
-			Bind(&a.CategorySearchHandle).
-			FontSize(theme.TextXS).Grow(1).
-			Placeholder("搜索分区").PlaceholderColor(theme.TextTertiary).
-			Label("搜索分区").
-			OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(c, k) })
+		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.CategoryQuery in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		ui.TextInputBase(&a.CategoryQuery).
+			Placeholder("搜索分区").
+			OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(k) }).Bind(&a.CategorySearchHandle).
+			Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).
+			Label("搜索分区")
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.CategoryQuery != "" {
-			clear := ui.Box(c).Size(18, 18).Radius(9).Center().
-				Cursor(ui.CursorPointer).Label("清空分区搜索")
+			clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空分区搜索")
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			clear.Background(hoverSurface(clear, "cat-clear-bg", clear.Hovered(), theme.FillTertiary))
-			if clear.Clicked() {
+			// TODO(mygo 1.0): this handler changes a.CategoryQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			clear.OnClick(func() {
 				// 清空后焦点还给输入框，保持展开
 				a.CategoryQuery = ""
-				a.CategorySearchHandle.Focus(c)
-			}
+				a.CategorySearchHandle.Focus()
+			})
 			clear.Children(func() {
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				col := hoverInk(clear, "cat-clear-ink", clear.Hovered(), theme.TextTertiary, theme.TextPrimary)
-				ui.Icon(c, iconX).FontSize(12).TextColor(col)
+				// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(col))
 			})
 		}
 
-		ui.Icon(c, iconSearch).FontSize(14).TextColor(theme.TextTertiary)
+		ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
 	})
 
 	// 浮层始终跟着输入框的展开状态走：空查询时渲染成 0×0 的不可见占位，
 	// 这样点外部仍会通过 PopoverBase 关闭并把焦点放掉，输入框才会收回去。
-	pop := ui.PopoverBase(c, field, &a.CategorySearchOpen, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.CategorySearchOpen in a *ui.Signal and pass it
+	pop := ui.PopoverBase(field, &a.CategorySearchOpen, func(panel ui.Element) {
 		if strings.TrimSpace(a.CategoryQuery) == "" {
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 			panel.Width(0).Height(0).Padding(0)
 			return
 		}
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(catPanelW).Padding(6).Radius(theme.RadiusMD).
 			Background(theme.BgElevated).Border(1, theme.Border).
 			Shadow(0, 22, 56, -22, theme.ShadowPanel).Shadow(0, 4, 12, 0, theme.ShadowContact).
 			Margin(8, 0, 0, 0).
-			AttachTo(field, ui.AnchorBottomRight, ui.AnchorTopRight)
-		a.categorySearchPanel(c)
+			AttachTo(field, style.AnchorBottomRight, style.AnchorTopRight)
+		a.categorySearchPanel()
 	})
 	if pop.Dismissed() {
 		// 点外部关掉浮层：清空查询，并且把焦点一起放掉，
 		// 否则下一帧「聚焦就展开」的逻辑会把面板又打开。
 		a.CategoryQuery = ""
 		a.CategorySearchOpen = false
-		a.CategorySearchHandle.CancelFocus(c)
+		a.CategorySearchHandle.CancelFocus()
 	}
 }
 
 // categorySearchKey 处理输入框里的方向键 / Enter / Esc。
 // 返回值 true 表示这次按键被输入框吃掉，不再传给窗口。
-func (a *App) categorySearchKey(c *ui.Context, k ui.TextKey) bool {
+func (a *App) categorySearchKey(k ui.TextKey) bool {
 	hits := a.categoryHits()
 	switch k.Key {
 	case ui.KeyEscape:
 		a.CategoryQuery = ""
 		a.CategorySearchOpen = false
 		// 焦点要一起放掉，否则下一帧 FocusWithin 又把它展开
-		a.CategorySearchHandle.CancelFocus(c)
+		a.CategorySearchHandle.CancelFocus()
 		return true
 	case ui.KeyDown:
 		if len(hits) == 0 {
@@ -443,48 +471,50 @@ func (a *App) pickCategoryHit(h categoryHit) {
 	a.reloadRooms()
 }
 
-func (a *App) categorySearchPanel(c *ui.Context) {
+func (a *App) categorySearchPanel() {
 	hits := a.categoryHits()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(hits) == 0 {
-		ui.Text(c, "没有匹配的分区").FontSize(theme.TextXS).
-			TextColor(theme.TextTertiary).Padding(18, 12, 18, 12)
+		ui.Text("没有匹配的分区").Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextTertiary), style.Padding(18, 12, 18, 12))
 		return
 	}
-	ui.Scroll(c).MaxHeight(catPanelMaxH).Children(func() {
+	ui.ScrollView().Style(style.MaxHeight(catPanelMaxH)).Children(func() {
 		for i, h := range hits {
-			a.categorySearchItem(c, i, h)
+			a.categorySearchItem(i, h)
 		}
 	})
 }
 
-func (a *App) categorySearchItem(c *ui.Context, i int, h categoryHit) {
+func (a *App) categorySearchItem(i int, h categoryHit) {
 	active := i == a.CategoryHit
-	row := ui.Row(c).Padding(8, 10, 8, 10).Gap(10).Radius(theme.RadiusXS).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).
+	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分区结果:" + h.Category)
 	// 选中与悬停共用一处赋值：先 Background(选中色) 再被 hoverSurfaceOn
 	// 覆盖，键盘 ↑↓ 选中的那一条就没有底色。常态色当场传进去。
-	rest := ui.Transparent
+	rest := style.Transparent
 	if active {
 		rest = theme.FillQuaternary
 	}
 	// 指针只影响绘制，不写模型：指针停在列表上时每帧写 CategoryHit 会把
 	// 键盘 ↑↓ 刚改好的选中项覆盖掉。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	row.Background(hoverSurfaceRestOn(row, "cat-hit-bg", row.Hovered(), !active, rest, theme.FillSecondary))
-	if row.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.CategoryHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	row.OnClick(func() {
 		a.CategoryHit = i
 		a.pickCategoryHit(h)
-	}
+	})
 	row.Children(func() {
-		ui.Text(c, h.Category).FontSize(theme.TextSM).SingleLine().
-			TextColor(theme.TextPrimary).Grow(1)
-		ui.Text(c, h.Group).FontSize(theme.Text2XS).
-			TextColor(theme.TextTertiary).SingleLine()
+		ui.Text(h.Category).Style(style.FontSize(theme.TextSM), style.SingleLine(true), style.TextColor(theme.TextPrimary), style.Grow(1))
+		ui.Text(h.Group).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.TextTertiary), style.SingleLine(true))
 	})
 }
 
 // secondaryRow 是二级分区行：chip 横滑 + 「全部」浮层入口 + 订阅按钮。
-func (a *App) secondaryRow(c *ui.Context) {
+func (a *App) secondaryRow() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW, _ := c.Size()
 	// 这一行真实能给 chips 的宽度：从第一枚 chip 的左沿，到订阅按钮左沿，再让开行间距。
 	//   bodyPadX          正文左右内边距（1240 以下 10，常态 14）——c.Size() 是**窗口**
@@ -495,64 +525,71 @@ func (a *App) secondaryRow(c *ui.Context) {
 	// + 行 gap 12
 	// 少扣这一份，判成"装得下"而最后一枚 chip 其实被裁：用户看见半枚 chip，
 	// 却没有「更多分区」入口。1052–1068 DIP 这一段原来就是这样（少扣 18）。
-	avail := winW - 2*a.bodyPadX(c) - a.subscribeWidth(c) - 2*14 - 2 - 12
+	avail := winW - 2*a.bodyPadX() - a.subscribeWidth() - 2*14 - 2 - 12
 
 	cats := a.currentCategories()
 	// 二级分区是这一套里最"重"的一层：滑块是实心的 accent，
 	// 一级和三级都是柔底。层的轻重按它在信息结构里的分量来，不都画成一样。
-	box := measureChips(c, cats, theme.TextSM, labelWeight, chipPadH, chipGap, chipMaxW)
+	box := measureChips(cats, theme.TextSM, labelWeight, chipPadH, chipGap, chipMaxW)
 	a.navBox = box
 	// 是否溢出直接问同一份格子：另写一遍量法，改一处忘另一处就会错。
 	overflow := box.last() > avail
 
-	row := ui.Row(c).Gap(12).AlignItems(ui.Center)
+	row := ui.Row().Style(style.Gap(12), style.Align(style.Center))
 	row.Children(func() {
-		ui.ScrollHorizontal(c).Scrollbars(false).Grow(1).Padding(2).Children(func() {
-			ui.Row(c).Gap(chipGap).Children(func() {
-				slider(c, "chip-slide", box, a.CategoryIndex, chipH, theme.RadiusMD, theme.Accent)
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Padding(2)).Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Gap(chipGap)).Children(func() {
+				slider("chip-slide", box, a.CategoryIndex, chipH, theme.RadiusMD, theme.Accent)
 				for i, name := range cats {
-					a.categoryChip(c, i, name, box.w[i])
+					a.categoryChip(i, name, box.w[i])
 				}
 			})
 		})
 		if overflow {
-			a.moreButton(c, row)
+			a.moreButton(row)
 		} else {
 			// 「全部」入口不在了，它开着的浮层就得跟着关。PopoverBase 自己
 			// 只在点外面 / Esc 时置 false；按钮整个不被构建时没人收尾，值留在
 			// 那里，窗口一窄回来浮层会自己弹开。
 			a.MoreOpen = false
 		}
-		a.subscribeButton(c)
+		a.subscribeButton()
 	})
 }
 
-func (a *App) categoryChip(c *ui.Context, i int, name string, w float32) {
+func (a *App) categoryChip(i int, name string, w float32) {
 	selected := i == a.CategoryIndex
-	chip := ui.Box(c).Height(chipH).
-		Padding(0, chipPadH, 0, chipPadH).MaxWidth(chipMaxW).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-		Border(1, ui.Transparent).Label("分类:" + name)
+	chip := ui.Box().Style(style.Height(chipH), style.Padding(0, chipPadH, 0, chipPadH), style.MaxWidth(chipMaxW), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(style.Transparent)).Label("分类:" + name)
 	// 底部那层淡色底不画：滑块就在这一层下面滑过去，chip 一旦有自己的底色，
 	// 就会把正在经过的滑块整块盖住——切换时看起来像被吃掉。
 	// 高亮只由滑块这一块材质承担，未选中就什么都不画；点下去的那一帧同样
 	// 不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := chip.Hovered()
-	if chip.Clicked() {
+	chip.OnClick(func() {
 		a.selectCategory(i)
-	}
+	})
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	hovering := hovered && !chip.Clicked()
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	chip.Background(hoverSurfaceOn(chip, "chip-bg", hovering, !selected, theme.FillTertiary))
 	chip.Children(func() {
-		txt := ui.Text(c, name).FontSize(theme.TextSM).SingleLine()
+		txt := ui.Text(name).Style(style.FontSize(theme.TextSM), style.SingleLine(true))
 		switch {
 		case selected:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 			txt.FontWeight(600).
 				TextColor(txt.AnimateColor("chip-ink", theme.AccentText, theme.Slide()))
 		case hovered:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500).
 				TextColor(txt.AnimateColor("chip-ink", theme.TextPrimary, theme.Slide()))
 		default:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500).
 				TextColor(txt.AnimateColor("chip-ink", theme.TextSecondary, theme.Slide()))
 		}
@@ -561,46 +598,63 @@ func (a *App) categoryChip(c *ui.Context, i int, name string, w float32) {
 
 // subscribeWidth 量出订阅按钮的宽度，用于判断二级分区是否溢出。
 // 宽度 = 左右 padding 26 + 边框 2 + 图标 13 + gap 6 + 文字。
-func (a *App) subscribeWidth(c *ui.Context) float32 {
+func (a *App) subscribeWidth() float32 {
 	label := "订阅分区"
 	if a.subscribed() {
 		label = "已订阅"
 	}
-	return 26 + 2 + 13 + 6 + textWidth(c, label, theme.TextSM, 600)
+	return 26 + 2 + 13 + 6 + textWidth(label, theme.TextSM, 600)
 }
 
 // moreButton 是二级分区放不下时出现的「全部」入口，展开该分组的全部分区。
-func (a *App) moreButton(c *ui.Context, row ui.Element) {
-	btn := ui.Row(c).Height(chipH).Padding(0, 13, 0, 13).Gap(4).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).Label("更多分区")
+func (a *App) moreButton(row ui.Element) {
+	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(4), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("更多分区")
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurface(btn, "more-bg", btn.Hovered(), theme.FillTertiary))
 	if a.MoreOpen {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.AccentSoft)
 	}
-	if btn.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.MoreOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.MoreOpen = !a.MoreOpen
-	}
+	})
 
 	rest, on := theme.TextSecondary, theme.TextPrimary
 	if a.MoreOpen {
 		rest, on = theme.AccentInk, theme.AccentInk
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	col := hoverInk(btn, "more-ink", btn.Hovered(), rest, on)
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	angle := btn.AnimateTo("more-caret", caretAngle(a.MoreOpen), theme.Chrome())
 
 	btn.Children(func() {
-		ui.Text(c, "全部").FontSize(theme.TextSM).FontWeight(500).TextColor(col)
-		ui.Icon(c, iconChevron).FontSize(12).TextColor(col).Rotate(angle)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("全部").Style(style.FontSize(theme.TextSM), style.FontWeight(500), style.TextColor(col))
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+		ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(col)).Rotate(angle)
 	})
 
-	ui.PopoverBase(c, row, &a.MoreOpen, func(panel ui.Element) {
-		w := a.morePanelWidth(c)
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.MoreOpen in a *ui.Signal and pass it
+	ui.PopoverBase(row, &a.MoreOpen, func(panel ui.Element) {
+		w := a.morePanelWidth()
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(w).Padding(16).Radius(theme.RadiusXL).
 			Background(theme.BgElevated).Border(1, theme.Border).
 			Shadow(0, 22, 56, -22, theme.ShadowPanel).Shadow(0, 4, 12, 0, theme.ShadowContact).
 			Margin(12, 0, 0, 0).
-			AttachTo(row, ui.AnchorBottomRight, ui.AnchorTopRight)
-		a.morePanel(c, w)
+			AttachTo(row, style.AnchorBottomRight, style.AnchorTopRight)
+		a.morePanel(w)
 	})
 }
 
@@ -612,7 +666,9 @@ func caretAngle(open bool) float32 {
 }
 
 // morePanelWidth 是「全部」浮层的宽度：min(720px, 二级分区行的宽度)。
-func (a *App) morePanelWidth(c *ui.Context) float32 {
+func (a *App) morePanelWidth() float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW, _ := c.Size()
 	w := winW - 2*14 // 分区栏面板的左右 padding
 	if w > morePanelMaxW {
@@ -621,14 +677,12 @@ func (a *App) morePanelWidth(c *ui.Context) float32 {
 	return w
 }
 
-func (a *App) morePanel(c *ui.Context, w float32) {
+func (a *App) morePanel(w float32) {
 	cats := a.currentCategories()
 
-	ui.Row(c).Padding(0, 4, 10, 4).Gap(10).AlignItems(ui.Baseline).Children(func() {
-		ui.Text(c, a.currentGroup().Name).FontSize(theme.TextMD).
-			FontWeight(600).TextColor(theme.TextPrimary).Grow(1)
-		ui.Text(c, fmt.Sprintf("%d 个分区", len(cats))).FontSize(theme.Text2XS).
-			TextColor(theme.TextTertiary)
+	ui.Row().Style(style.Padding(0, 4, 10, 4), style.Gap(10), style.Align(style.Baseline)).Children(func() {
+		ui.Text(a.currentGroup().Name).Style(style.FontSize(theme.TextMD), style.FontWeight(600), style.TextColor(theme.TextPrimary), style.Grow(1))
+		ui.Textf("%d 个分区", len(cats)).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.TextTertiary))
 	})
 
 	inner := w - 2*16 // 浮层自身的 padding
@@ -636,36 +690,43 @@ func (a *App) morePanel(c *ui.Context, w float32) {
 	if cols < 1 {
 		cols = 1
 	}
-	ui.Scroll(c).MaxHeight(morePanelMaxH).Children(func() {
-		ui.Grid(c).Columns(cols).Gap(moreItemGap).Children(func() {
+	ui.ScrollView().Style(style.MaxHeight(morePanelMaxH)).Children(func() {
+		// TODO(mygo 1.0): .Columns(cols) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Columns(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(moreItemGap)).Children(func() {
 			for i, name := range cats {
-				a.morePanelItem(c, i, name)
+				a.morePanelItem(i, name)
 			}
 		})
 	})
 }
 
-func (a *App) morePanelItem(c *ui.Context, i int, name string) {
+func (a *App) morePanelItem(i int, name string) {
 	active := i == a.CategoryIndex
-	item := ui.Box(c).Height(moreItemH).Padding(0, 10, 0, 10).
-		Radius(theme.RadiusXS).Center().Cursor(ui.CursorPointer).
+	item := ui.Box().Style(style.Height(moreItemH), style.Padding(0, 10, 0, 10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分类:" + name)
 	if active {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		item.Background(theme.Accent)
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		item.Background(hoverSurface(item, "more-item-bg", item.Hovered(), theme.FillQuaternary))
 	}
-	if item.Clicked() {
+	item.OnClick(func() {
 		a.selectCategory(i)
-	}
+	})
 	item.Children(func() {
-		txt := ui.Text(c, name).FontSize(theme.TextSM).SingleLine()
+		txt := ui.Text(name).Style(style.FontSize(theme.TextSM), style.SingleLine(true))
 		rest, on := theme.TextSecondary, theme.TextPrimary
 		if active {
 			rest, on = theme.AccentText, theme.AccentText
 		}
+		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		txt.FontWeight(500).TextColor(hoverInk(item, "more-item-ink", item.Hovered(), rest, on))
 		if active {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(600)
 		}
 	})
@@ -673,19 +734,23 @@ func (a *App) morePanelItem(c *ui.Context, i int, name string) {
 
 // subscribeButton 是二级分区行右侧的订阅入口。
 // 未订阅：1px 描边 + accent-ink 字；已订阅：accent 实底 + accent-text 字。
-func (a *App) subscribeButton(c *ui.Context) {
+func (a *App) subscribeButton() {
 	subscribed := a.subscribed()
-	btn := ui.Row(c).Height(chipH).Padding(0, 13, 0, 13).Gap(6).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).Label("订阅分区")
+	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("订阅分区")
 	if subscribed {
-		btn.Background(theme.Accent).Border(1, ui.Transparent)
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		btn.Background(theme.Accent).Border(1, style.Transparent)
 	} else {
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		btn.Background(hoverSurface(btn, "subscribe-bg", btn.Hovered(), theme.AccentSoft)).
 			Border(1, hoverInk(btn, "subscribe-border", btn.Hovered(), theme.BorderFunctional, theme.AccentInk))
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		a.toggleSubscribe()
-	}
+	})
 
 	col := theme.AccentInk
 	if subscribed {
@@ -696,13 +761,15 @@ func (a *App) subscribeButton(c *ui.Context) {
 		ico, label = iconCheck, "已订阅"
 	}
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(13).TextColor(col)
-		ui.Text(c, label).FontSize(theme.TextSM).FontWeight(600).TextColor(col)
+		ui.Icon(ico).Style(style.FontSize(13), style.TextColor(col))
+		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
 	})
 }
 
 // textWidth 量一段文字在给定字号 / 字重下的宽度，用于复刻 DOM 的溢出判断。
-func textWidth(c *ui.Context, s string, size, weight float32) float32 {
-	w, _ := c.MeasureText(0, ui.Span{Text: s, Size: size, Weight: int(weight)})
+func textWidth(s string, size, weight float32) float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	w, _ := c.MeasureText(0, ui.Span{Text: s, Style: style.Of(style.FontSize(size), style.FontWeight(style.Weight(int(weight))))})
 	return w
 }

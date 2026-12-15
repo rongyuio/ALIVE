@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -14,16 +15,18 @@ import (
 //
 // MyGo 自带的 Spinner 是十二根辐条那种（AppKit 风格），和这个不是一套，
 // 所以这里自己画。Path 没有弧线原语，用每象限一段三次贝塞尔逼近。
-func spinner(c *ui.Context, size float32) ui.Element {
-	return spinnerTint(c, size, theme.Accent)
+func spinner(size float32) ui.Element {
+	return spinnerTint(size, theme.Accent)
 }
 
 // spinPeriod 是一圈的时间。
 const spinPeriod = 1400 * time.Millisecond
 
 // spinnerTint 是指定弧色的圆环，用于需要更安静的地方（比如封面占位）。
-func spinnerTint(c *ui.Context, size float32, base ui.Color) ui.Element {
-	el := ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1)
+func spinnerTint(size float32, base s.Color) ui.Element {
+	c := ui.Current()
+	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress).Range(0, 1, -1)
+	// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 	el.Loop("spin", spinPeriod, ui.Linear)
 	phase := float32(c.Now().UnixNano()%int64(spinPeriod)) / float32(spinPeriod)
 	reduce := c.Preferences().ReduceMotion

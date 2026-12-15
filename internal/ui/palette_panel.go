@@ -1,6 +1,7 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -17,37 +18,47 @@ const (
 )
 
 // paletteButton 是工具组里的配色按钮：chromeH 见方，图标 + 右下角一枚当前强调色的小点。
-func (a *App) paletteButton(c *ui.Context) {
-	btn := ui.Box(c).Size(chromeH, chromeH).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label("配色面板")
+func (a *App) paletteButton() {
+	btn := ui.Box().Style(s.Width(chromeH), s.Height(chromeH), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("配色面板")
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := btn.Hovered()
 	if a.PaletteOpen || hovered {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.FillTertiary)
 	}
-	if btn.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.PaletteOpen = !a.PaletteOpen
-	}
+	})
 	btn.Children(func() {
 		col := theme.TextSecondary
 		if a.PaletteOpen || hovered {
 			col = theme.TextPrimary
 		}
-		ui.Icon(c, iconPalette).FontSize(18).TextColor(col)
+		ui.Icon(iconPalette).Style(s.FontSize(18), s.TextColor(col))
 
 		// 小色点：用 1.5px 的地面色描边充当 box-shadow 的那圈隔离
-		ui.Box(c).Absolute().Right(9).Bottom(8).Size(6, 6).Radius(theme.RadiusFull).
-			Background(theme.Accent).Border(1.5, theme.BgPrimary)
+		ui.Box().Style(s.Position(s.Absolute), s.Right(9), s.Bottom(8), s.Width(6), s.Height(6), s.Radius(theme.RadiusFull), s.Background(theme.Accent), s.BorderWidth(1.5), s.BorderColor(theme.BgPrimary))
 	})
 
-	ui.PopoverBase(c, btn, &a.PaletteOpen, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.PaletteOpen in a *ui.Signal and pass it
+	ui.PopoverBase(btn, &a.PaletteOpen, func(panel ui.Element) {
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(palettePanelW).Padding(12).Radius(theme.RadiusXL).
 			Background(theme.BgElevated).Border(1, theme.Border).
 			Label("配色浮层").
 			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.85)
 			Shadow(0, 38, 72, -30, theme.ShadowModal).Shadow(0, 6, 16, 0, theme.ShadowContact).
 			Margin(10, 0, 0, 0).
-			AttachTo(btn, ui.AnchorBottomRight, ui.AnchorTopRight)
-		a.palettePanel(c)
+			AttachTo(btn, s.AnchorBottomRight, s.AnchorTopRight)
+		a.palettePanel()
 	})
 }
 
@@ -108,22 +119,21 @@ func (a *App) syncThemeMode(systemDark bool) {
 //
 // 布局：352 宽、两列、每格上方一条三色预览带，
 // 下面写配色名和明暗；选中项用强调色描边 + 右上角一枚勾。
-func (a *App) palettePanel(c *ui.Context) {
+func (a *App) palettePanel() {
 	dark := theme.Current().Dark
 
-	ui.Column(c).Gap(10).Children(func() {
+	ui.Column().Style(s.Gap(10)).Children(func() {
 		// ---- 标题行：左边标题，右边夜 / 日 / 跟随系统
-		ui.Row(c).Padding(2, 4, 8, 4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "主题配色").FontSize(theme.TextSM).FontWeight(600).
-				TextColor(theme.TextPrimary)
-			ui.Box(c).Grow(1)
-			a.themeModeButton(c)
+		ui.Row().Style(s.Padding(2, 4, 8, 4), s.Align(s.Center)).Children(func() {
+			ui.Text("主题配色").Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary))
+			ui.Box().Style(s.Grow(1))
+			a.themeModeButton()
 		})
 
 		// ---- 两列配色格：只列当前这一侧的三套，日夜由上面的按钮决定
-		ui.Grid(c).Width(palettePanelW - 24).Columns(2).Gap(6).Children(func() {
+		ui.Box().Style(s.Width(palettePanelW-24), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(6)).Children(func() {
 			for _, p := range theme.Side(dark) {
-				a.paletteItem(c, p)
+				a.paletteItem(p)
 			}
 		})
 	})
@@ -134,25 +144,29 @@ func (a *App) palettePanel(c *ui.Context) {
 //
 // 三个状态各占一个按钮会挤掉标题、而且三种选择本来就是同一件事的三种取值，
 // 圆形按钮 + 图标更像一个开关，不用读字。
-func (a *App) themeModeButton(c *ui.Context) {
+func (a *App) themeModeButton() {
 	icon, label := themeModeIcon(a.ThemeMode)
-	btn := ui.Box(c).Size(26, 26).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).
+	btn := ui.Box().Style(s.Width(26), s.Height(26), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Label("配色模式 " + label).
 		Tooltip("配色模式：" + label + "（点击切换）")
 	// 常态就有底：这颗圆钮坐在 SurfaceChrome 托盘里，透明着只剩一个图标。
 	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurfaceRest(btn, "palette-mode-bg", btn.Hovered(),
 		theme.FillQuaternary, theme.FillTertiary))
-	if btn.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.ThemeMode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.ThemeMode = themeModeNext(a.ThemeMode)
 		// 立即按新选择换到同色系的另一半，面板里的格子跟着换。
 		a.syncThemeMode(a.systemDark)
 		a.markDirty()
-	}
+	})
 	btn.Children(func() {
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		col := hoverInk(btn, "palette-mode-ink", btn.Hovered(), theme.TextSecondary, theme.TextPrimary)
-		ui.Icon(c, icon).FontSize(15).TextColor(col)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon).Style(s.FontSize(15), s.TextColor(col))
 	})
 }
 
@@ -181,46 +195,52 @@ func themeModeIcon(mode string) (*ui.SVG, string) {
 }
 
 // paletteItem 是配色面板里的一格。
-func (a *App) paletteItem(c *ui.Context, p *theme.Palette) {
+func (a *App) paletteItem(p *theme.Palette) {
 	active := p.ID == a.PaletteID
 
-	item := ui.Column(c).Width((palettePanelW-24-6)/2).Gap(6).Padding(7).
-		Radius(theme.RadiusMD).
-		Border(1, ui.Transparent).Cursor(ui.CursorPointer).Label("配色:" + p.Name)
+	item := ui.Column().Style(s.Width((palettePanelW-24-6)/2), s.Gap(6), s.Padding(7), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Cursor(s.CursorPointer)).Label("配色:" + p.Name)
 	if active {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		item.Border(1, theme.AccentLine).Background(theme.FillTertiary)
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		item.BorderColor(theme.BorderStrong).Background(hoverSurfaceRest(item, "palette-item-bg",
 			item.Hovered(), theme.FillQuaternary, theme.FillTertiary))
 	}
-	if item.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.PaletteID, a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	item.OnClick(func() {
 		a.PaletteID = p.ID
 		a.PaletteOpen = false
 		a.markDirty()
-	}
+	})
 
 	item.Children(func() {
 		// 三色预览带：地 / 文字 / 强调色，等分
-		swatch := ui.Row(c).Height(30).Radius(7)
+		swatch := ui.Row().Style(s.Height(30), s.Radius(7))
+		// TODO(mygo 1.0): ClipInset is an attribute now: s.ClipInset(s.Inset{Top, Right, Bottom, Left})
 		swatch.ClipInset(0, 0, 0, 0, 7)
 		swatch.Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, hex := range p.Swatch {
-				ui.Box(c).Grow(1).Height(30).Background(theme.HexColor(hex))
+				// TODO(mygo 1.0): .Background(theme.HexColor(hex)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Grow(1), s.Height(30), s.Background(theme.HexColor(hex)))
 			}
 		})
 
-		ui.Column(c).Gap(1).Children(func() {
+		ui.Column().Style(s.Gap(1)).Children(func() {
 			// 只留配色名：深浅由上面的圆形按钮决定，说明文字在面板宽度里
 			// 只会折成两行，压住下一格。
-			ui.Text(c, p.Name).FontSize(theme.TextXS).FontWeight(600).
-				SingleLine().TextColor(theme.TextPrimary)
+			ui.Text(p.Name).Style(s.FontSize(theme.TextXS), s.FontWeight(600), s.SingleLine(true), s.TextColor(theme.TextPrimary))
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if active {
-			badge := ui.Box(c).Absolute().Top(11).Right(11).Size(18, 18).Radius(9).
-				Background(theme.Accent).Center()
+			badge := ui.Box().Style(s.Position(s.Absolute), s.Top(11), s.Right(11), s.Width(18), s.Height(18), s.Radius(9), s.Background(theme.Accent), s.Align(s.Center), s.Justify(s.Center))
 			badge.Children(func() {
-				ui.Icon(c, iconCheck).FontSize(10).TextColor(theme.AccentText)
+				ui.Icon(iconCheck).Style(s.FontSize(10), s.TextColor(theme.AccentText))
 			})
 		}
 	})

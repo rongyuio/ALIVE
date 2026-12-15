@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"alive/internal/live"
 	"alive/internal/theme"
@@ -89,17 +89,17 @@ var (
 const badgeAlpha = 0.6
 
 // colorFromHex 把 #RRGGBB 转成 ui.Color；空串返回零值（表示没有配色）。
-func colorFromHex(hex string) ui.Color {
+func colorFromHex(hex string) s.Color {
 	if hex == "" {
-		return ui.Color{}
+		return s.Color{}
 	}
 	return theme.HexColor(hex)
 }
 
 // levelChipColor 返回用户等级胶囊的底色；零值表示没有对应规则，用中性胶囊。
-func levelChipColor(platform live.Platform, level int) ui.Color {
+func levelChipColor(platform live.Platform, level int) s.Color {
 	if level <= 0 {
-		return ui.Color{}
+		return s.Color{}
 	}
 	dark := theme.Current().Dark
 	switch platform {
@@ -115,7 +115,7 @@ func levelChipColor(platform live.Platform, level int) ui.Color {
 	case live.Huya:
 		return colorFromHex(pickTier(level, huyaLevelTiers))
 	}
-	return ui.Color{}
+	return s.Color{}
 }
 
 // medalChipColors 返回粉丝牌胶囊的底色；零值表示用中性胶囊。
@@ -123,9 +123,9 @@ func levelChipColor(platform live.Platform, level int) ui.Color {
 // B 站的勋章色由协议直接下发（v2 配色自带 alpha，如 #3FB4F699 就是网页端
 // 那块 60% 的牌子），start/end 不同时按平台的 45° 渐变画；其余平台按牌子
 // 等级查表。
-func medalChipColors(d danmuLine) (bg, bgEnd ui.Color) {
+func medalChipColors(d danmuLine) (bg, bgEnd s.Color) {
 	if d.Medal.Name == "" {
-		return ui.Color{}, ui.Color{}
+		return s.Color{}, s.Color{}
 	}
 	if d.Medal.Color != "" {
 		bg = medalHexColor(d.Medal.Color)
@@ -136,20 +136,20 @@ func medalChipColors(d danmuLine) (bg, bgEnd ui.Color) {
 	}
 	switch d.Platform {
 	case live.Douyu:
-		return colorFromHex(pickTier(d.Medal.Level, douyuMedalTiers)), ui.Color{}
+		return colorFromHex(pickTier(d.Medal.Level, douyuMedalTiers)), s.Color{}
 	case live.Douyin:
-		return colorFromHex(pickTier(d.Medal.Level, douyinMedalTiers)), ui.Color{}
+		return colorFromHex(pickTier(d.Medal.Level, douyinMedalTiers)), s.Color{}
 	case live.Huya:
-		return colorFromHex(pickTier(d.Medal.Level, huyaMedalTiers)), ui.Color{}
+		return colorFromHex(pickTier(d.Medal.Level, huyaMedalTiers)), s.Color{}
 	}
-	return ui.Color{}, ui.Color{}
+	return s.Color{}, s.Color{}
 }
 
 // medalHexColor 解析平台下发的牌子底色。
 //
 // #RRGGBB 没有 alpha，按网页端的 60% 补上；#RRGGBBAA 原样用（B 站 v2 的
 // 配色自带 0x99）。其它长度当没有配色——ui.Hex 遇到坏值会 panic。
-func medalHexColor(hex string) ui.Color {
+func medalHexColor(hex string) s.Color {
 	switch len(hex) {
 	case 7:
 		c := theme.HexColor(hex)
@@ -157,5 +157,5 @@ func medalHexColor(hex string) ui.Color {
 	case 9:
 		return theme.HexColor(hex)
 	}
-	return ui.Color{}
+	return s.Color{}
 }

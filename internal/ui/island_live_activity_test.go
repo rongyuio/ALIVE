@@ -117,8 +117,8 @@ func TestWallTileDoesNotReportStallWhileStageOwnsVideo(t *testing.T) {
 	sess := &roomSession{key: watchKey(room), room: room, stalled: true, loading: false}
 
 	a := newApp()
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.watchState(c, room, sess, nil, false)
+	tt := ui.NewTester(func() {
+		a.watchState(room, sess, nil, false)
 	}, 320, 180)
 	tt.Frame()
 	if tt.HasText("缓冲中") {
@@ -126,8 +126,8 @@ func TestWallTileDoesNotReportStallWhileStageOwnsVideo(t *testing.T) {
 	}
 
 	// 反过来：格子自己画的时候要报。
-	tt2 := ui.NewTester(func(c *ui.Context) {
-		a.watchState(c, room, sess, nil, true)
+	tt2 := ui.NewTester(func() {
+		a.watchState(room, sess, nil, true)
 	}, 320, 180)
 	tt2.Frame()
 	if !tt2.HasText("缓冲中") {
@@ -205,7 +205,7 @@ func TestWallTileAndIslandAgree(t *testing.T) {
 	if a.Router.Path() != routePlayer {
 		t.Fatalf("双击没有进播放页，停在 %s", a.Router.Path())
 	}
-	if a.Router.Transition != ui.TransitionNone {
+	if a.Router.Transition != ui.PageNone {
 		t.Errorf("墙格 → 播放页排成了 %v：这条路一律硬切", a.Router.Transition)
 	}
 	if a.activityKey() != key {

@@ -5,6 +5,7 @@ package ui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -24,7 +25,6 @@ import (
 // 判据是「平」和「等于卡片底」两件事，不是「亮度落在某个区间」：
 // 只要画了任何东西（色块、受光边、柔光），就至少有一条会红。
 func TestPendingCoverPaintsNothing(t *testing.T) {
-
 	for _, palette := range []string{"tech-day", "tech-night"} {
 		t.Run(palette, func(t *testing.T) {
 			applyPalette(t, palette)
@@ -60,9 +60,9 @@ func samplePendingCover(t *testing.T) [][3]uint8 {
 		Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题",
 		CoverURL: "https://example.invalid/never.jpg", Live: true,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Background(theme.BgPrimary).Padding(20).Children(func() {
-			Card(c, room, 280, false, func() {}, func() {}, func() {})
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.BgPrimary), s.Padding(20)).Children(func() {
+			Card(room, 280, false, func() {}, func() {}, func() {})
 		})
 	}, 400, 300)
 	tt.Frame()

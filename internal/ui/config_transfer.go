@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"alive/internal/theme"
 	"alive/internal/watch"
@@ -648,8 +648,9 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 }
 
 // rgbaColor 把文件里的 4 字节颜色装成 ui.Color。
-func rgbaColor(c [4]uint8) ui.Color {
-	return ui.Color{R: c[0], G: c[1], B: c[2], A: c[3]}
+func rgbaColor(c [4]uint8) style.Color {
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{R: c[0], G: c[1], B: c[2], A: c[3]}
 }
 
 // configCounts 是导出页要展示的本机条目数。

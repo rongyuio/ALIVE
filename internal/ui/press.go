@@ -1,6 +1,7 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -26,10 +27,10 @@ const pressDimAlpha float32 = 0.16
 // 的那一下反而落不到按钮上。
 //
 // radius 传控件自己的圆角，遮罩才不会在四角露出直边。
-func pressDim(c *ui.Context, down bool, radius float32) {
+func pressDim(down bool, radius float32) {
 	if !down {
 		return
 	}
-	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-		Radius(radius).Background(theme.Black.Alpha(pressDimAlpha)).PassThrough()
+	// TODO(mygo 1.0): .Background(theme.Black.Alpha(pressDimAlpha)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Radius(radius), s.Background(theme.Black.Alpha(pressDimAlpha))).PassThrough(true)
 }

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"alive/internal/appdir"
 	"alive/internal/diag"
@@ -29,7 +29,7 @@ type danmuPrefs struct {
 	Colorful *bool `json:"colorful,omitempty"`
 }
 
-func colorBytes(c ui.Color) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
+func colorBytes(c style.Color) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
 
 // persisted 是落地到 appdir.User()/state.json 的 UI 状态。
 // （目录名由 mygo.App.Name() 定：正式版 %APPDATA%\ALIVE，go run 是 %APPDATA%\ALIVE Dev。）

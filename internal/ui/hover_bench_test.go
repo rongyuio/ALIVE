@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -27,16 +28,19 @@ var benchNames = func() []string {
 }()
 
 func BenchmarkHoverInBuild(b *testing.B) {
-	view := func(c *ui.Context) {
-		ui.List(c, nil, len(benchNames), func(i int) {
-			row := ui.Row(c).Height(28).Padding(4, 8)
+	view := func() {
+		ui.List(nil, len(benchNames), func(i int) {
+			row := ui.Row().Style(s.Height(28), s.Padding(4, 8))
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if row.Hovered() {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				row.Background(theme.FillTertiary)
 			} else {
-				row.Background(ui.Transparent)
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				row.Background(s.Transparent)
 			}
-			ui.Text(c, benchNames[i])
-		}).Grow(1)
+			ui.Text(benchNames[i])
+		}).Style(s.Grow(1))
 	}
 	tt := ui.NewTester(view, 800, 600)
 	tt.Frame()
@@ -48,16 +52,17 @@ func BenchmarkHoverInBuild(b *testing.B) {
 }
 
 func BenchmarkHoverInDraw(b *testing.B) {
-	view := func(c *ui.Context) {
-		ui.List(c, nil, len(benchNames), func(i int) {
-			row := ui.Row(c).Height(28).Padding(4, 8)
+	view := func() {
+		ui.List(nil, len(benchNames), func(i int) {
+			row := ui.Row().Style(s.Height(28), s.Padding(4, 8))
 			row.Draw(func(p *ui.Painter, r ui.Rect) {
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if row.Hovered() {
 					p.Fill(r, theme.FillTertiary, 0)
 				}
 			})
-			ui.Text(c, benchNames[i])
-		}).Grow(1)
+			ui.Text(benchNames[i])
+		}).Style(s.Grow(1))
 	}
 	tt := ui.NewTester(view, 800, 600)
 	tt.Frame()

@@ -53,8 +53,8 @@ func TestProfileStopLabelCountsDownInWallClock(t *testing.T) {
 	a.SyncBusy = true
 	a.SyncBusyAction = syncActProfile
 	a.ProfStarted = time.Now()
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.syncButton(c, syncActProfile, iconActivity, "30 秒性能剖析", false, func() {}, func() {})
+	tt := ui.NewTester(func() {
+		a.syncButton(syncActProfile, iconActivity, "30 秒性能剖析", false, func() {}, func() {})
 	}, 400, 120)
 	tt.Advance(time.Hour)
 	tt.Frame()

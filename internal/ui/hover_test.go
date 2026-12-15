@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -25,14 +26,14 @@ func pixelAt(img *image.RGBA, x, y int) (uint8, uint8, uint8) {
 // 元素外面——那会量到窗口底色，看着像"透明"，其实是测试写错了。
 func restPixel(t *testing.T, apply func(el ui.Element)) (uint8, uint8, uint8) {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		apply(ui.Box(c).Fill())
+	tt := ui.NewTester(func() {
+		apply(ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)))
 	}, 120, 80)
 	tt.Frame()
 	return pixelAt(tt.Image(), 60, 40)
 }
 
-func assertRestColor(t *testing.T, want ui.Color, apply func(el ui.Element)) {
+func assertRestColor(t *testing.T, want s.Color, apply func(el ui.Element)) {
 	t.Helper()
 	r, g, b := restPixel(t, apply)
 	if r != want.R || g != want.G || b != want.B {
@@ -42,12 +43,12 @@ func assertRestColor(t *testing.T, want ui.Color, apply func(el ui.Element)) {
 
 // restPixelOver 铺一层底再画控件，量合成后的中心像素：带 alpha 的底色
 // 必须按底下的颜色算，否则量出来的是"和窗口白合成"的结果，不是真实观感。
-func restPixelOver(t *testing.T, base ui.Color, apply func(el ui.Element)) [3]uint8 {
+func restPixelOver(t *testing.T, base s.Color, apply func(el ui.Element)) [3]uint8 {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		bg := ui.Box(c).Fill().Background(base)
+	tt := ui.NewTester(func() {
+		bg := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(base))
 		bg.Children(func() {
-			apply(ui.Box(c).Fill())
+			apply(ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)))
 		})
 	}, 120, 80)
 	tt.Frame()
@@ -56,7 +57,7 @@ func restPixelOver(t *testing.T, base ui.Color, apply func(el ui.Element)) [3]ui
 }
 
 // blend 是 c 叠在 base 上的合成结果，和渲染器一样按 alpha 线性混合。
-func blend(c, base ui.Color) [3]uint8 {
+func blend(c, base s.Color) [3]uint8 {
 	a := float32(c.A) / 255
 	mix := func(x, y uint8) uint8 {
 		return uint8(float32(x)*a + float32(y)*(1-a) + 0.5)
@@ -71,13 +72,14 @@ func blend(c, base ui.Color) [3]uint8 {
 // 和"没胶囊"，变异测试会放过它。
 func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 	got := restPixelOver(t, theme.MediaOverlayScrim, func(el ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Background(hoverSurfaceRest(el, "k", false,
 			theme.White, theme.MediaOverlayBtnHover))
 	})
 	want := blend(theme.White, theme.MediaOverlayScrim)
 	if got != want {
 		t.Errorf("常态底色合成后 %v，应为 %v（白胶囊丢了就是遮罩色 %v）",
-			got, want, blend(ui.Transparent, theme.MediaOverlayScrim))
+			got, want, blend(s.Transparent, theme.MediaOverlayScrim))
 	}
 }
 
@@ -88,13 +90,14 @@ func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 // 它实际铺在视频上（近黑），不是铺在白窗口上。合成式 c*a + base*(1-a)。
 func TestPlayerBackButtonKeepsCapsuleRest(t *testing.T) {
 	got := restPixelOver(t, theme.Black, func(el ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Background(hoverSurfaceRest(el, "k", false,
 			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))
 	})
 	want := blend(theme.MediaCapsuleBg, theme.Black)
 	if got != want {
 		t.Errorf("常态底色合成后 %v，应为 %v（胶囊底没画出来就是纯黑 %v）",
-			got, want, blend(ui.Transparent, theme.Black))
+			got, want, blend(s.Transparent, theme.Black))
 	}
 }
 
@@ -103,19 +106,21 @@ func TestPlayerBackButtonKeepsCapsuleRest(t *testing.T) {
 // 必须铺在墨底上量：白 5% 铺白底和"什么都没有"看不出区别，变异测试会放过它。
 func TestIslandCancelKeepsRest(t *testing.T) {
 	got := restPixelOver(t, theme.IslandInk, func(el ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Background(hoverSurfaceRest(el, "k", false,
 			theme.MediaRow, theme.MediaHair))
 	})
 	want := blend(theme.MediaRow, theme.IslandInk)
 	if got != want {
 		t.Errorf("常态底色合成后 %v，应为 %v（X 键丢了底就是墨色 %v）",
-			got, want, blend(ui.Transparent, theme.IslandInk))
+			got, want, blend(s.Transparent, theme.IslandInk))
 	}
 }
 
 // 「查看全部分区」是空态里的主入口，常态是品牌色。
 func TestEmptyClearButtonKeepsAccentRest(t *testing.T) {
 	assertRestColor(t, theme.Accent, func(el ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Background(hoverSurfaceRest(el, "k", false,
 			theme.Accent, theme.AccentHover))
 	})
@@ -126,6 +131,7 @@ func TestRetryAndLogoutKeepFillRest(t *testing.T) {
 	for _, name := range []string{"重试", "退出登录"} {
 		t.Run(name, func(t *testing.T) {
 			assertRestColor(t, theme.FillTertiary, func(el ui.Element) {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				el.Background(hoverSurfaceRest(el, "k", false,
 					theme.FillTertiary, theme.FillSecondary))
 			})
@@ -137,9 +143,11 @@ func TestRetryAndLogoutKeepFillRest(t *testing.T) {
 // 否则同步面板的主按钮「忙时实心、闲时透明」，是两种长相。
 func TestSyncPrimaryButtonSameInBothStates(t *testing.T) {
 	busyR, busyG, busyB := restPixel(t, func(el ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Background(theme.Accent) // 忙碌分支：直接赋值
 	})
 	idleR, idleG, idleB := restPixel(t, func(el ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Background(hoverSurfaceRest(el, "k", false, theme.Accent, theme.AccentHover))
 	})
 	if busyR != idleR || busyG != idleG || busyB != idleB {
@@ -153,10 +161,11 @@ func TestSyncPrimaryButtonSameInBothStates(t *testing.T) {
 func TestSelectedResultRowKeepsBackground(t *testing.T) {
 	draw := func(active bool) [3]uint8 {
 		return restPixelOver(t, theme.BgElevated, func(el ui.Element) {
-			rest := ui.Transparent
+			rest := s.Transparent
 			if active {
 				rest = theme.FillQuaternary
 			}
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			el.Background(hoverSurfaceRestOn(el, "k", false, !active, rest, theme.FillSecondary))
 		})
 	}
@@ -170,18 +179,18 @@ func TestSelectedResultRowKeepsBackground(t *testing.T) {
 	if sel != want {
 		t.Errorf("选中行是 %v，应为 FillQuaternary 合成后 %v", sel, want)
 	}
-	if unsel != blend(ui.Transparent, theme.BgElevated) {
-		t.Errorf("未选中行是 %v，应为面板底色 %v", unsel, blend(ui.Transparent, theme.BgElevated))
+	if unsel != blend(s.Transparent, theme.BgElevated) {
+		t.Errorf("未选中行是 %v，应为面板底色 %v", unsel, blend(s.Transparent, theme.BgElevated))
 	}
 }
 
 // hoverSurfaceRestOn 在 enabled=false 时必须始终取 rest：选中项不能被
 // 悬停层盖住（会盖掉它自己的滑块 / 选中色）。
 func TestRestOnIgnoresHoverWhenDisabled(t *testing.T) {
-	got := func(hovered bool) ui.Color {
-		var out ui.Color
-		tt := ui.NewTester(func(c *ui.Context) {
-			el := ui.Box(c).Fill()
+	got := func(hovered bool) s.Color {
+		var out s.Color
+		tt := ui.NewTester(func() {
+			el := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 			out = hoverSurfaceRestOn(el, "k", hovered, false, theme.FillTertiary, theme.FillSecondary)
 		}, 80, 80)
 		tt.Frame()
@@ -198,13 +207,13 @@ func TestRestOnIgnoresHoverWhenDisabled(t *testing.T) {
 
 // 常态透明的那一族（图标按钮、普通行）行为不变：不 hover 时就是透明。
 func TestTransparentRestUnchanged(t *testing.T) {
-	var out ui.Color
-	tt := ui.NewTester(func(c *ui.Context) {
-		el := ui.Box(c).Fill()
+	var out s.Color
+	tt := ui.NewTester(func() {
+		el := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 		out = hoverSurface(el, "k", false, theme.FillSecondary)
 	}, 80, 80)
 	tt.Frame()
-	if out != ui.Transparent {
+	if out != s.Transparent {
 		t.Errorf("常态透明的 hoverSurface 现在返回了 %v", out)
 	}
 }
@@ -216,9 +225,9 @@ func TestTransparentRestUnchanged(t *testing.T) {
 // 这一处上一轮全仓扫描漏掉了——base 那一行和 hover 那一行之间夹了
 // .Center().Cursor().Label() 一串调用，按「相邻行」扫是扫不到的。
 func TestWatchEmptyButtonKeepsBase(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		a := newApp()
-		a.watchEmptyBtn(c, "去关注列表", func() {})
+		a.watchEmptyBtn("去关注列表", func() {})
 	}, 300, 120)
 	tt.Frame()
 	btn, ok := tt.Find("去关注列表")

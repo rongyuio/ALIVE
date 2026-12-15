@@ -158,8 +158,8 @@ func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	a.watch.init()
 	a.watch.sessions[key] = s
 
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.watchTile(c, room, watch.Rect{X: 0, Y: 0, W: 320, H: 180})
+	tt := ui.NewTesterWith(func() {
+		a.watchTile(room, watch.Rect{X: 0, Y: 0, W: 320, H: 180})
 	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 底栏只有 hover 时才吃输入。
@@ -228,8 +228,8 @@ func TestFailedEngineShowsStatusOnTile(t *testing.T) {
 		t.Fatal("前提不成立：播放器没有进入失败态")
 	}
 
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.watchState(c, room, s, p, true)
+	tt := ui.NewTesterWith(func() {
+		a.watchState(room, s, p, true)
 	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Frame()
 

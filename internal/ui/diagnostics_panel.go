@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/applog"
@@ -58,28 +59,27 @@ type diagGroup struct {
 // 它不读 state.json、不读登录态；只打包日志、最近事件、崩溃/卡死现场、
 // 环境指纹和指标。顺序是「状态 → 动作 → 结果」：用户先看清现在什么样，
 // 再决定导不导，导出后的产物就在正下方，带复制路径和定位。
-func (a *App) syncDiagBody(c *ui.Context) {
-	ui.Column(c).Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4).
-		Gap(theme.Space3).Children(func() {
-		a.syncHint(c, "导出日志、最近事件、崩溃/卡死现场、环境指纹和指标。不包含登录态和 state.json。")
+func (a *App) syncDiagBody() {
+	ui.Column().Style(style.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), style.Gap(theme.Space3)).Children(func() {
+		a.syncHint("导出日志、最近事件、崩溃/卡死现场、环境指纹和指标。不包含登录态和 state.json。")
 
-		a.updateLine(c)
+		a.updateLine()
 
-		a.diagCard(c)
+		a.diagCard()
 
-		ui.Row(c).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(theme.Space2), style.Align(style.Center)).Children(func() {
 			if !a.DiagEmpty {
-				a.diagTextAction(c, "复制摘要", func() {
+				a.diagTextAction("复制摘要", func() {
 					mygo.Clipboard.WriteText(a.diagText())
 					a.toastTone("诊断摘要已复制", toastSuccess)
 				})
 			}
-			ui.Box(c).Grow(1)
-			a.syncButton(c, syncActProfile, iconActivity, "30 秒性能剖析", false, a.profileCPU, a.stopProfile)
-			a.syncButton(c, syncActExport, iconUpload, "导出诊断包", true, a.exportDiagnostics, nil)
+			ui.Box().Style(style.Grow(1))
+			a.syncButton(syncActProfile, iconActivity, "30 秒性能剖析", false, a.profileCPU, a.stopProfile)
+			a.syncButton(syncActExport, iconUpload, "导出诊断包", true, a.exportDiagnostics, nil)
 		})
 
-		a.diagResult(c)
+		a.diagResult()
 	})
 }
 
@@ -87,40 +87,37 @@ func (a *App) syncDiagBody(c *ui.Context) {
 //
 // 全零时整块压成一句话。冷启动的截图原来是一屏「—」和「0」，看起来像坏了；
 // 那五行只是还没开始播。
-func (a *App) diagCard(c *ui.Context) {
-	ui.Column(c).Gap(theme.Space2).Padding(8, 12, 10, 12).Radius(theme.RadiusMD).
-		Background(theme.FillQuaternary).Children(func() {
-		ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "本次运行").FontSize(theme.Text2XS).FontWeight(600).
-				TextColor(theme.TextMeta).Grow(1)
-			a.diagTextAction(c, "刷新指标", func() {
+func (a *App) diagCard() {
+	ui.Column().Style(style.Gap(theme.Space2), style.Padding(8, 12, 10, 12), style.Radius(theme.RadiusMD), style.Background(theme.FillQuaternary)).Children(func() {
+		ui.Row().Style(style.Height(20), style.Align(style.Center)).Children(func() {
+			ui.Text("本次运行").Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.TextMeta), style.Grow(1))
+			a.diagTextAction("刷新指标", func() {
 				a.DiagGroups, a.DiagEmpty = diagnosticGroups()
 			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.DiagEmpty {
-			ui.Text(c, "还没有播放记录。导出包里仍然有环境指纹、日志和指标原始值。").
-				FontSize(theme.TextXS).TextColor(theme.TextMeta)
+			ui.Text("还没有播放记录。导出包里仍然有环境指纹、日志和指标原始值。").
+				Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextMeta))
 			return
 		}
 
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for gi, g := range a.DiagGroups {
 			if gi > 0 {
-				ui.Box(c).Height(theme.Space1)
+				ui.Box().Style(style.Height(theme.Space1))
 			}
 			// 组标题比行标签更深、更重：不然「播放页」读起来像又一行指标。
-			ui.Text(c, g.title).FontSize(theme.Text2XS).FontWeight(600).
-				TextColor(theme.TextSecondary)
+			ui.Text(g.title).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.TextSecondary))
 			for _, row := range g.rows {
-				ui.Row(c).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, row.label).FontSize(theme.TextXS).TextColor(theme.TextMeta).
-						Width(diagLabelW).SingleLine()
+				ui.Row().Style(style.Gap(theme.Space2), style.Align(style.Center)).Children(func() {
+					ui.Text(row.label).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextMeta), style.Width(diagLabelW), style.SingleLine(true))
 					col := theme.TextSecondary
 					if row.bad {
 						col = theme.DangerInk
 					}
-					ui.Text(c, row.value).FontSize(theme.TextXS).TextColor(col).
-						Grow(1).TextAlign(ui.End).SingleLine()
+					ui.Text(row.value).Style(style.FontSize(theme.TextXS), style.TextColor(col), style.Grow(1), style.TextAlign(style.End), style.SingleLine(true))
 				})
 			}
 		}
@@ -130,29 +127,33 @@ func (a *App) diagCard(c *ui.Context) {
 // diagTextAction 是卡内的次级文字动作（刷新指标、复制摘要）。
 //
 // 自绘控件三件套：Label 跟屏幕文字一致、指针光标、Clicked 写在链上。
-func (a *App) diagTextAction(c *ui.Context, label string, on func()) {
-	btn := ui.Box(c).Height(20).Padding(0, 4, 0, 4).Radius(theme.RadiusXS).
-		Center().Cursor(ui.CursorPointer).Label(label)
+func (a *App) diagTextAction(label string, on func()) {
+	btn := ui.Box().Style(style.Height(20), style.Padding(0, 4, 0, 4), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	col := hoverInk(btn, "diag-text-ink", btn.Hovered(), theme.TextMeta, theme.TextPrimary)
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(theme.Text2XS).FontWeight(600).TextColor(col)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(col))
 	})
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
 }
 
 // diagIconAction 是结果条右侧的圆形图标动作（复制路径、打开所在文件夹）。
-func (a *App) diagIconAction(c *ui.Context, ico *ui.SVG, label string, on func()) {
-	btn := ui.Box(c).Size(24, 24).Radius(theme.RadiusFull).Center().
-		Cursor(ui.CursorPointer).Label(label)
+func (a *App) diagIconAction(ico *ui.SVG, label string, on func()) {
+	btn := ui.Box().Style(style.Width(24), style.Height(24), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	col := hoverInk(btn, "diag-act-ink", btn.Hovered(), theme.AccentInk, theme.TextPrimary)
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurface(btn, "diag-act-bg", btn.Hovered(), theme.AccentSoft))
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(14).TextColor(col)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(ico).Style(style.FontSize(14), style.TextColor(col))
 	})
 }
 
@@ -164,26 +165,32 @@ func (a *App) diagIconAction(c *ui.Context, ico *ui.SVG, label string, on func()
 //
 // 和导入页的 syncFeedback 分开：诊断的产物是文件，结果条要让用户下一步就能
 // 拿到它——复制完整路径、在资源管理器里选中——而不是自己去日志目录翻。
-func (a *App) diagResult(c *ui.Context) {
-	row := ui.Row(c).Gap(8).AlignItems(ui.Center)
+func (a *App) diagResult() {
+	row := ui.Row().Style(style.Gap(8), style.Align(style.Center))
 	// 只有「已写出」是一条带底色的结果条；空、进行中、错误都不铺底。
 	notice := a.SyncError == "" && !a.SyncBusy && a.SyncNotice != ""
 	if notice {
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		row.Height(28).Padding(0, 10, 0, 6).Radius(theme.RadiusMD).
 			Background(theme.AccentSofter).Border(1, theme.AccentSoft)
 	} else {
 		// 空 / 进行中 / 错误也占住这 28：只有「已写出」那条换的是底色，
 		// 高度四个状态一样，居中的模态才不动。
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		row.Height(28)
 	}
 	row.Children(func() {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case a.SyncError != "":
 			// 错误文案带系统给的路径和原因，一行放不下：截中间，两头都留着
 			// （「谁失败」在前，「为什么」在后）。放开换行会顶破这 28 的高度。
-			ui.Icon(c, iconAlert).FontSize(14).TextColor(theme.DangerInk)
-			ui.Text(c, a.SyncError).FontSize(theme.TextXS).TextColor(theme.DangerInk).
-				Grow(1).SingleLine().TruncateMiddle()
+			ui.Icon(iconAlert).Style(style.FontSize(14), style.TextColor(theme.DangerInk))
+			ui.Text(a.SyncError).Style(style.FontSize(theme.TextXS), style.TextColor(theme.DangerInk), style.Grow(1), style.SingleLine(true)).TruncateMiddle()
 
 		case a.SyncBusy && a.SyncBusyAction != syncActImport:
 			// 进行中也占住这一行：用户点完就知道在等什么、等多久。
@@ -191,19 +198,18 @@ func (a *App) diagResult(c *ui.Context) {
 			if a.SyncBusyAction == syncActProfile {
 				label = "正在剖析 30 秒样本…"
 			}
-			ui.Icon(c, iconSync).FontSize(14).TextColor(theme.TextTertiary)
-			ui.Text(c, label).FontSize(theme.TextXS).TextColor(theme.TextTertiary).Grow(1)
+			ui.Icon(iconSync).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
+			ui.Text(label).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextTertiary), style.Grow(1))
 
 		case a.SyncNotice != "":
-			ui.Icon(c, iconOkCircle).FontSize(15).TextColor(theme.AccentInk)
-			ui.Text(c, a.SyncNotice).FontSize(theme.TextXS).TextColor(theme.TextSecondary).
-				Grow(1).SingleLine().TruncateMiddle()
+			ui.Icon(iconOkCircle).Style(style.FontSize(15), style.TextColor(theme.AccentInk))
+			ui.Text(a.SyncNotice).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextSecondary), style.Grow(1), style.SingleLine(true)).TruncateMiddle()
 			if a.SyncPath != "" {
-				a.diagIconAction(c, iconCopy, "复制文件路径", func() {
+				a.diagIconAction(iconCopy, "复制文件路径", func() {
 					mygo.Clipboard.WriteText(a.SyncPath)
 					a.toastTone("已复制文件路径", toastSuccess)
 				})
-				a.diagIconAction(c, iconFolderOpen, "打开所在文件夹", func() {
+				a.diagIconAction(iconFolderOpen, "打开所在文件夹", func() {
 					if err := support.Reveal(a.SyncPath); err != nil {
 						a.toastTone(err.Error(), toastError)
 					}
@@ -358,14 +364,12 @@ func appVersionText() string {
 // 更新本身归 mygo 的更新插件：它在后台按天自己查一次，有新版本自己弹窗。
 // 这一行只是让用户能主动问一次，顺带告诉他现在跑的是哪一版——诊断页是
 // 顶栏那唯一一个应用级入口，版本属于这里。
-func (a *App) updateLine(c *ui.Context) {
-	ui.Row(c).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "版本").FontSize(theme.Text2XS).FontWeight(600).
-			TextColor(theme.TextMeta).Width(diagLabelW).SingleLine()
-		ui.Text(c, appVersionText()).FontSize(theme.TextXS).
-			TextColor(theme.TextSecondary).Grow(1).SingleLine()
+func (a *App) updateLine() {
+	ui.Row().Style(style.Gap(theme.Space2), style.Align(style.Center)).Children(func() {
+		ui.Text("版本").Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.TextMeta), style.Width(diagLabelW), style.SingleLine(true))
+		ui.Text(appVersionText()).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextSecondary), style.Grow(1), style.SingleLine(true))
 		if a.CheckUpdates != nil {
-			a.diagTextAction(c, "检查更新", a.CheckUpdates)
+			a.diagTextAction("检查更新", a.CheckUpdates)
 		}
 	})
 }

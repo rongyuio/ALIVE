@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -17,7 +18,7 @@ import (
 func TestPanelListKeySurvivesLogGrowth(t *testing.T) {
 	a := newApp()
 	a.DanmuLog = nil
-	tt := ui.NewTester(func(c *ui.Context) { a.danmuPanelList(c) }, 400, 600)
+	tt := ui.NewTester(func() { a.danmuPanelList() }, 400, 600)
 	tt.Frame() // 面板建一帧，装好 Key
 
 	// 面板不再重建的情况下日志变长：Key 必须读到新的那份，且不许越界。
@@ -121,4 +122,4 @@ func TestSuperChatColorsDropMalformedPlatformColor(t *testing.T) {
 
 // hexOf 把颜色写回 #RRGGBB。theme.HexOf 出的是小写，档位表写的是大写，
 // 比较时统一成大写。
-func hexOf(c ui.Color) string { return strings.ToUpper(theme.HexOf(c)) }
+func hexOf(c s.Color) string { return strings.ToUpper(theme.HexOf(c)) }

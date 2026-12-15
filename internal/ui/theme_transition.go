@@ -20,7 +20,8 @@ const (
 // 所以颜色从当前位置继续，不会跳回上一套的起点。
 //
 // 首帧和高对比开关变化直切：前者没有 from，后者是辅助功能设置。
-func (a *App) applyTheme(c *ui.Context, root ui.Element) {
+func (a *App) applyTheme(root ui.Element) {
+	c := ui.Current()
 	target := theme.Find(a.PaletteID)
 	if target == nil {
 		target = &theme.Palettes[0]
@@ -48,6 +49,7 @@ func (a *App) applyTheme(c *ui.Context, root ui.Element) {
 		a.themeActive = true
 		// AnimateTo 的新 key 首帧等于目标；先把同一个 key 钉到 0，
 		// 再从 0 走到 1。换目标时 from 已经是当前混合色，所以复位不可见。
+		// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
 		root.Jump(themeMixKey, 0)
 	}
 	if !a.themeActive {
@@ -58,6 +60,7 @@ func (a *App) applyTheme(c *ui.Context, root ui.Element) {
 	anim := theme.EaseOut(themeSwitchDur)
 	// 颜色交叉淡入不产生位移；reduced motion 下仍然做，不做硬切。
 	anim.NonMotion = true
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	t := root.AnimateTo(themeMixKey, 1, anim)
 	if t >= 1 {
 		theme.Show(target)

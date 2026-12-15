@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -102,7 +103,9 @@ func (a *App) onWatchWall() bool {
 // 源元素自己也会飞（third_party/mygo/ui/match.go:794）——那正是「点岛进
 // 直播间，岛自己也朝舞台飞」的机器层原因。画面在舞台与岛之间的搬运交给
 // 飞行层（surface_flight.go），岛只负责在原地收窄 / 展开自己的形状。
-func (a *App) Island(c *ui.Context) {
+func (a *App) Island() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW, _ := c.Size()
 	form := a.islandFormOf()
 	open := form == islandOpen
@@ -111,7 +114,7 @@ func (a *App) Island(c *ui.Context) {
 	// 首页不量：那时岛上没有主播信息，量出来也没人用。
 	openW := float32(theme.IslandW)
 	if open {
-		openW = islandPlayerContentW(c, a.current(), winW, islandButtonsW(showX))
+		openW = islandPlayerContentW(a.current(), winW, islandButtonsW(showX))
 	}
 
 	targetW := float32(theme.IslandW)
@@ -128,22 +131,26 @@ func (a *App) Island(c *ui.Context) {
 	// 头像、文字、留白）时，顶栏的 DragWindow 根本不在链里——顶栏正中就成了
 	// 拖不动、双击也不最大化的死区。根元素当拖窗目标，岛里的热区和按钮仍
 	// 是更深一层的命中目标，点击照常归它们；只有装饰层让位给拖窗。
-	island := ui.Box(c.Key("island")).Label("灵动岛").Absolute().Top(islandTop).
-		Height(theme.IslandH).Radius(theme.RadiusFull).DragWindow()
+	island := ui.Box().Key("island").Label("灵动岛").Style(style.Position(style.Absolute), style.Top(islandTop), style.Height(theme.IslandH), style.Radius(theme.RadiusFull)).DragWindow()
 
 	// 弹簧跑宽度：过冲是超出目标（岛比目标宽一点再回来），内容居中，
 	// 裁不到任何东西，回弹正是「灵动」的来源。
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	w := island.AnimateTo("island-w", targetW, ui.Snappy)
 	// 岛自己的左边缘也取整。宽度是亚像素的，Left 按 (winW-w)/2 每帧只挪
 	// 零点几像素；岛在窗口里不在整像素上，挂在上面的内容也跟着抖。取整
 	// 之后岛每次只挪一整像素。
 	x := roundDIP((winW - w) / 2)
+	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 	island.Width(w).Left(x)
 
 	// ---------- 投影：走主题的两级阶梯。
 	//
 	// 岛是唯一一直悬在内容上方的元素，影子必须像"离地几毫米"：一层散的
 	// 环境光加一层贴着边的接触影。
+	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	island.Shadow(0, 24, 56, -28, theme.ShadowModal).
 		Shadow(0, 4, 14, 0, theme.ShadowContact).
 		InsetShadow(0, 1, 0, 0, theme.IslandTopLight)
@@ -151,20 +158,18 @@ func (a *App) Island(c *ui.Context) {
 	island.Children(func() {
 		// 光面必须**每一帧都画**：它就是岛的墨底本身。不画的话岛就只剩
 		// body 那一块，边缘没有那圈流光。
-		a.islandGlow(c, theme.RadiusFull)
+		a.islandGlow(theme.RadiusFull)
 
 		// ---------- 本体：从环的内沿接上，和环做成兄弟节点
-		body := ui.Box(c).Absolute().Top(islandBodyInset).Left(islandBodyInset).
-			Right(islandBodyInset).Bottom(islandBodyInset).
-			Radius(theme.RadiusFull - islandBodyInset).
-			Background(theme.IslandInk)
+		body := ui.Box().Style(style.Position(style.Absolute), style.Top(islandBodyInset), style.Left(islandBodyInset), style.Right(islandBodyInset), style.Bottom(islandBodyInset), style.Radius(theme.RadiusFull-islandBodyInset), style.Background(theme.IslandInk))
+		// TODO(mygo 1.0): ClipInset is an attribute now: s.ClipInset(s.Inset{Top, Right, Bottom, Left})
 		body.ClipInset(0, 0, 0, 0, theme.RadiusFull-islandBodyInset)
 
 		body.Children(func() {
 			if open {
-				a.playerIsland(c, w)
+				a.playerIsland(w)
 			} else {
-				a.islandPill(c)
+				a.islandPill()
 			}
 		})
 	})
@@ -235,9 +240,11 @@ func islandButtonsW(showX bool) float32 {
 //
 // 文字交给 c.MeasureText 按真实字体量，而不是按字数估：中英文混排、
 // 平台名与 ID 数字的宽度差很多，估算会让岛两头多出或少掉一截空白。
-func islandPlayerContentW(c *ui.Context, s Streamer, winW, buttonsW float32) float32 {
-	titleW, _ := c.MeasureText(0, ui.Span{Text: s.Title, Size: theme.TextSM, Weight: 600})
-	metaW, _ := c.MeasureText(0, ui.Span{Text: islandPlayerMeta(s), Size: theme.Text2XS})
+func islandPlayerContentW(s Streamer, winW, buttonsW float32) float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+	titleW, _ := c.MeasureText(0, ui.Span{Text: s.Title, Style: style.Of(style.FontSize(theme.TextSM), style.FontWeight(600))})
+	metaW, _ := c.MeasureText(0, ui.Span{Text: islandPlayerMeta(s), Style: style.FontSize(theme.Text2XS)})
 	return islandPlayerWidth(titleW, metaW, winW, buttonsW)
 }
 
@@ -315,7 +322,7 @@ func islandPlayerMeta(s Streamer) string {
 //
 // 那颗 X 的动作只有一个——closeFocus；文案按这一下会得到什么走，见
 // islandCloseLabel。
-func (a *App) playerIsland(c *ui.Context, w float32) {
+func (a *App) playerIsland(w float32) {
 	s := a.current()
 
 	// 头像锚在**内容框左边**。位置和直径都取整到整数 DIP：亚像素坐标在
@@ -347,24 +354,24 @@ func (a *App) playerIsland(c *ui.Context, w float32) {
 	// ContentTransition：换台 / 换这一路时旧的两行淡出、新的淡入，而不是
 	// 硬换字。iPhone 上 Live Activity 更新内容就是这么走的（HIG：Animate
 	// layout changes，尽量保住已有布局、只让变化的元素动）。
-	text := ui.Column(c).Absolute().Top(0).Bottom(0).Left(textX).Width(textW).
-		Justify(ui.Center).Gap(2)
+	// TODO(mygo 1.0): .Width(textW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	text := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(textX), style.Width(textW), style.Justify(style.Center), style.Gap(2))
 	text.Children(func() {
-		ui.Text(c, s.Title).FontSize(theme.TextSM).FontWeight(600).
-			SingleLine().TextColor(theme.MediaText).LineHeight(1.3).
+		ui.Text(s.Title).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true), style.TextColor(theme.MediaText), style.LineHeight(1.3)).
 			ContentTransition(ui.ContentTransition{})
-		ui.Text(c, islandPlayerMeta(s)).
-			FontSize(theme.Text2XS).SingleLine().LineHeight(1.3).
-			TextColor(theme.MediaTextDim).
+		ui.Text(islandPlayerMeta(s)).
+			Style(style.FontSize(theme.Text2XS), style.SingleLine(true), style.LineHeight(1.3), style.TextColor(theme.MediaTextDim)).
 			ContentTransition(ui.ContentTransition{})
 	})
 
 	// 头像自己带名字：它是一颗独立的元素，测试和无障碍树都要能量到它
 	// （外面那层热区铺满内容区，宽度不说明任何事）。
-	avatar := ui.Box(c).Absolute().Left(avatarX).Top(avatarY).
-		Size(avatarD, avatarD).Shrink(0).Label("主播头像")
+	// TODO(mygo 1.0): .Left(avatarX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(avatarY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Size(avatarD) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	avatar := ui.Box().Style(style.Position(style.Absolute), style.Left(avatarX), style.Top(avatarY), style.Width(avatarD), style.Height(avatarD), style.NoShrink(true)).Label("主播头像")
 	avatar.Children(func() {
-		a.islandAvatar(c, s, avatarD)
+		a.islandAvatar(s, avatarD)
 	})
 
 	// 整块内容区是打开 / 收起这一路的热区，压在文字和头像之上。
@@ -378,12 +385,13 @@ func (a *App) playerIsland(c *ui.Context, w float32) {
 		if a.Router != nil && a.Router.Path() == routePlayer {
 			hitLabel = "收起到后台"
 		}
-		hit := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Cursor(ui.CursorPointer).Label(hitLabel)
+		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		hit.Background(hoverSurface(hit, "island-hit-bg", hit.Hovered(), theme.IslandHover))
-		if hit.Clicked() {
+		hit.OnClick(func() {
 			a.islandTap()
-		}
+		})
 	}
 
 	// X：同一个位置同一颗按钮，动作永远是「结束焦点」——closeFocus。
@@ -392,20 +400,25 @@ func (a *App) playerIsland(c *ui.Context, w float32) {
 	//	后台收听    结束这一路，岛回到时钟
 	// 文案按这一下会得到什么走，见 islandCloseLabel。
 	cancelLabel := a.islandCloseLabel()
-	cancel := ui.Box(c).Absolute().Left(cancelX).Top((islandContentH-islandPlayerFollowW)/2).
-		Size(islandPlayerFollowW, islandPlayerFollowW).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label(cancelLabel)
+	// TODO(mygo 1.0): .Left(cancelX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	cancel := ui.Box().Style(style.Position(style.Absolute), style.Left(cancelX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(cancelLabel)
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	cancel.Background(hoverSurfaceRest(cancel, "island-cancel-bg", cancel.Hovered(),
 		theme.MediaRow, theme.MediaHair)).
 		Border(1, theme.MediaRowLine)
+	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	cancel.BorderColor(hoverInk(cancel, "island-cancel-border", cancel.Hovered(), theme.MediaRowLine, theme.MediaHairStrong))
-	if cancel.Clicked() {
+	cancel.OnClick(func() {
 		a.islandClose()
-	}
+	})
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	cancelDown := cancel.Pressed()
 	cancel.Children(func() {
-		ui.Icon(c, iconX).FontSize(15).TextColor(theme.MediaText)
-		pressDim(c, cancelDown, theme.RadiusFull)
+		ui.Icon(iconX).Style(style.FontSize(15), style.TextColor(theme.MediaText))
+		pressDim(cancelDown, theme.RadiusFull)
 	})
 
 	// 关注：纯图标，不带文字。头像右下角那个绿点已经说明在播，这里
@@ -415,33 +428,38 @@ func (a *App) playerIsland(c *ui.Context, w float32) {
 	if followed {
 		label = "取消关注"
 	}
-	btn := ui.Box(c).Absolute().Left(followX).Top((islandContentH-islandPlayerFollowW)/2).
-		Size(islandPlayerFollowW, islandPlayerFollowW).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label(label)
+	// TODO(mygo 1.0): .Left(followX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	btn := ui.Box().Style(style.Position(style.Absolute), style.Left(followX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
 	if followed {
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.StatusOnline.Alpha(0.16)).
 			Border(1, theme.StatusOnline.Alpha(0.34))
 	} else {
 		// 岛是墨底，不能用相对地面推导的 Fill/Border：浅色主题里那是近白的
 		// 填充，白星压上去就没了。用「压在图上的墨」那一族。
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		btn.Background(hoverSurface(btn, "island-follow-bg", btn.Hovered(), theme.MediaHair)).
 			Border(1, hoverInk(btn, "island-follow-border", btn.Hovered(), theme.MediaRowLine, theme.MediaHairStrong))
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		a.toggleFollow(s)
-	}
+	})
 	col := theme.MediaText
 	if followed {
 		col = theme.StatusOnlineInk
 	}
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	followDown := btn.Pressed()
 	btn.Children(func() {
 		ico := iconStar
 		if followed {
 			ico = iconStarFilled
 		}
-		ui.Icon(c, ico).FontSize(15).TextColor(col)
-		pressDim(c, followDown, theme.RadiusFull)
+		ui.Icon(ico).Style(style.FontSize(15), style.TextColor(col))
+		pressDim(followDown, theme.RadiusFull)
 	})
 }
 
@@ -450,14 +468,14 @@ func (a *App) playerIsland(c *ui.Context, w float32) {
 // 绿点用 Left/Top 而不是 Right/Bottom：MyGo 里 Right 的基准在缩小后的
 // 祖先上会偏出去，Left/Top 从 padding box 左上角算起，size-d+1 就是
 // 右下角那一格。
-func (a *App) islandAvatar(c *ui.Context, s Streamer, size float32) {
-	if src := images.Avatar(c, s.AvatarURL); src != nil {
-		ui.Image(c, src).Size(size, size).Radius(size / 2).Fit(ui.Cover)
+func (a *App) islandAvatar(s Streamer, size float32) {
+	c := ui.Current()
+	if src := images.Avatar(s.AvatarURL); src != nil {
+		ui.Image(src).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(size/2))
 	} else {
-		ui.Box(c).Size(size, size).Radius(size / 2).
-			Background(ui.Oklch(0.42, 0.10, s.Hue+180)).Center().Children(func() {
-			ui.Text(c, initial(s.Name)).FontSize(size * 0.36).FontWeight(600).
-				TextColor(theme.MediaTextBody)
+		// TODO(mygo 1.0): .Background(style.Oklch(0.42, 0.10, s.Hue+180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(style.Oklch(0.42, 0.10, s.Hue+180)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(initial(s.Name)).Style(style.FontSize(size*0.36), style.FontWeight(600), style.TextColor(theme.MediaTextBody))
 		})
 	}
 	if !s.Live {
@@ -481,22 +499,25 @@ func (a *App) islandAvatar(c *ui.Context, s Streamer, size float32) {
 	ringSize := d + 4
 	ringLeft := size - d - 1
 	const ringKey = "island-live"
-	ring := ui.Box(c.Key(ringKey)).Absolute().
-		Left(ringLeft).Top(ringLeft).Size(ringSize, ringSize).
-		Radius(theme.RadiusFull).Border(2, theme.StatusOnline)
+	// TODO(mygo 1.0): .Left(ringLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(ringLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ring := ui.Box().Key(ringKey).Style(style.Position(style.Absolute), style.Left(ringLeft), style.Top(ringLeft), style.Width(ringSize), style.Height(ringSize), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline))
 	if c.Preferences().ReduceMotion {
 		// reduced motion 下关掉脉冲，只留静态绿点
-		ring.Opacity(0)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		ring.Style(ui.LiveOpacity(0))
 	} else {
 		// 相位用 Loop 驱动：这版 MyGo 的 Keyframes + RepeatForever 播完一次
 		// 就停在末值，环会扩满后透明，看起来只剩一颗绿点。
+		// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 		p := ring.Loop(ringKey+"-pulse", 2*time.Second, ui.Linear)
 		scale, alpha := livePulse(p)
+		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 		ring.Scale(scale, scale)
-		ring.Opacity(alpha)
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		ring.Style(ui.LiveOpacity(alpha))
 	}
-	ui.Box(c).Absolute().Left(size-d+1).Top(size-d+1).Size(d, d).Radius(d/2).
-		Background(theme.StatusOnline).Border(2, theme.IslandInk)
+	ui.Box().Style(style.Position(style.Absolute), style.Left(size-d+1), style.Top(size-d+1), style.Width(d), style.Height(d), style.Radius(d/2), style.Background(theme.StatusOnline), style.BorderWidth(2), style.BorderColor(theme.IslandInk))
 }
 
 // islandPill 是首页态：一枚 24 小时制的数字时钟，hover 不改变任何内容。
@@ -507,20 +528,22 @@ func (a *App) islandAvatar(c *ui.Context, s Streamer, size float32) {
 // 每一位数字各自一个裁剪窗，只有值变的那一位翻牌：旧数字向上滚出、
 // 新数字从下方滚入。秒位每秒翻一次，分位每 60 秒，时位每小时——
 // 整串一起动会显得整块在抖，逐位翻才是翻页钟的手感。
-func (a *App) islandPill(c *ui.Context) {
+func (a *App) islandPill() {
 	// 统一用 c.Now()：生产里就是系统时钟，Tester 里是它自己的时钟，
 	// 显示的秒数和「下一帧」的等待必须同一时基，否则测试里时间不走。
+	c := ui.Current()
 	now := c.Now()
 	next := time.Second - now.Sub(now.Truncate(time.Second))
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(next)
 
-	ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		h, m, sec := now.Hour(), now.Minute(), now.Second()
-		a.clockDigits(c, now, fmt.Sprintf("%02d", h), "h")
-		clockColon(c)
-		a.clockDigits(c, now, fmt.Sprintf("%02d", m), "m")
-		clockColon(c)
-		a.clockDigits(c, now, fmt.Sprintf("%02d", sec), "s")
+		a.clockDigits(now, fmt.Sprintf("%02d", h), "h")
+		clockColon()
+		a.clockDigits(now, fmt.Sprintf("%02d", m), "m")
+		clockColon()
+		a.clockDigits(now, fmt.Sprintf("%02d", sec), "s")
 	})
 }
 
@@ -547,16 +570,17 @@ const (
 const clockRollDur = 160 * time.Millisecond
 
 // clockDigits 画一组数字（两位或一位），每一位独立翻牌。
-func (a *App) clockDigits(c *ui.Context, now time.Time, text, slot string) {
+func (a *App) clockDigits(now time.Time, text, slot string) {
+	c := ui.Current()
 	for i := 0; i < len(text); i++ {
 		ch := text[i : i+1]
 		// 窗口自己在岛里垂直居中；里面的两层再用 Absolute 相对窗口定位。
-		ui.Box(c).Width(clockDigitW).Height(clockDigitH).ClipY().Children(func() {
+		ui.Box().Style(style.Width(clockDigitW), style.Height(clockDigitH), style.Overflow(style.ClipY)).Children(func() {
 			// 两层：旧数字向上滚出，新数字从下方滚入。只用一个文本做位移
 			// 看起来是「整块滑进来」，不是翻牌。
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if c.Preferences().ReduceMotion {
-				ui.Text(c, ch).Font(FontClock).FontSize(clockFontSize).
-					FontWeight(600).TextColor(theme.MediaText).SingleLine()
+				ui.Text(ch).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true))
 				return
 			}
 			// 进度直接用时间算，不走 Keyframes。
@@ -574,9 +598,8 @@ func (a *App) clockDigits(c *ui.Context, now time.Time, text, slot string) {
 			// 两层都垂直居中：窗口 26 比文本盒 21.4 高，贴 Top(0) 会偏上。
 			mid := (clockDigitH - clockTextH) / 2
 			// 新数字：从下方升到正中。
-			ui.Text(c, ch).Font(FontClock).FontSize(clockFontSize).
-				FontWeight(600).TextColor(theme.MediaText).SingleLine().
-				Absolute().Top(mid).Translate(0, d*clockDigitH)
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+			ui.Text(ch).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Translate(0, d*clockDigitH)
 			// 旧数字：从正中升出窗口上方。
 			// 必须是**上一个**时刻同一个槽位的真实字符，不是「当前字符减一」。
 			// ch-1 只在 9→0 时碰巧对；十位 5→0（每个整分钟）会把 5 画成 9，
@@ -591,9 +614,7 @@ func (a *App) clockDigits(c *ui.Context, now time.Time, text, slot string) {
 			default:
 				prev = clockDigitChar(p.Second(), i)
 			}
-			ui.Text(c, prev).Font(FontClock).FontSize(clockFontSize).
-				FontWeight(600).TextColor(theme.MediaText).SingleLine().
-				Absolute().Top(mid).Translate(0, (d-1)*clockDigitH)
+			ui.Text(prev).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Translate(0, (d-1)*clockDigitH)
 		})
 	}
 }
@@ -646,9 +667,8 @@ func clockRollProgress(now time.Time) float32 {
 //
 // 颜色压到三等灰：六位数字才是要读的东西，冒号只是分隔。同级白字时它和
 // 数字一起抢边缘，整条读起来更糊；压暗之后数字浮出来，视觉上也透气。
-func clockColon(c *ui.Context) {
-	ui.Text(c, ":").Font(FontClock).FontSize(clockFontSize).FontWeight(600).
-		TextColor(theme.MediaTextDim).SingleLine()
+func clockColon() {
+	ui.Text(":").Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaTextDim), style.SingleLine(true))
 }
 
 // islandGlow 画出整颗岛的面：墨底和 conic 流光由同一笔填色画出。
@@ -664,12 +684,10 @@ func clockColon(c *ui.Context) {
 //
 // 角速度不是匀速：头部快、尾部慢，回绕处速度连续，没有顿挫。reduced
 // motion 下不转，留一段固定的弧，光还在，只是不跑。
-func (a *App) islandGlow(c *ui.Context, r float32) {
+func (a *App) islandGlow(r float32) {
+	c := ui.Current()
 	radius := r - islandRingInset
-	ring := ui.Box(c).Absolute().
-		Top(islandRingInset).Left(islandRingInset).
-		Right(islandRingInset).Bottom(islandRingInset).
-		Radius(radius)
+	ring := ui.Box().Style(style.Position(style.Absolute), style.Top(islandRingInset), style.Left(islandRingInset), style.Right(islandRingInset), style.Bottom(islandRingInset), style.Radius(radius))
 
 	// 整颗岛的面在这一笔画完，但角度读在 Draw 里。
 	//

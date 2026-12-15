@@ -225,10 +225,11 @@ func TestPlatformSwitchUsesWarmCache(t *testing.T) {
 // 号上，list[first] 越界。框架的帧循环没有 recover，这一下是整个进程崩掉。
 func TestGridSurvivesListShrinkingUnderView(t *testing.T) {
 	a := newApp()
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	ls := &ui.ListState{}
 	list := convertRooms(roomsN(0, 400))
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.grid(c, list, ls, nil)
+	tt := ui.NewTesterWith(func() {
+		a.grid(list, ls, nil)
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 先滚到深处，让可见范围落在靠后的行号上。

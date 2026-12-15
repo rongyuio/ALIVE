@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -63,11 +64,11 @@ func (b rowBox) at(i int) (float32, float32) {
 }
 
 // measureRow 量一列纯文字的选项（一级分区）。maxW 为 0 表示不限宽。
-func measureRow(c *ui.Context, names []string, size, weight, padH, gap, maxW float32) rowBox {
+func measureRow(names []string, size, weight, padH, gap, maxW float32) rowBox {
 	b := rowBox{x: make([]float32, len(names)), w: make([]float32, len(names))}
 	var x float32
 	for i, n := range names {
-		w := textWidth(c, n, size, weight) + 2*padH
+		w := textWidth(n, size, weight) + 2*padH
 		if maxW > 0 && w > maxW {
 			w = maxW
 		}
@@ -78,11 +79,11 @@ func measureRow(c *ui.Context, names []string, size, weight, padH, gap, maxW flo
 }
 
 // measureChips 量一列胶囊选项（二级 / 三级分区）：多 2 的边框，有最大宽。
-func measureChips(c *ui.Context, names []string, size, weight, padH, gap, maxW float32) rowBox {
+func measureChips(names []string, size, weight, padH, gap, maxW float32) rowBox {
 	b := rowBox{x: make([]float32, len(names)), w: make([]float32, len(names))}
 	var x float32
 	for i, n := range names {
-		w := textWidth(c, n, size, weight) + 2*padH + 2
+		w := textWidth(n, size, weight) + 2*padH + 2
 		if maxW > 0 && w > maxW {
 			w = maxW
 		}
@@ -99,19 +100,23 @@ func measureChips(c *ui.Context, names []string, size, weight, padH, gap, maxW f
 // 弹簧会把它从上一个位置收回去，而不是凭空消失。
 //
 // key 在同一行里要唯一——三行分区共用一套组件，各自的 key 前缀不同。
-func slider(c *ui.Context, key string, box rowBox, index int, h, radius float32, bg ui.Color) ui.Element {
+func slider(key string, box rowBox, index int, h, radius float32, bg s.Color) ui.Element {
 	x, w := box.at(index)
 	// ZIndex(-1)：绝对定位的兄弟本来画在所有流元素之上，滑块会把选中项
 	// 的文字整块盖住。压到流元素下面，它就是一块底色。
-	el := ui.Box(c).Absolute().Top(0).Height(h).Radius(radius).Background(bg).ZIndex(-1)
+	el := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Height(h), s.Radius(radius), s.Background(bg), s.ZIndex(-1))
+	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	el.Left(el.AnimateTo(key+"-x", x, slideFor(box)))
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 	el.Width(el.AnimateTo(key+"-w", w, slideFor(box)))
 	// 索引越界（换了一组选项、还没选中任何一个）时收起来，别停在上一组的位置。
 	opacity := float32(1)
 	if w == 0 {
 		opacity = 0
 	}
-	el.Opacity(el.AnimateTo(key+"-o", opacity, theme.Slide()))
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	el.Style(ui.LiveOpacity(el.AnimateTo(key+"-o", opacity, theme.Slide())))
 	return el
 }
 

@@ -167,7 +167,7 @@ func TestEnterPlayerIsAHardCut(t *testing.T) {
 			if a.Router.Path() != routePlayer {
 				t.Fatalf("没有进播放页，停在 %s", a.Router.Path())
 			}
-			if a.Router.Transition != ui.TransitionNone {
+			if a.Router.Transition != ui.PageNone {
 				t.Errorf("进播放页排成了 %v：这条路不做页面过渡", a.Router.Transition)
 			}
 			// 第一帧就该是最终版面，不许有「摆位 / 飞行块」把它压在别处。
@@ -204,7 +204,7 @@ func TestLeavePlayerIsAHardCut(t *testing.T) {
 	if a.Router.Path() == routePlayer {
 		t.Fatal("收起没有离开播放页：退场被推迟了")
 	}
-	if a.Router.Transition != ui.TransitionNone {
+	if a.Router.Transition != ui.PageNone {
 		t.Errorf("收起排成了 %v：这条路不做页面过渡", a.Router.Transition)
 	}
 	// 焦点留着（后台收听），岛继续显示这一路。

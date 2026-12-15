@@ -45,7 +45,7 @@ func TestBufferingPillOnlyReadsObservation(t *testing.T) {
 
 	// 观测结果在，胶囊就画。
 	a.media.bufferingNow = true
-	tt := ui.NewTester(func(c *ui.Context) { a.bufferingPill(c) }, 400, 200)
+	tt := ui.NewTester(func() { a.bufferingPill() }, 400, 200)
 	tt.Frame()
 	if !tt.HasText("缓冲中") {
 		t.Fatal("观测为真时没画胶囊")
@@ -53,7 +53,7 @@ func TestBufferingPillOnlyReadsObservation(t *testing.T) {
 
 	// 观测结果不在，就不画。
 	a.media.bufferingNow = false
-	tt2 := ui.NewTester(func(c *ui.Context) { a.bufferingPill(c) }, 400, 200)
+	tt2 := ui.NewTester(func() { a.bufferingPill() }, 400, 200)
 	tt2.Frame()
 	if tt2.HasText("缓冲中") {
 		t.Error("观测为假时还画胶囊")
@@ -62,7 +62,7 @@ func TestBufferingPillOnlyReadsObservation(t *testing.T) {
 	// 构建本身不许改观测量。
 	before := a.media.lastPos
 	a.media.bufferingNow = true
-	tt3 := ui.NewTester(func(c *ui.Context) { a.bufferingPill(c) }, 400, 200)
+	tt3 := ui.NewTester(func() { a.bufferingPill() }, 400, 200)
 	tt3.Frame()
 	if a.media.lastPos != before {
 		t.Error("构建路径改了 lastPos：观测还在构建里")

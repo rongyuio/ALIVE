@@ -1,6 +1,7 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -28,8 +29,8 @@ import (
 //
 // 透明那一端用 ui.Transparent 而不是"不设置"：AnimateColor 需要两端都有值
 // 才能插值，缺席的那一端按透明算。
-func hoverSurface(el ui.Element, key string, hovered bool, on ui.Color) ui.Color {
-	return hoverSurfaceRestOn(el, key, hovered, true, ui.Transparent, on)
+func hoverSurface(el ui.Element, key string, hovered bool, on s.Color) s.Color {
+	return hoverSurfaceRestOn(el, key, hovered, true, s.Transparent, on)
 }
 
 // hoverSurfaceOn 是「只在条件成立时铺」的版本：选中项的底由滑块画，这里不铺，
@@ -45,16 +46,17 @@ func hoverSurface(el ui.Element, key string, hovered bool, on ui.Color) ui.Color
 //
 // 所以状态照喂（目标透明，淡出照跑），画出来的却是常量透明：一帧都不画。
 // 代价是那 250ms 里多跑几帧，而滑块本来也在跑。
-func hoverSurfaceOn(el ui.Element, key string, hovered, enabled bool, on ui.Color) ui.Color {
+func hoverSurfaceOn(el ui.Element, key string, hovered, enabled bool, on s.Color) s.Color {
 	if !enabled {
-		el.AnimateColor(key, ui.Transparent, theme.HoverInk())
-		return ui.Transparent
+		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
+		el.AnimateColor(key, s.Transparent, theme.HoverInk())
+		return s.Transparent
 	}
-	return hoverSurfaceRest(el, key, hovered, ui.Transparent, on)
+	return hoverSurfaceRest(el, key, hovered, s.Transparent, on)
 }
 
 // hoverSurfaceRest 是带常态色的版本：指针不在时 rest，经过时 on。
-func hoverSurfaceRest(el ui.Element, key string, hovered bool, rest, on ui.Color) ui.Color {
+func hoverSurfaceRest(el ui.Element, key string, hovered bool, rest, on s.Color) s.Color {
 	return hoverSurfaceRestOn(el, key, hovered, true, rest, on)
 }
 
@@ -62,11 +64,12 @@ func hoverSurfaceRest(el ui.Element, key string, hovered bool, rest, on ui.Color
 //
 // enabled 为假时始终取 rest：选中项不叠 hover 底（否则会盖住它自己的滑块／
 // 选中色），这是「结果列表里键盘 ↑↓ 选中的那一条」用的形态。
-func hoverSurfaceRestOn(el ui.Element, key string, hovered, enabled bool, rest, on ui.Color) ui.Color {
+func hoverSurfaceRestOn(el ui.Element, key string, hovered, enabled bool, rest, on s.Color) s.Color {
 	c := rest
 	if hovered && enabled {
 		c = on
 	}
+	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 	return el.AnimateColor(key, c, theme.HoverInk())
 }
 
@@ -74,10 +77,11 @@ func hoverSurfaceRestOn(el ui.Element, key string, hovered, enabled bool, rest, 
 //
 // 和 hoverSurface 同一族动效：同一枚控件上底色与字色必须同步，否则一半在弹、
 // 一半在跳。rest 是常态色，on 是悬停色。
-func hoverInk(el ui.Element, key string, hovered bool, rest, on ui.Color) ui.Color {
+func hoverInk(el ui.Element, key string, hovered bool, rest, on s.Color) s.Color {
 	c := rest
 	if hovered {
 		c = on
 	}
+	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 	return el.AnimateColor(key, c, theme.HoverInk())
 }

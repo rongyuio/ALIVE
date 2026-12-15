@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -22,26 +23,27 @@ import (
 // 它原来是灵动岛的展开面板（浮层）。浮层压在页面上、点外面就消失，
 // 放到顶栏做成一个 tab 之后它就是普通页面：和首页同一层级、同一套正文
 // padding，切过去看、切回来内容还在。
-func (a *App) FollowsPage(c *ui.Context) {
-	pad := a.bodyPadX(c)
-	ui.Column(c).Grow(1).Padding(0, pad, 0, pad).Gap(12).Children(func() {
-		a.followsPanel(c)
+func (a *App) FollowsPage() {
+	pad := a.bodyPadX()
+	// TODO(mygo 1.0): .Padding(pad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Grow(1), style.Padding(0, pad, 0, pad), style.Gap(12)).Children(func() {
+		a.followsPanel()
 		// 换分区就是换了一份列表，和首页换分区同一个语法：换代换 key，
 		// 新旧内容直接交换。分区面板留在原地，它是这一屏的边框。
 		//
 		// key 里带上当前一级分区：两级分区共用一份代次，序号在各层
 		// 各自从 0 起，只按代次换 key 的话，从「关注主播」的平台 0 切到
 		// 「订阅分区」的分区 0 会被当成同一块内容，不播进出。
-		feed := ui.Column(c.Key(navKey(followsFeedKind(a.FollowsSection), a.followsSeq))).
-			Grow(1)
+		feed := ui.Column().Key(navKey(followsFeedKind(a.FollowsSection), a.followsSeq)).
+			Style(style.Grow(1))
 		feed.Children(func() {
 			switch a.FollowsSection {
 			case followsSectionSubs:
-				a.subscribeFeed(c)
+				a.subscribeFeed()
 			case followsSectionWatch:
-				a.watchWall(c)
+				a.watchWall()
 			default:
-				a.followsGrid(c, a.followsList())
+				a.followsGrid(a.followsList())
 			}
 		})
 	})
@@ -171,21 +173,20 @@ func (a *App) moveFollowsSection(dragID, targetID string) {
 //
 // 外壳和首页的 categoryBar 同一块材质（RadiusXL + 受光边、不描边，
 // 三行之间 gap 10），这样从平台页切到关注页正文起点不跳。
-func (a *App) followsPanel(c *ui.Context) {
-	panel := ui.Column(c).Gap(10).Padding(12, 14, 14, 14).
-		Radius(theme.RadiusXL).
-		Background(theme.BgSecondary)
+func (a *App) followsPanel() {
+	panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	panel.Shadow(0, 1, 0, 0, theme.TopLight)
 
 	panel.Children(func() {
-		a.followsSectionRow(c)
+		a.followsSectionRow()
 		switch a.FollowsSection {
 		case followsSectionSubs:
-			a.subscribeRow(c)
+			a.subscribeRow()
 		case followsSectionWatch:
 			// 墙上不加常驻工具条：正在播谁由灵动岛承担。
 		default:
-			a.followsPlatformRow(c)
+			a.followsPlatformRow()
 		}
 	})
 }
@@ -197,7 +198,7 @@ func (a *App) followsPanel(c *ui.Context) {
 //
 // 搜索和刷新只属于「关注主播」：订阅分区那一屏是某个分区自己的房间列表，
 // 关注刷新不会改它，摆着只会让人以为按了会变。
-func (a *App) followsSectionRow(c *ui.Context) {
+func (a *App) followsSectionRow() {
 	order := a.followsSectionOrder()
 	names := make([]string, len(order))
 	selected := 0
@@ -208,24 +209,24 @@ func (a *App) followsSectionRow(c *ui.Context) {
 			selected = i
 		}
 	}
-	box := measureRow(c, names, groupFont, labelWeight, groupTabPadH, groupGap, 0)
+	box := measureRow(names, groupFont, labelWeight, groupTabPadH, groupGap, 0)
 	a.followsSectionBox = box
 
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Gap(groupGap).Children(func() {
-			slider(c, "follows-section-slide", box, selected,
+	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Gap(groupGap)).Children(func() {
+			slider("follows-section-slide", box, selected,
 				groupTabH, theme.RadiusMD, theme.AccentSoft)
 			for _, id := range order {
-				a.followsSectionTab(c, id)
+				a.followsSectionTab(id)
 			}
 		})
 
-		ui.Box(c).Grow(1)
+		ui.Box().Style(style.Grow(1))
 
 		// 悲鸣观测这一屏右侧不再挂任何开关：停不停由导航决定（进播放页不停、
 		// 离开墙才停），不交给用户选（2026-11-25 去掉「暂离时省流量」）。
 		if a.FollowsSection == followsSectionStreamers {
-			a.followsActions(c)
+			a.followsActions()
 		}
 	})
 }
@@ -243,25 +244,31 @@ func followDotKey(s Streamer) string {
 	return "live-" + s.Platform + "|" + s.RoomID + "|" + s.Name + "|" + s.Category
 }
 
-func (a *App) followsSectionTab(c *ui.Context, id string) {
+func (a *App) followsSectionTab(id string) {
 	section := followsSectionOf(id)
 	name := followsSectionNames[section]
 	selected := section == a.FollowsSection
-	tab := ui.Box(c).Height(groupTabH).
-		Padding(0, groupTabPadH, 0, groupTabPadH).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
+	tab := ui.Box().Style(style.Height(groupTabH), style.Padding(0, groupTabPadH, 0, groupTabPadH), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label(name)
 	// 选中项的底由滑块画，点下去的那一帧也不铺：这一帧滑块还在上一格，
 	// 留着这块底就是两层颜色一起在场（见 hoverSurfaceOn）。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	tab.Background(hoverSurfaceOn(tab, "follows-tab-bg", tab.Hovered() && !tab.Clicked(), !selected, theme.FillQuaternary))
 	// 用 OnClick 推迟：selectFollowsSection 改的是 a.FollowsSection，而这一帧
 	// 后面的内容区正是按它建的。内联改会让滑块（上面按旧值算的选中位）和内容
 	// 错开一帧：点一下，滑块在新位置、列表还是旧的。
 	tab.OnClick(func() { a.selectFollowsSection(section) })
 	tab.Drag(id)
+	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if _, over := ui.DragOver[string](tab); over {
-		tab.InsetShadow(0, 0, 0, 1, theme.Accent.Mix(ui.Transparent, 0.35))
+		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		tab.InsetShadow(0, 0, 0, 1, theme.Accent.Mix(style.Transparent, 0.35))
 	}
+	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if dragged, dropped := ui.Drop[string](tab); dropped && dragged != id {
 		a.moveFollowsSection(dragged, id)
 	}
@@ -272,25 +279,37 @@ func (a *App) followsSectionTab(c *ui.Context, id string) {
 	// 夜间那几套是深的，压上去就是黑叠黑。顶栏平台 tab 是同一条（home.go 那段）。
 	//
 	// 原来这里是把整格降到 0.35，那只会让它更看不见。
+	// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
 	if tab.Dragging() {
 		if selected {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			tab.Background(theme.AccentSoft)
 		} else {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			tab.Background(theme.FillQuaternary)
 		}
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 		tab.Shadow(0, 6, 16, 0, theme.ShadowPanel).
 			Shadow(0, 2, 6, 0, theme.ShadowContact)
 	}
 	tab.Children(func() {
-		txt := ui.Text(c, name).FontSize(groupFont)
+		txt := ui.Text(name).Style(style.FontSize(groupFont))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		switch {
 		case selected:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 			txt.FontWeight(600).
 				TextColor(txt.AnimateColor("follows-section-ink", theme.AccentInk, theme.Slide()))
 		case tab.Hovered():
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500).
 				TextColor(txt.AnimateColor("follows-section-ink", theme.TextPrimary, theme.Slide()))
 		default:
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500).
 				TextColor(txt.AnimateColor("follows-section-ink", theme.TextSecondary, theme.Slide()))
 		}
@@ -318,7 +337,7 @@ func (a *App) selectFollowsSection(i int) {
 //
 // 只列「确实有关注主播」的平台，顺序跟顶栏 tab 一致；数字放进悬停提示里，
 // 常态这一行只留筛选。
-func (a *App) followsPlatformRow(c *ui.Context) {
+func (a *App) followsPlatformRow() {
 	// 某平台的最后一条关注删掉后，这枚 chip 会消失；选中值必须跟着收拢，
 	// 否则滑块按「找不到匹配项」落回「全部」，列表却还按那个已经不存在
 	// 的平台过滤：一块 accent 滑块压在未选中色的「全部」上，下面是空列表。
@@ -331,7 +350,7 @@ func (a *App) followsPlatformRow(c *ui.Context) {
 			followsNames[i] = platformLabel(id)
 		}
 	}
-	box := measureChips(c, followsNames, theme.TextSM, labelWeight, 15, 6, 0)
+	box := measureChips(followsNames, theme.TextSM, labelWeight, 15, 6, 0)
 	a.followsBox = box
 	followsActive := 0
 	for i, id := range followsIDs {
@@ -340,26 +359,24 @@ func (a *App) followsPlatformRow(c *ui.Context) {
 		}
 	}
 
-	ui.ScrollHorizontal(c).Scrollbars(false).Padding(2).Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			slider(c, "follows-slide", box, followsActive, 34, theme.RadiusFull, theme.Accent)
+	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Padding(2)).Scrollbars(false).Children(func() {
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			slider("follows-slide", box, followsActive, 34, theme.RadiusFull, theme.Accent)
 			for i, id := range followsIDs {
-				a.followsPlatformChip(c, i, id, followsNames[i], box.w[i])
+				a.followsPlatformChip(i, id, followsNames[i], box.w[i])
 			}
 		})
 	})
 }
 
 // followsActions 是「关注主播」上的页内搜索与刷新。
-func (a *App) followsActions(c *ui.Context) {
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+func (a *App) followsActions() {
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 		// 搜索框：34 高、图标在左，真输入框。动效跟分区搜索同一套：常态 176，聚焦或有输入时 240ms 展开到 220。
 		// 搜索框在 focus-within 时边框变 accent-ink，190ms。
-		search := ui.Row(c).Height(34).Padding(0, 8, 0, 11).Gap(7).
-			Radius(theme.RadiusFull).Background(theme.FillQuaternary).
-			Center().Cursor(ui.CursorText)
+		search := ui.Row().Style(style.Height(34), style.Padding(0, 8, 0, 11), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText))
 		// 和分区搜索一样：静态不描边，聚焦才画
-		border := ui.Transparent
+		border := style.Transparent
 		if search.FocusWithin() {
 			border = theme.AccentInk
 		}
@@ -382,16 +399,20 @@ func (a *App) followsActions(c *ui.Context) {
 		if a.followsSearchOpen || a.FollowsQuery != "" {
 			width = catSearchWide
 		}
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 		search.Width(search.AnimateTo("follows-search-w", width,
 			theme.Reveal()))
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 		search.Border(1, search.AnimateColor("follows-search-border", border,
 			theme.Chrome()))
 		search.Children(func() {
-			ui.Icon(c, iconSearch).FontSize(14).TextColor(theme.TextTertiary)
-			ui.TextInputBase(c, &a.FollowsQuery).FontSize(theme.TextXS).Grow(1).
-				Bind(&a.FollowsSearch).
-				Placeholder("搜索主播").PlaceholderColor(theme.TextTertiary).
-				Label("搜索已关注的主播").
+			ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
+			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.FollowsQuery in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			ui.TextInputBase(&a.FollowsQuery).
+				Placeholder("搜索主播").
 				OnTextKey(func(k ui.TextKey) bool {
 					// 和顶栏搜索、分区搜索一致：一次 Esc 清空并把搜索框收回去。
 					// 不能靠 CancelFocus——它只清待处理请求，放不掉已生效焦点。
@@ -401,32 +422,37 @@ func (a *App) followsActions(c *ui.Context) {
 					a.FollowsQuery = ""
 					a.followsSearchOpen = false
 					return true
-				})
+				}).Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).Bind(&a.FollowsSearch).
+				Label("搜索已关注的主播")
+
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.FollowsQuery != "" {
-				clear := ui.Box(c).Size(18, 18).Radius(9).Center().
-					Cursor(ui.CursorPointer).Label("清空关注搜索")
+				clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空关注搜索")
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				clear.Background(hoverSurface(clear, "follows-clear-bg", clear.Hovered(), theme.FillTertiary))
-				if clear.Clicked() {
+				// TODO(mygo 1.0): this handler changes a.FollowsQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				clear.OnClick(func() {
 					a.FollowsQuery = ""
-				}
+				})
 				clear.Children(func() {
-					ui.Icon(c, iconX).FontSize(12).TextColor(theme.TextTertiary)
+					ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(theme.TextTertiary))
 				})
 			}
 		})
 
 		// 刷新：28×28 的一枚圆按钮，busy 时带进度环。
 		// 外面不再套胶囊——面板本身就是容器，叠第二层底会在同色上留一道边。
-		a.followsAction(c, iconSync, a.followRefreshLabel(),
+		a.followsAction(iconSync, a.followRefreshLabel(),
 			a.followsBusy, a.followRingProgress(), a.refreshFollowsManual)
 	})
 }
 
 // subscribeFeed 是「订阅分区」的内容层：当前选中订阅项的房间列表。
-func (a *App) subscribeFeed(c *ui.Context) {
+func (a *App) subscribeFeed() {
 	chips := a.subChips()
 	if len(chips) == 0 {
-		a.subscribeEmpty(c)
+		a.subscribeEmpty()
 		return
 	}
 	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
@@ -436,9 +462,9 @@ func (a *App) subscribeFeed(c *ui.Context) {
 		a.ensureSubFeed()
 		sub := a.activeSub(chips[a.SubIndex])
 		if a.SubErr != "" {
-			a.errorBar(c, a.SubErr, a.retrySubFeed)
+			a.errorBar(a.SubErr, a.retrySubFeed)
 		}
-		a.grid(c, a.SubRooms, &a.SubList, a.loadMoreSubRooms, gridView{
+		a.grid(a.SubRooms, &a.SubList, a.loadMoreSubRooms, gridView{
 			loading:     a.SubLoading,
 			loadingMore: a.SubLoadingMore,
 			hasMore:     a.SubHasMore,
@@ -447,7 +473,7 @@ func (a *App) subscribeFeed(c *ui.Context) {
 		})
 		return
 	}
-	a.grid(c, a.feedFor(a.activeSub(chips[a.SubIndex])), &a.SubList, nil)
+	a.grid(a.feedFor(a.activeSub(chips[a.SubIndex])), &a.SubList, nil)
 }
 
 // followsGrid 是主播行列表。
@@ -455,7 +481,8 @@ func (a *App) subscribeFeed(c *ui.Context) {
 // 用 ui.GridView：列数按最小列宽 248 随可用宽度增减，行高固定 60（40 头像 + 上下
 // 各 10 的 padding），只建可见的那些行。以前是 ui.Scroll 里铺一整张 ui.Grid，
 // 关注多少就每帧建多少行。
-func (a *App) followsGrid(c *ui.Context, list []Streamer) {
+func (a *App) followsGrid(list []Streamer) {
+	c := ui.Current()
 	const (
 		minW = float32(248)
 		rowH = float32(60)
@@ -467,11 +494,11 @@ func (a *App) followsGrid(c *ui.Context, list []Streamer) {
 		if len(a.followStreamers()) == 0 {
 			empty = "还没有关注的主播"
 		}
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		w, _ := c.Size()
-		ui.Box(c).Width(w-2*a.bodyPadX(c)-theme.ScrollbarW).
-			Padding(64, 20, 64, 20).Center().Children(func() {
-			ui.Text(c, empty).FontSize(theme.TextSM).
-				TextColor(theme.TextTertiary)
+		// TODO(mygo 1.0): .Width(w - 2*a.bodyPadX() - theme.ScrollbarW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(w-2*a.bodyPadX()-theme.ScrollbarW), style.Padding(64, 20, 64, 20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(empty).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
 		})
 		return
 	}
@@ -486,9 +513,10 @@ func (a *App) followsGrid(c *ui.Context, list []Streamer) {
 		seen[id]++
 	}
 	a.FollowsGrid.Key = func(i int) any { return keys[i] }
-	ui.GridView(c, &a.FollowsGrid, len(list), minW, rowH, func(i int) {
-		a.followsRow(c, keys[i], list[i])
-	}).Grow(1).Gap(gap)
+	// TODO(mygo 1.0): ui.GridView takes the items and a key in 1.0, not a *GridState: ui.GridView(items, key, func(it T, r ui.ListRow) { … }).CellSize(minWidth, height)
+	ui.GridView(&a.FollowsGrid, len(list), minW, rowH, func(i int) {
+		a.followsRow(keys[i], list[i])
+	}).Style(style.Grow(1), style.Gap(gap))
 }
 
 // followRowID 是关注行的稳定身份：平台 + 房间 + 昵称。
@@ -504,41 +532,42 @@ func followRowKey(id string, n int) string {
 }
 
 // followsRow 是一行：40px 圆头像（右下角在线点）+ 昵称 / 直播间标题。
-func (a *App) followsRow(c *ui.Context, key string, s Streamer) {
-	row := ui.Row(c.Key(key)).
-		FillWidth().Gap(12).Padding(10, 12, 10, 12).
-		Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+func (a *App) followsRow(key string, s Streamer) {
+	c := ui.Current()
+	row := ui.Row().Key(key).
+		Style(style.Width(style.Fill), style.Gap(12), style.Padding(10, 12, 10, 12), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer)).
 		Label("关注的主播 " + s.Name)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := row.Hovered()
 
 	// 行底色的过渡是 background-color 190ms ease-out，
 	// 鼠标扫过列表是整片渐亮，不是一格一格地闪。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	row.Background(hoverSurface(row, "follows-row-bg-"+key, hovered, theme.FillQuaternary))
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.openRoom(s)
-	}
+	})
 	// 右键菜单只在“全部关注”里提供取消关注：这里列出的都是已关注的主播，
 	// 菜单只做减法，不能反过来把记录加回去。
 	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item("悲鸣观测").Chosen() {
+		m.Item("悲鸣观测").OnClick(func() {
 			a.watchAdd(s)
-		}
-		if m.Item("取消关注").Chosen() {
+		})
+		m.Item("取消关注").OnClick(func() {
 			a.removeFollow(s)
-		}
+		})
 	})
 
 	row.Children(func() {
-		wrap := ui.Box(c).Size(40, 40)
+		wrap := ui.Box().Style(style.Width(40), style.Height(40))
 		wrap.Children(func() {
-			if src := images.Avatar(c, s.AvatarURL); src != nil {
-				ui.Image(c, src).Fill().Fit(ui.Cover).Radius(theme.RadiusFull)
+			if src := images.Avatar(s.AvatarURL); src != nil {
+				ui.Image(src).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull))
 			} else {
-				ui.Box(c).Fill().Radius(theme.RadiusFull).
-					Background(ui.Oklch(0.42, 0.10, s.Hue+180)).Center().
+				// TODO(mygo 1.0): .Background(style.Oklch(0.42, 0.10, s.Hue+180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull), style.Background(style.Oklch(0.42, 0.10, s.Hue+180)), style.Align(style.Center), style.Justify(style.Center)).
 					Children(func() {
-						ui.Text(c, initial(s.Name)).FontSize(14).FontWeight(600).
-							TextColor(theme.MediaTextDim)
+						ui.Text(initial(s.Name)).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(theme.MediaTextDim))
 					})
 			}
 			// 在线点：13×13，2px 的地面色描边把它从头像上「抠」出来
@@ -553,38 +582,43 @@ func (a *App) followsRow(c *ui.Context, key string, s Streamer) {
 				//
 				// 相位用 Loop 驱动：这版 MyGo 的 Keyframes + RepeatForever
 				// 播完一次就停在末值（环会扩满后透明，看起来只剩绿点）。
-				ring := ui.Box(c.Key(dotKey+"-ring")).
-					Absolute().Right(-1).Bottom(-1).Size(15, 15).
-					Radius(theme.RadiusFull).Border(2, theme.StatusOnline)
+				ring := ui.Box().Key(dotKey+"-ring").
+					Style(style.Position(style.Absolute), style.Right(-1), style.Bottom(-1), style.Width(15), style.Height(15), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline))
 				if c.Preferences().ReduceMotion {
 					// reduced motion 下关掉脉冲，只留静态绿点
-					ring.Opacity(0)
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					ring.Style(ui.LiveOpacity(0))
 				} else {
+					// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 					p := ring.Loop("live-pulse", 2*time.Second, ui.Linear)
 					scale, alpha := livePulse(p)
+					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 					ring.Scale(scale, scale)
-					ring.Opacity(alpha)
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					ring.Style(ui.LiveOpacity(alpha))
 				}
 			}
 
-			dot := ui.Box(c.Key(dotKey+"-dot")).
-				Absolute().Right(0).Bottom(0).Size(13, 13).
-				Radius(theme.RadiusFull).Border(2, theme.BgSecondary)
+			dot := ui.Box().Key(dotKey+"-dot").
+				Style(style.Position(style.Absolute), style.Right(0), style.Bottom(0), style.Width(13), style.Height(13), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.BgSecondary))
 			if s.Live {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				dot.Background(theme.StatusOnline)
 			} else {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				dot.Background(theme.StatusOffline)
 			}
 		})
 
-		ui.Column(c).Grow(1).Gap(3).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
 			nameCol := theme.TextPrimary
 			if hovered {
 				nameCol = theme.AccentInk
 			}
 			// 名字同样是 190ms 过渡：hover 时才慢慢染成强调色
-			name := ui.Text(c, s.Name).FontSize(theme.TextSM).FontWeight(600).
-				SingleLine()
+			name := ui.Text(s.Name).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true))
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 			name.TextColor(name.AnimateColor("follows-row-name-"+key, nameCol,
 				theme.EaseOut(followsDur2)))
 
@@ -592,8 +626,7 @@ func (a *App) followsRow(c *ui.Context, key string, s Streamer) {
 			if title == "" {
 				title = "暂无直播标题"
 			}
-			ui.Text(c, title).FontSize(theme.TextXS).SingleLine().
-				TextColor(theme.TextTertiary)
+			ui.Text(title).Style(style.FontSize(theme.TextXS), style.SingleLine(true), style.TextColor(theme.TextTertiary))
 		})
 	})
 }
@@ -603,17 +636,24 @@ func (a *App) followsRow(c *ui.Context, key string, s Streamer) {
 // 按钮常态只吃 hover 底色；busy 时按 :disabled
 // 处理——降透明度、光标变回箭头、不再有悬停反馈也不再响应点击。
 // progress ≥ 0 且 busy 时，图标外再套一圈进度环。
-func (a *App) followsAction(c *ui.Context, ico *ui.SVG, label string, busy bool, progress float32, on func()) {
+func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float32, on func()) {
 	// 按钮有 aria-label / title，读屏和自动化都靠它认按钮
-	btn := ui.Box(c).Size(28, 28).Radius(theme.RadiusFull).Center().Label(label)
+	btn := ui.Box().Style(style.Width(28), style.Height(28), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center)).Label(label)
 	if busy {
 		// 禁用态：cursor: default; opacity: .72
-		btn.Opacity(0.72).Cursor(ui.CursorDefault)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+		btn.Style(ui.LiveOpacity(0.72)).Cursor(style.CursorDefault)
 	} else {
-		btn.Cursor(ui.CursorPointer)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		btn.Cursor(style.CursorPointer)
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := !busy && btn.Hovered()
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurfaceOn(btn, "follows-act-bg", btn.Hovered(), !busy, theme.FillTertiary))
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if btn.Clicked() && !busy {
 		on()
 	}
@@ -624,6 +664,7 @@ func (a *App) followsAction(c *ui.Context, ico *ui.SVG, label string, busy bool,
 	if busy && progress >= 0 {
 		ringTarget = progress
 	}
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	ring := btn.AnimateTo("action-ring", ringTarget, theme.EaseOut(followsRingDur))
 	if busy && progress >= 0 {
 		btn.Draw(func(p *ui.Painter, r ui.Rect) { refreshRing(p, r, ring) })
@@ -634,12 +675,15 @@ func (a *App) followsAction(c *ui.Context, ico *ui.SVG, label string, busy bool,
 		if hovered {
 			col = theme.TextPrimary
 		}
-		icon := ui.Icon(c, ico).FontSize(16).TextColor(col)
+		icon := ui.Icon(ico).Style(style.FontSize(16), style.TextColor(col))
 		if busy {
 			// 刷新中：0.9s 匀速转一圈，兼作进度提示
+			// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 			phase := btn.Loop("action-spin", theme.SpinPeriod, ui.Linear) * 360
 			// 停下的那一帧要从当前角度接着往回转，先把角度写进收尾动画
+			// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
 			btn.Jump("action-spin-stop", phase)
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 			icon.Rotate(phase)
 		} else {
 			// 图标的 transform 有 500ms 过渡，
@@ -704,34 +748,40 @@ func arcPath(cx, cy, rad, from, to float32) ui.Path {
 }
 
 // followsPlatformChip 是筛选条上的一枚平台 chip。id 为空表示「全部」。
-func (a *App) followsPlatformChip(c *ui.Context, idx int, id, label string, w float32) {
+func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 	active := id == a.FollowsPlatform
 	// 高度 34 和订阅页的 chip 一致：同一条胶囊条里的东西要同一个身高
-	chip := ui.Box(c).Height(34).Padding(0, 15, 0, 15).
-		Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
-		Border(1, ui.Transparent).Label("关注筛选:" + label).
+	chip := ui.Box().Style(style.Height(34), style.Padding(0, 15, 0, 15), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(style.Transparent)).Label("关注筛选:" + label).
 		// 数据规模不常驻：指针停在这枚胶囊上才出「N 位主播 · N 正在直播」
 		Tooltip(a.followsChipTip(id))
 
 	// 选中态由滑块画：同一块材质滑过去，而不是旧的白一下、新的亮一下。
 	// 未选中不画底——底下一有颜色，就会把正在经过的滑块整块盖住。
 	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	chip.Background(hoverSurfaceOn(chip, "follows-chip-bg", chip.Hovered() && !chip.Clicked(), !active, theme.FillTertiary))
-	if chip.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.FollowsPlatform, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	chip.OnClick(func() {
 		a.navFlip(&a.followsSeq)
 		a.FollowsPlatform = id
 		a.markDirty()
-	}
+	})
 	chip.Children(func() {
 		rest, on := theme.TextSecondary, theme.TextPrimary
 		if active {
 			rest, on = theme.AccentText, theme.AccentText
 		}
-		txt := ui.Text(c, label).FontSize(theme.TextSM)
+		txt := ui.Text(label).Style(style.FontSize(theme.TextSM))
+		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		txt.TextColor(hoverInk(chip, "chip-fg-"+id, chip.Hovered(), rest, on))
 		if active {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(600)
 		} else {
+			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.FontWeight(500)
 		}
 	})

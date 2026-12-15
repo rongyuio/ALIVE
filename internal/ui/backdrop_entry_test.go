@@ -46,7 +46,7 @@ func installBackdropImages(t *testing.T, bgURL, coverURL string) *backdropImages
 		green: solid(color.RGBA{G: 255, A: 255}),
 	}
 	old := backdropSource
-	backdropSource = func(_ *ui.Context, url string, _ float32) ui.ImageSource {
+	backdropSource = func(url string, _ float32) ui.ImageSource {
 		bi.asked = append(bi.asked, url)
 		switch url {
 		case bgURL:

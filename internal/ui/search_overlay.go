@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -67,21 +68,24 @@ func (a *App) authAvailable() bool {
 // searchButton 是顶栏右侧那颗搜索图标按钮，同时是浮层的锚点。
 //
 // 顶栏不常驻输入框——常驻输入框会把宽度撑开、顶到中间的灵动岛。
-func (a *App) searchButton(c *ui.Context) {
-	btn := ui.Box(c).Size(chromeH, chromeH).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label("搜索")
+func (a *App) searchButton() {
+	btn := ui.Box().Style(style.Width(chromeH), style.Height(chromeH), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("搜索")
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := btn.Hovered()
 
 	switch {
 	case a.SearchOpen:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.FillSecondary)
 	case hovered:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(theme.FillTertiary)
 	}
 
-	if btn.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.SearchOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.SearchOpen = !a.SearchOpen
-	}
+	})
 
 	btn.Children(func() {
 		col := theme.TextSecondary
@@ -91,24 +95,36 @@ func (a *App) searchButton(c *ui.Context) {
 		case hovered:
 			col = theme.TextPrimary
 		}
-		ui.Icon(c, iconSearch).FontSize(18).TextColor(col)
+		ui.Icon(iconSearch).Style(style.FontSize(18), style.TextColor(col))
 	})
 
-	pop := ui.PopoverBase(c, btn, &a.SearchOpen, func(panel ui.Element) {
-		panel.Width(a.searchPanelWidth(c)).Padding(8).Gap(6).
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.SearchOpen in a *ui.Signal and pass it
+	pop := ui.PopoverBase(btn, &a.SearchOpen, func(panel ui.Element) {
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		panel.Width(a.searchPanelWidth()).Padding(8).Gap(6).
 			Radius(theme.RadiusMD).Background(theme.BgElevated).
 			Border(1, theme.Border).
 			Shadow(0, 22, 56, -22, theme.ShadowPanel).Shadow(0, 4, 12, 0, theme.ShadowContact).
 			Margin(10, 0, 0, 0).
-			AttachTo(btn, ui.AnchorBottomRight, ui.AnchorTopRight)
-		a.searchPopover(c)
+			AttachTo(btn, style.AnchorBottomRight, style.AnchorTopRight)
+		a.searchPopover()
 	})
 	if pop.Dismissed() {
 		a.SearchQuery = ""
 	}
 }
 
-func (a *App) searchPanelWidth(c *ui.Context) float32 {
+func (a *App) searchPanelWidth() float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
 	if w-24 < searchPanelW {
 		return w - 24
@@ -117,81 +133,84 @@ func (a *App) searchPanelWidth(c *ui.Context) float32 {
 }
 
 // searchPopover 是浮层内容：输入框 + 结果列表 + 底部提示。
-func (a *App) searchPopover(c *ui.Context) {
+func (a *App) searchPopover() {
 	// 查询词或平台变了就在这里起一次防抖请求；没变则什么都不做
 	a.syncSearch()
 
 	// ---- 输入框：38 高、圆角 8、fill-quaternary 底，描边只在聚焦时出现
-	field := ui.Row(c).Height(searchFieldH).Padding(0, 10, 0, 10).Gap(8).
-		Radius(theme.RadiusXS).Background(theme.FillQuaternary).Center()
-	border := ui.Transparent
+	field := ui.Row().Style(style.Height(searchFieldH), style.Padding(0, 10, 0, 10), style.Gap(8), style.Radius(theme.RadiusXS), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center))
+	border := style.Transparent
 	if field.FocusWithin() {
 		border = theme.AccentInk
 	}
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	field.Border(1, border)
 
 	field.Children(func() {
-		ui.Icon(c, iconSearch).FontSize(15).TextColor(theme.TextTertiary)
-		ui.TextInputBase(c, &a.SearchQuery).FontSize(theme.TextSM).Grow(1).
-			Placeholder(searchPlaceholder(a.viewPlatform())).PlaceholderColor(theme.TextTertiary).
+		ui.Icon(iconSearch).Style(style.FontSize(15), style.TextColor(theme.TextTertiary))
+		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.SearchQuery in a *ui.Signal and pass it
+		ui.TextInputBase(&a.SearchQuery).
+			Placeholder(searchPlaceholder(a.viewPlatform())).
+			OnTextKey(a.searchKey).Style(style.FontSize(theme.TextSM), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).
 			Label("搜索直播间").
-			AutoFocus().
-			OnTextKey(a.searchKey)
+			AutoFocus()
+
 		// 加载中转圈；不在加载且有关键词时才给清空按钮
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case a.SearchLoading:
-			spinner(c, 14)
+			spinner(14)
 		case a.SearchQuery != "":
-			clear := ui.Box(c).Size(22, 22).Radius(11).Center().
-				Cursor(ui.CursorPointer).Label("清空搜索")
+			clear := ui.Box().Style(style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空搜索")
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			clear.Background(hoverSurface(clear, "search-clear-bg", clear.Hovered(), theme.FillTertiary))
-			if clear.Clicked() {
+			// TODO(mygo 1.0): this handler changes a.SearchQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			clear.OnClick(func() {
 				a.SearchQuery = ""
-			}
+			})
 			clear.Children(func() {
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				col := hoverInk(clear, "search-clear-ink", clear.Hovered(), theme.TextTertiary, theme.TextPrimary)
-				ui.Icon(c, iconX).FontSize(12).TextColor(col)
+				// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(col))
 			})
 		}
 	})
 
 	// 面板只看「有没有输入」：没结果也要露出来，才能给出空态文案
 	if strings.TrimSpace(a.SearchQuery) != "" {
-		a.searchResults(c)
+		a.searchResults()
 	}
 
 	// ---- 底部提示是「平台名 · 平台文案」
-	ui.Text(c, fmt.Sprintf("%s · %s", platformLabel(a.viewPlatform()), searchHint(a.viewPlatform()))).
-		FontSize(theme.Text2XS).LetterSpacing(0.02).
-		TextColor(theme.TextTertiary).Padding(0, 8, 2, 8).SingleLine()
+	ui.Textf("%s · %s", platformLabel(a.viewPlatform()), searchHint(a.viewPlatform())).
+		Style(style.FontSize(theme.Text2XS), style.LetterSpacing(0.02), style.TextColor(theme.TextTertiary), style.Padding(0, 8, 2, 8), style.SingleLine(true))
 }
 
 // searchResults 是结果区：11px 标题 + 计数胶囊 + 最多 300 高的列表。
 //
 // 三种内容态：错误原样给出、无结果给空态文案、
 // 加载中且还没有结果时只留头部（此时列表是空的）。
-func (a *App) searchResults(c *ui.Context) {
+func (a *App) searchResults() {
 	hits := a.searchHits()
 
 	count := fmt.Sprintf("%d 条", len(hits))
 	if a.SearchLoading {
 		count = "搜索中"
 	}
-	ui.Row(c).Padding(4, 8, 6, 8).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "搜索结果").FontSize(theme.Text2XS).FontWeight(600).
-			LetterSpacing(0.04).TextColor(theme.TextTertiary).Grow(1)
-		badge := ui.Row(c).Height(18).Padding(0, 7, 0, 7).Radius(theme.RadiusFull).
-			Background(theme.FillQuaternary).Center()
+	ui.Row().Style(style.Padding(4, 8, 6, 8), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Text("搜索结果").Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.LetterSpacing(0.04), style.TextColor(theme.TextTertiary), style.Grow(1))
+		badge := ui.Row().Style(style.Height(18), style.Padding(0, 7, 0, 7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center))
 		badge.Children(func() {
-			ui.Text(c, count).FontSize(10).FontWeight(600).
-				TextColor(theme.TextTertiary).FontFeatures("tnum")
+			ui.Text(count).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(theme.TextTertiary), style.FontFeatures("tnum"))
 		})
 	})
 
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case a.SearchErr != "":
-		ui.Text(c, a.SearchErr).FontSize(theme.TextSM).TextColor(theme.TextSecondary).
-			TextAlign(ui.Center).Padding(20, 12, 20, 12).Grow(1)
+		ui.Text(a.SearchErr).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextSecondary), style.TextAlign(style.Center), style.Padding(20, 12, 20, 12), style.Grow(1))
 		return
 	case len(hits) == 0:
 		if a.SearchLoading {
@@ -201,53 +220,54 @@ func (a *App) searchResults(c *ui.Context) {
 		if a.viewPlatform() == "douyin" {
 			text = "未找到该直播间，请检查直播间号"
 		}
-		ui.Text(c, text).FontSize(theme.TextSM).TextColor(theme.TextSecondary).
-			TextAlign(ui.Center).Padding(20, 12, 20, 12).Grow(1)
+		ui.Text(text).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextSecondary), style.TextAlign(style.Center), style.Padding(20, 12, 20, 12), style.Grow(1))
 		return
 	}
 
-	ui.Scroll(c).MaxHeight(searchListMax).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
+	ui.ScrollView().Style(style.MaxHeight(searchListMax)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
 			for i, hit := range hits {
-				a.searchItem(c, i, hit)
+				a.searchItem(i, hit)
 			}
 		})
 	})
 }
 
-func (a *App) searchItem(c *ui.Context, i int, hit searchHit) {
+func (a *App) searchItem(i int, hit searchHit) {
 	active := i == a.SearchHit
-	row := ui.Row(c).Padding(8, 10, 8, 10).Gap(11).Radius(theme.RadiusMD).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).
+	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(11), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("搜索结果:" + hit.S.Name)
 	// 选中与悬停共用一处赋值：Background 是赋值不是叠加，先写选中色再被
 	// hoverSurfaceOn 覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
 	// 会跳到一条看不见的项上。常态色（选中色 / 透明）当场传进去。
-	rest := ui.Transparent
+	rest := style.Transparent
 	if active {
 		rest = theme.FillQuaternary
 	}
 	// 指针只影响绘制，不写模型。指针停在结果上时每帧写 SearchHit，会把键盘
 	// ↑↓ 刚选中的项覆盖掉——用户看到的是「按 ↑↓ 没反应，挪开鼠标又好了」。
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	row.Background(hoverSurfaceRestOn(row, "search-row-bg", row.Hovered(), !active, rest, theme.FillSecondary))
-	if row.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.SearchHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	row.OnClick(func() {
 		a.SearchHit = i
 		a.openSearchHit(hit)
-	}
+	})
 
 	row.Children(func() {
-		avatarCircle(c, hit.S, 34)
-		ui.Column(c).Grow(1).Gap(2).Clip().Children(func() {
-			ui.Text(c, hit.S.Name).FontSize(theme.TextSM).FontWeight(600).
-				SingleLine().TextColor(theme.TextPrimary)
-			ui.Text(c, hit.S.Title).FontSize(theme.TextXS).
-				SingleLine().TextColor(theme.TextTertiary)
+		avatarCircle(hit.S, 34)
+		ui.Column().Style(style.Grow(1), style.Gap(2), style.Overflow(style.Clip)).Children(func() {
+			ui.Text(hit.S.Name).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true), style.TextColor(theme.TextPrimary))
+			ui.Text(hit.S.Title).Style(style.FontSize(theme.TextXS), style.SingleLine(true), style.TextColor(theme.TextTertiary))
 		})
 		// 开播状态点：7×7，在播是绿点 + 2px 18% 绿环
-		dot := ui.Box(c).Size(7, 7).Radius(3.5).Background(theme.StatusOffline)
+		dot := ui.Box().Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(theme.StatusOffline))
 		if hit.S.Live {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			dot.Background(theme.StatusOnline)
-			dot.Shadow(0, 0, 0, 2, theme.StatusOnline.Mix(ui.Transparent, 0.82))
+			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+			dot.Shadow(0, 0, 0, 2, theme.StatusOnline.Mix(style.Transparent, 0.82))
 		}
 	})
 }

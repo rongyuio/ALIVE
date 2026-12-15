@@ -1,12 +1,12 @@
 package ui
 
 import (
-	"fmt"
 	"math"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -33,7 +33,8 @@ var (
 //
 // 直播流最后再接，现在画面先用当前直播间的封面顶着——版式、圆角、
 // 压暗、chrome 对比度都能照常验证。
-func (a *App) PlayerPage(c *ui.Context) {
+func (a *App) PlayerPage() {
+	c := ui.Current()
 	a.ensureDanmuLoop()
 	// 焦点就是播放页要画的那一间。setFocus 已经在换焦点时收好旧的一路：
 	// 在墙上静音留着，不在墙上连引擎一起关；墙上已经活着的引擎不会重取。
@@ -50,8 +51,10 @@ func (a *App) PlayerPage(c *ui.Context) {
 	// 漏掉故障。
 	if a.focusPlaying() && a.media.eng() != nil && a.media.eng().Err() == nil {
 		if !a.media.firstFrame() {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(firstFramePollInterval)
 		} else {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(playbackHealthPollInterval)
 		}
 	}
@@ -61,26 +64,30 @@ func (a *App) PlayerPage(c *ui.Context) {
 	// 判据必须和 Shell 一样用 playerFullscreen()：之前只认 WinFull，系统全屏时
 	// 顶栏让位了，画面四周却还留着 14 的留白和 16 的圆角。
 	full := a.playerFullscreen()
-	pad := a.bodyPadX(c)
+	pad := a.bodyPadX()
 	if full {
 		pad = 0
 	}
 	// 弹幕推动器的生命周期绑在这一屏上：离开播放页或关窗时由 OnUnmount 收掉。
-	page := ui.Box(c).Grow(1).Padding(0, pad, 0, pad).
+	// TODO(mygo 1.0): .Padding(pad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): OnUnmount is gone: call ui.OnCleanup(fn) in the component
+	page := ui.Box().Style(s.Grow(1), s.Padding(0, pad, 0, pad)).
 		OnUnmount(a.stopDanmuLoop)
 
 	page.Children(func() {
 		// 外壳不描边：和设备页、卡片一样，边界交给地→画面的色阶和圆角。
 		// 以前那 1px 是为了遮住「描边压在圆角裁剪线上」的接缝，不画描边就没有
 		// 这条接缝——Clip 直接把舞台裁成圆角。
-		shell := ui.Column(c).Fill().Background(theme.BgSecondary)
+		shell := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.BgSecondary))
 		if !full {
+			// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 			shell.Radius(theme.RadiusXL).Clip()
 		}
 
 		shell.Children(func() {
-			ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-				stage := ui.Box(c).Grow(1).Background(theme.Black).
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+				stage := ui.Box().Style(s.Grow(1), s.Background(theme.Black)).
 					Label("播放画面（双击全屏）")
 
 				// 画面这一层是什么状态，一帧只求一次：状态层按它画，
@@ -89,20 +96,21 @@ func (a *App) PlayerPage(c *ui.Context) {
 				state := a.stageStateNow()
 				// 悬浮浮层的显隐：顶栏、控制条、窗口按钮和它们打开的下拉
 				// 全部读这一份，先在这一帧定下来，后面照它画。
-				a.syncChrome(c, state)
+				a.syncChrome(state)
 				chromeOff := a.chrome.Hidden
 				if chromeOff {
 					// 空闲态：控件让位之后连光标一起藏掉
-					stage.Cursor(ui.CursorNone)
+					// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+					stage.Cursor(s.CursorNone)
 				}
 				stage.Children(func() {
-					a.stageFrame(c, stage)
-					a.danmuLayer(c)
+					a.stageFrame(stage)
+					a.danmuLayer()
 					// 状态层压在画面和弹幕之上、chrome 之下：它是 z-index 15，
 					// 控制条和顶栏是 20。
-					a.stageOverlay(c, state)
-					a.bufferingPill(c)
-					a.noticePill(c)
+					a.stageOverlay(state)
+					a.bufferingPill()
+					a.noticePill()
 					// 窗口全屏时顶栏没了，画面上得有一块能拖动窗口的区域
 					// （拖窗区：navbar 高度 64，压在视频之上、
 					// chrome 之下）。只铺顶部一条，整块铺满会把画面下方的
@@ -116,13 +124,13 @@ func (a *App) PlayerPage(c *ui.Context) {
 					// chrome 淡出时这层必须撤掉：它在原生侧就是标题栏，鼠标一
 					// 进去页面就收不到 move，控制条再也唤不回来（那段注释
 					// 就是为这个写的）。
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.WinFull && !chromeOff {
-						ui.Box(c).Absolute().Top(0).Left(0).Right(0).
-							Height(theme.NavbarHeight).DragWindow()
+						ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(theme.NavbarHeight)).DragWindow()
 					}
-					a.playerTopbar(c)
-					a.playerControls(c)
-					a.playerCaption(c)
+					a.playerTopbar()
+					a.playerControls()
+					a.playerCaption()
 				})
 				// 双击画面：已经在全屏里就退出去，没全屏就进窗口全屏。
 				// 原来只翻 WinFull，系统全屏下双击等于没反应。
@@ -130,6 +138,7 @@ func (a *App) PlayerPage(c *ui.Context) {
 				// 按钮、下拉、头像这些命中目标自带点击身份，在命中链里排在
 				// stage 前面，双击落在它们身上时这里收不到——控制条上连点
 				// 不会误切全屏。
+				// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
 				if stage.DoubleClicked() {
 					switch {
 					case a.WinFull:
@@ -151,7 +160,7 @@ func (a *App) PlayerPage(c *ui.Context) {
 				// 它自己有收起入口。跟着计时一起淡掉只会在画面右边留一条
 				// 宽度没变、里面什么都没有的空洞。
 				if !a.sysFullscreen() {
-					a.danmuPanel(c)
+					a.danmuPanel()
 				}
 			})
 		})
@@ -205,13 +214,15 @@ type playerChrome struct {
 // 指针位置读 Root().PointerPosition()：它会顺手把根元素标成
 // flagTrackPointer，于是指针在窗口里动一下 MyGo 一定来一帧——哪怕动的是
 // 没有控件的空白处（hover 链没变也一样），浮层照样叫得回来。
-func (a *App) syncChrome(c *ui.Context, state stageState) {
+func (a *App) syncChrome(state stageState) {
+	c := ui.Current()
 	now := c.Now()
 	show := func() {
 		a.chrome.Hidden = false
 		a.chrome.idleAt = now
 	}
 
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	x, y, over := c.Root().PointerPosition()
 	// 「离开窗口」排在最前，而且只认「指针确实进来过」（ptrSeen）：窗口刚
 	// 建起来、指针一直没动过时也报不在，那不是人走了，只是还没有事件。
@@ -254,6 +265,7 @@ func (a *App) syncChrome(c *ui.Context, state stageState) {
 	}
 	// 画面完全静止（没视频帧、没弹幕）时不会有别的帧，靠这一帧收尾。
 	// 基准固定在 idleAt 上，每帧重排也不会把到点时刻往后推。
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(chromeIdleAfter - idle)
 }
 
@@ -300,8 +312,10 @@ func (a *App) chromeFade(e ui.Element) float32 {
 	if a.chrome.Hidden {
 		target = 0
 	}
+	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	op := e.AnimateTo("chrome-fade", target, theme.EaseOut(chromeFadeDur))
-	e.Opacity(op)
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	e.Style(ui.LiveOpacity(op))
 	e.IgnoreInput(a.chrome.Hidden)
 	e.AccessHidden(a.chrome.Hidden)
 	return op
@@ -381,11 +395,12 @@ func (a *App) leavePlayer() {
 //
 // 有播放器就画真流，没有（还在取流、或者房间没开播）就先用封面顶着，
 // 这样版式不会跳。
-func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
+func (a *App) stageFrame(stage ui.Element) {
 	// 四边贴死：只写 Fill 的话元素会按自己的比例排，容器比 16:9 高时
 	// 底下就空出一条黑边（控制条会浮在那条黑边上）。
 	// contain 是有意选的：宁可留黑边也不裁、不拉伸，
 	// 弹幕层再盖到黑边上去。
+	c := ui.Current()
 	p := a.media.eng()
 	// 这一帧舞台画不画画面，由 videoOwnerOf 裁决（见 surface.go）。
 	ownsStage := a.videoOwnerOf(a.focusKey()) == videoStage
@@ -395,15 +410,17 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 	// 否则两处同时露出「这一个直播间」。
 	var cover ui.ImageSource
 	if ownsStage && (p == nil || !p.Ready()) {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		if w, _ := c.Size(); w > 0 {
-			cover = images.Image(c, a.currentCover(), w)
+			cover = images.Image(a.currentCover(), w)
 		}
 	}
 	// 黑边底必须排在画面之前。它是一张**静态**图：抓一帧、缩小、模糊，
 	// 之后就不再变。
-	if vw, vh := stageSourceSize(p, cover); a.backdropShown(c, stage, vw, vh) {
-		a.stageBackdrop(c, p, cover)
+	if vw, vh := stageSourceSize(p, cover); a.backdropShown(stage, vw, vh) {
+		a.stageBackdrop(p, cover)
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p != nil {
 		// Video 元素必须一直在：视频只有在被显示时才会往下走，藏起来
 		// 或干脆不画，解码就停，首帧永远等不到。
@@ -412,7 +429,7 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 		// 裁决，舞台这一帧可能只画底。一帧里两个 ui.Video 画同一个播放器，
 		// 实测只有一个出画，另一个是黑的。
 		if a.videoOwnerOf(a.focusKey()) == videoStage {
-			ui.Video(c, p).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain)
+			ui.Video(p).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 			if p.Ready() {
 				return
 			}
@@ -420,10 +437,9 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 		// 拿封面盖住，看起来是「正在起播」而不是「播坏了」。
 	}
 	if cover != nil {
-		ui.Image(c, cover).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain)
+		ui.Image(cover).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 	}
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(theme.MediaScrimSoft)
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.MediaScrimSoft))
 }
 
 // stageBackdrop 在黑边区铺一层**静态**模糊底。
@@ -442,38 +458,40 @@ func (a *App) stageFrame(c *ui.Context, stage ui.Element) {
 //     不是视频帧。它不跟着画面动——所以每帧只是画一张贴图。
 //   - 模糊会把元素边缘之外的透明吸进来，四周出现一圈发白的渐变。H5 用
 //     transform: scale(1.2) 把图放大 20% 盖住它。这里同样让底图过扫。
-func (a *App) stageBackdrop(c *ui.Context, p *ui.VideoPlayer, cover ui.ImageSource) {
-	bmp := a.backdropFor(c, a.current())
+func (a *App) stageBackdrop(p *ui.VideoPlayer, cover ui.ImageSource) {
+	bmp := a.backdropFor(a.current())
 	if bmp == nil {
 		bmp = cover
 	}
 	if bmp == nil {
 		return
 	}
-	backdropLayers(c, bmp)
+	backdropLayers(bmp)
 }
 
 // backdropLayers 在当前元素里铺黑边模糊底：过扫的底图 + 模糊 + 压暗。
 //
 // 舞台的黑边底和封面底都走这一处：各写一套的话，切过去的第一帧会从「糊」
 // 跳到「实」——那是用户报的「闪一下」里最容易漏掉的一种。
-func backdropLayers(c *ui.Context, src ui.ImageSource) {
+func backdropLayers(src ui.ImageSource) {
 	// 过扫：底图铺得比元素大一圈，模糊把边缘吃掉之后四边仍然是满的。
 	// 这是 H5 的 scale(1.2)：元素本身仍占舞台那么大，只是内容被放大了。
 	pad := theme.MediaBackdropOverscan
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
-		ui.Image(c, src).Absolute().Top(-pad).Left(-pad).Right(-pad).Bottom(-pad).
-			Fit(ui.Cover)
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).PassThrough(true).Children(func() {
+		ui.Image(src).
+			Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(-pad), s.Left(-pad), s.Right(-pad), s.Bottom(-pad))
+
 	}).Blur(theme.MediaBackdropBlur)
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().
-		Background(theme.MediaBackdropScrim)
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.MediaBackdropScrim)).PassThrough(true)
+
 }
 
 // backdropFor 取这一间该铺的黑边底图：主播设的背景图优先，没有就用封面。
 //
 // 宽度按**窗口**算，不按元素算：同一个 URL + 同一个宽度才是同一个缓存键，
 // 换尺寸前后拿到的才是同一张图。
-func (a *App) backdropFor(c *ui.Context, room Streamer) ui.ImageSource {
+func (a *App) backdropFor(room Streamer) ui.ImageSource {
+	c := ui.Current()
 	url := room.BackdropURL
 	if url == "" {
 		url = room.CoverURL
@@ -481,16 +499,17 @@ func (a *App) backdropFor(c *ui.Context, room Streamer) ui.ImageSource {
 	if url == "" {
 		return nil
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
 	if w <= 0 {
 		return nil
 	}
-	return backdropSource(c, url, w*(1+theme.MediaBackdropOverscan))
+	return backdropSource(url, w*(1+theme.MediaBackdropOverscan))
 }
 
 // backdropSource 取一张背景图。测试里换成直接给图，不联网。
-var backdropSource = func(c *ui.Context, url string, width float32) ui.ImageSource {
-	return images.Image(c, url, width)
+var backdropSource = func(url string, width float32) ui.ImageSource {
+	return images.Image(url, width)
 }
 
 // stageSourceSize 是背景层要用的那一帧的尺寸：有画面就是视频帧，起播前是封面。
@@ -512,10 +531,12 @@ func stageSourceSize(p *ui.VideoPlayer, cover ui.ImageSource) (w, h float32) {
 //   - 窗口刚变过：这一帧的布局还是旧的，按旧尺寸判会晚一帧，拖窗时黑边
 //     区就闪一下纯黑。多画一帧模糊比闪一下便宜。
 //   - 舞台还没有上一帧的布局（刚进页面）：尺寸未知，先画。
-func (a *App) backdropShown(c *ui.Context, stage ui.Element, vw, vh float32) bool {
+func (a *App) backdropShown(stage ui.Element, vw, vh float32) bool {
+	c := ui.Current()
 	if vw <= 0 || vh <= 0 {
 		return false
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
 	resized := ww != a.stageWinW || wh != a.stageWinH
 	a.stageWinW, a.stageWinH = ww, wh
@@ -602,48 +623,45 @@ func (a *App) stageStateNow() stageState {
 }
 
 // stageOverlay 画画面上的状态层。画哪一档由 stageStateNow 求，这里只负责画。
-func (a *App) stageOverlay(c *ui.Context, state stageState) {
+func (a *App) stageOverlay(state stageState) {
 	m := &a.media
 
 	switch state {
 	case stageFetching:
-		a.overlayLayer(c, func() {
-			spinner(c, 30)
-			a.overlayText(c, "正在拉取直播流…")
+		a.overlayLayer(func() {
+			spinner(30)
+			a.overlayText("正在拉取直播流…")
 		})
 
 	case stageFetchFailed:
-		a.overlayLayer(c, func() {
-			a.overlayText(c, m.errText())
+		a.overlayLayer(func() {
+			a.overlayText(m.errText())
 			// 多线路平台失败过才提示，单线路说了也没用
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(m.streamNow().Lines) > 1 {
-				ui.Text(c, "可以在控制条切换线路后重试").
-					FontSize(theme.TextXS).TextColor(theme.White.Alpha(0.6)).
-					TextAlign(ui.Center).LineHeight(1.7)
+				// TODO(mygo 1.0): .TextColor(theme.White.Alpha(0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("可以在控制条切换线路后重试").
+					Style(s.FontSize(theme.TextXS), s.TextColor(theme.White.Alpha(0.6)), s.TextAlign(s.Center), s.LineHeight(1.7))
 			}
-			a.overlayButton(c, "重试", a.retryStream)
+			a.overlayButton("重试", a.retryStream)
 		})
 
 	case stagePlaybackFailed:
-		a.overlayLayer(c, func() {
-			a.overlayText(c, "播放失败，请重试或切换线路")
-			a.overlayButton(c, "重试", a.retryStream)
+		a.overlayLayer(func() {
+			a.overlayText("播放失败，请重试或切换线路")
+			a.overlayButton("重试", a.retryStream)
 		})
 
 	case stageOffline:
-		a.overlayLayer(c, func() {
+		a.overlayLayer(func() {
 			// 58 圆底 + 26 图标
-			icon := ui.Box(c).Size(58, 58).Radius(29).Margin(0, 0, 4, 0).
-				Background(theme.MediaRowLine).
-				Border(1, theme.MediaHair).Center()
+			icon := ui.Box().Style(s.Width(58), s.Height(58), s.Radius(29), s.Margin(0, 0, 4, 0), s.Background(theme.MediaRowLine), s.BorderWidth(1), s.BorderColor(theme.MediaHair), s.Align(s.Center), s.Justify(s.Center))
 			icon.Children(func() {
-				ui.Icon(c, iconMonitorOff).FontSize(26).
-					TextColor(theme.MediaTextDim)
+				ui.Icon(iconMonitorOff).Style(s.FontSize(26), s.TextColor(theme.MediaTextDim))
 			})
-			ui.Text(c, "主播暂时没有开播").FontSize(theme.TextLG).FontWeight(600).
-				TextColor(theme.White94)
-			a.overlayText(c, "主播开播后请点「立即刷新」；回到列表重新进入也会重连")
-			a.overlayButton(c, "立即刷新", a.retryStream)
+			ui.Text("主播暂时没有开播").Style(s.FontSize(theme.TextLG), s.FontWeight(600), s.TextColor(theme.White94))
+			a.overlayText("主播开播后请点「立即刷新」；回到列表重新进入也会重连")
+			a.overlayButton("立即刷新", a.retryStream)
 		})
 	}
 }
@@ -653,20 +671,20 @@ func (a *App) stageOverlay(c *ui.Context, state stageState) {
 // 底板是 pointer-events: none（只有按钮重新开启命中），
 // 为的是样式全屏时窗口拖拽还能穿透。这边控制在它之后画，所以直接把
 // 底板做实——状态层出现时本来也没有别的东西要点。
-func (a *App) overlayLayer(c *ui.Context, fn func()) {
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(theme.MediaOverlayScrim).Children(func() {
-		ui.Column(c).Fill().Center().Gap(14).Children(fn)
+func (a *App) overlayLayer(fn func()) {
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.MediaOverlayScrim)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(14)).Children(fn)
 	})
 }
 
 // overlayText 是状态层的说明文字：13px / 白 86% / 居中 / 行高 1.7，
 // 最大宽度取窗口的 70%。
-func (a *App) overlayText(c *ui.Context, text string) {
+func (a *App) overlayText(text string) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
-	ui.Text(c, text).FontSize(theme.TextSM).
-		TextColor(theme.MediaTextBody).
-		LineHeight(1.7).TextAlign(ui.Center).MaxWidth(w * 0.7)
+	// TODO(mygo 1.0): .MaxWidth(w * 0.7) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(text).Style(s.FontSize(theme.TextSM), s.TextColor(theme.MediaTextBody), s.LineHeight(1.7), s.TextAlign(s.Center), s.MaxWidth(w*0.7))
 }
 
 // overlayButton 是状态层上的主按钮：
@@ -676,20 +694,21 @@ func (a *App) overlayText(c *ui.Context, text string) {
 // Background(hoverSurface(...))——后者常态返回 Transparent，会把白底抹掉，
 // 深色字就压在深色遮罩上了（对比度≈1.05:1）。这是取流失败/未开播时唯一
 // 能点的按钮。
-func (a *App) overlayButton(c *ui.Context, label string, on func()) {
-	btn := ui.Row(c).Height(40).Padding(0, 24, 0, 24).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label(label)
+func (a *App) overlayButton(label string, on func()) {
+	btn := ui.Row().Style(s.Height(40), s.Padding(0, 24, 0, 24), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Background(hoverSurfaceRest(btn, "overlay-btn-bg", btn.Hovered(),
 		theme.White, theme.MediaOverlayBtnHover))
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	down := btn.Pressed()
 	btn.Children(func() {
-		ui.Icon(c, iconSync).FontSize(13).TextColor(theme.MediaOverlayBtnInk)
-		ui.Text(c, label).FontSize(theme.TextSM).FontWeight(600).
-			TextColor(theme.MediaOverlayBtnInk)
-		pressDim(c, down, theme.RadiusFull)
+		ui.Icon(iconSync).Style(s.FontSize(13), s.TextColor(theme.MediaOverlayBtnInk))
+		ui.Text(label).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.MediaOverlayBtnInk))
+		pressDim(down, theme.RadiusFull)
 	})
 }
 
@@ -698,37 +717,34 @@ func (a *App) overlayButton(c *ui.Context, label string, on func()) {
 //
 // 判定看的是「画面有没有在动」，不是 VideoPlayer.Buffering() ——
 // 后者在直播 HLS 上会永久卡在 true（原因见 playerMedia.stalled）。
-func (a *App) bufferingPill(c *ui.Context) {
+func (a *App) bufferingPill() {
 	// 只读观测结果，不在构建路径里观测：stalled(p) 会写 lastPos/lastPosAt，
 	// 那是状态变更，归 trackFirstFrame。
 	if a.media.eng() == nil || a.media.isLoading() || !a.media.bufferingNow {
 		return
 	}
-	ui.Row(c).Absolute().Left(16).Bottom(76).Height(30).
-		Padding(0, 12, 0, 12).Gap(7).Radius(theme.RadiusFull).
-		AlignItems(ui.Center).
-		Background(playerBarBg).Border(1, playerBarBorder).Children(func() {
-		spinner(c, 14)
-		ui.Text(c, "缓冲中…").FontSize(theme.TextXS).TextColor(playerIcon)
+	ui.Row().Style(s.Position(s.Absolute), s.Left(16), s.Bottom(76), s.Height(30), s.Padding(0, 12, 0, 12), s.Gap(7), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Background(playerBarBg), s.BorderWidth(1), s.BorderColor(playerBarBorder)).Children(func() {
+		spinner(14)
+		ui.Text("缓冲中…").Style(s.FontSize(theme.TextXS), s.TextColor(playerIcon))
 	})
 }
 
 // noticePill 是降档一类临时提示：底部居中的小胶囊，几秒后自己消失。
 // 不放在错误层里——画面还在正常播，只是平台的档位和点选的不一样。
-func (a *App) noticePill(c *ui.Context) {
+func (a *App) noticePill() {
 	// 视图时钟，不是墙钟：noticeUntil 由 notifyPlayback 按帧钟写，
 	// c.After 排的也是帧钟。三处必须同一个时基，否则 Tester 里推不动。
+	c := ui.Current()
 	now := c.Now()
 	if !a.media.noticeActive(now) {
 		return
 	}
 	// 让下一帧在提示到期时到来，清理逻辑在 noticeActive 里。
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(a.media.noticeUntil.Sub(now))
-	ui.Box(c).Absolute().Left(0).Right(0).Bottom(76).Center().PassThrough().Children(func() {
-		ui.Row(c).Height(30).Padding(0, 14, 0, 14).Radius(theme.RadiusFull).
-			AlignItems(ui.Center).
-			Background(playerBarBg).Border(1, playerBarBorder).Children(func() {
-			ui.Text(c, a.media.notice).FontSize(theme.TextXS).TextColor(playerIcon)
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(76), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+		ui.Row().Style(s.Height(30), s.Padding(0, 14, 0, 14), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Background(playerBarBg), s.BorderWidth(1), s.BorderColor(playerBarBorder)).Children(func() {
+			ui.Text(a.media.notice).Style(s.FontSize(theme.TextXS), s.TextColor(playerIcon))
 		})
 	})
 }
@@ -761,11 +777,12 @@ func (a *App) current() Streamer {
 // 这条 Row 只是布局容器，自己不该吃指针：它整条压在画面顶部，不让穿透的话，
 // 按钮旁边那段空白会吃掉「双击画面切全屏」的点击（全屏时还会连拖窗条
 // 一起挡死）。按钮是子元素，照常命中。
-func (a *App) playerTopbar(c *ui.Context) {
+func (a *App) playerTopbar() {
 	// Key 不是装饰，见 chromeFade 的说明：窗口全屏时排在它前面的拖窗区是
 	// 条件建的，让位那一帧正好消失，身份一挪这条顶栏就一帧到位。
-	row := ui.Row(c.Key("player-topbar")).Absolute().Top(14).Left(14).Right(14).Gap(10).PassThrough()
+	row := ui.Row().Key("player-topbar").Style(s.Position(s.Absolute), s.Top(14), s.Left(14), s.Right(14), s.Gap(10)).PassThrough(true)
 	// 淡出的同时整条往上让 10px，和控制条往下让 10px 对称。
+	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 	row.Translate(0, -(1-a.chromeFade(row))*10)
 	row.Children(func() {
 		// ------------------------------ 收起：44 圆钮
@@ -773,17 +790,18 @@ func (a *App) playerTopbar(c *ui.Context) {
 		// 胶囊底走 hoverSurfaceRest 传常态色：先 Background(MediaCapsuleBg)
 		// 再 Background(hoverSurface(...)) 会让常态变成透明，画面亮的时候
 		// 这颗键就只剩一根白描边。
-		back := ui.Box(c).Size(44, 44).Radius(999).
-			Border(1, theme.MediaTrack).
-			Center().Cursor(ui.CursorPointer).Label("收起播放页")
+		back := ui.Box().Style(s.Width(44), s.Height(44), s.Radius(999), s.BorderWidth(1), s.BorderColor(theme.MediaTrack), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("收起播放页")
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		back.Background(hoverSurfaceRest(back, "back-bg", back.Hovered(),
 			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).
 			BorderColor(hoverInk(back, "back-border", back.Hovered(), theme.MediaTrack, theme.MediaHairStrong))
-		if back.Clicked() {
+		back.OnClick(func() {
 			a.collapsePlayer()
-		}
+		})
 		back.Children(func() {
-			ui.Icon(c, iconPlayerCollapse).FontSize(19).TextColor(theme.MediaText)
+			ui.Icon(iconPlayerCollapse).Style(s.FontSize(19), s.TextColor(theme.MediaText))
 		})
 	})
 }
@@ -794,29 +812,34 @@ func (a *App) playerTopbar(c *ui.Context) {
 // 右边依次是清晰度 + 线路 + 弹幕组 + 小窗 + 两种全屏（清晰度和线路排在弹幕组
 // 左侧，是这里有意选的顺序）。按钮本身没有底色和圆角，
 // 只在 hover 时变白、激活时变强调色——之前给每个按钮加方块底是错的。
-func (a *App) playerControls(c *ui.Context) {
-	m := metricsFor(c)
+func (a *App) playerControls() {
+	c := ui.Current()
+	m := metricsFor()
 	// 身份用 Key 给，不用位置（见 chromeFade）：排在它前面的拖窗区会在
 	// 让位那一帧消失，按位置算的身份跟着挪，淡出就变成一帧到位。
-	dock := ui.Box(c.Key("player-dock")).Absolute().Left(14).Right(14).Bottom(12)
+	dock := ui.Box().Key("player-dock").Style(s.Position(s.Absolute), s.Left(14), s.Right(14), s.Bottom(12))
 	// 淡出的同时整个控制条往下让 10px
+	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 	dock.Translate(0, (1-a.chromeFade(dock))*10)
 	dock.Children(func() {
-		bar := ui.Row(c).Height(44).Padding(7, 14, 7, 14).Radius(16).FillWidth().
-			Border(1, playerBarBorder).AlignItems(ui.Center)
+		bar := ui.Row().Style(s.Height(44), s.Padding(7, 14, 7, 14), s.Radius(16), s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(playerBarBorder), s.Align(s.Center))
 		// 整条控制条下面是真的画面，用真玻璃让它透上来。
 		// 系统要求减少透明时退回原来的实色——这不是建议。
 		if c.Preferences().ReduceTransparency {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			bar.Background(playerBarBg)
 		} else {
 			bar.Material(glass.Glass{Style: glass.Regular, Tint: playerBarBg})
 		}
+		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 		bar.Shadow(0, 18, 44, -20, theme.MediaShadowStrong).
 			InsetShadow(0, 0, 0, 1, theme.TopLight)
 
 		bar.Children(func() {
 			// ------------------------------ 左：播放 / 刷新 / 音量
-			ui.Row(c).Gap(m.leftGap).AlignItems(ui.Center).Children(func() {
+			// TODO(mygo 1.0): .Gap(m.leftGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Gap(m.leftGap), s.Align(s.Center)).Children(func() {
 				// 这三颗是同一档：30×30 热区 + playerIconSize。原来播放/暂停是 22、
 				// 刷新 19、音量又套了个 24 的框，三个排在一起大小不齐。
 				playIcon := iconPlay
@@ -829,16 +852,17 @@ func (a *App) playerControls(c *ui.Context) {
 				}
 				// 播放键在错误态交给 togglePlayback 走显式重试，避免出现
 				// 「图标翻了、画面不动」的死键。
-				a.playerIconBtn(c, playIcon, playerIconSize, false, playLabel, a.togglePlayback)
-				a.playerIconBtn(c, iconSync, playerIconSize, false, "重新加载", a.retryStream)
+				a.playerIconBtn(playIcon, playerIconSize, false, playLabel, a.togglePlayback)
+				a.playerIconBtn(iconSync, playerIconSize, false, "重新加载", a.retryStream)
 
-				a.volumeControl(c, m)
+				a.volumeControl(m)
 			})
 
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 
 			// ------------------------------ 右：清晰度 / 线路 / 弹幕组 / 小窗 / 两种全屏
-			ui.Row(c).Gap(m.rightGap).AlignItems(ui.Center).Children(func() {
+			// TODO(mygo 1.0): .Gap(m.rightGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Gap(m.rightGap), s.Align(s.Center)).Children(func() {
 				// 清晰度 / 线路：选项全部来自平台返回值，还没取到流时整块
 				// 不出现。摆一个本平台根本不存在的档位，只是先骗一下眼睛。
 				// 这两个是「看什么流」的选择，排在弹幕那组前面更顺手。
@@ -847,22 +871,23 @@ func (a *App) playerControls(c *ui.Context) {
 				// 控件在切房间后必须立刻换成那一间的档位名。
 				key := a.choiceKey()
 				if qOpts := a.qualityOptions(); len(qOpts) > 0 {
-					a.playerDropdown(c, "清晰度", qOpts,
+					a.playerDropdown("清晰度", qOpts,
 						a.qualityFor(key), &a.QualityOpen, &a.QualityHover, a.PickQuality)
 				}
 				// 线路只列平台真实给出的节点：抖音这类没有多线路概念的平台
 				// 整块不出现——网页端也没有「自动线路」这一项。
 				if lineOpts := a.lineOptions(); len(lineOpts) > 0 {
-					a.playerDropdown(c, "线路", lineOpts,
+					a.playerDropdown("线路", lineOpts,
 						a.lineFor(key), &a.LineOpen, &a.LineHover, a.pickLine)
 				}
 
 				// 弹幕组：开关 / 设置 / 屏蔽词；三颗和外层用同一个 gap，
 				// 整条控制条只有一个节奏（12，窄屏 8）。
-				ui.Row(c).Gap(m.rightGap).AlignItems(ui.Center).Children(func() {
-					a.danmuToggleButton(c)
-					a.danmuSettingsButton(c)
-					a.danmuFilterButton(c)
+				// TODO(mygo 1.0): .Gap(m.rightGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Gap(m.rightGap), s.Align(s.Center)).Children(func() {
+					a.danmuToggleButton()
+					a.danmuSettingsButton()
+					a.danmuFilterButton()
 				})
 
 				// 小窗播放：真开一个独立的置顶小窗，不是换张图标了事
@@ -870,7 +895,7 @@ func (a *App) playerControls(c *ui.Context) {
 				if a.miniOpen() {
 					pipLabel = "退出小窗"
 				}
-				a.playerIconBtn(c, iconPip, playerIconSize, a.miniOpen(), pipLabel, a.togglePip)
+				a.playerIconBtn(iconPip, playerIconSize, a.miniOpen(), pipLabel, a.togglePip)
 
 				// 窗口全屏：铺满应用窗口、任务栏仍可见。
 				// 和右边的系统全屏是两件事，但两者互斥：进来一个就退掉另一个，
@@ -886,7 +911,7 @@ func (a *App) playerControls(c *ui.Context) {
 				if a.WinFull {
 					winFullLabel = "退出窗口全屏"
 				}
-				a.playerIconBtn(c, winFullIcon, playerIconSize, a.WinFull, winFullLabel, a.toggleWinFull)
+				a.playerIconBtn(winFullIcon, playerIconSize, a.WinFull, winFullLabel, a.toggleWinFull)
 
 				isFull := windowFullScreen(a.Win)
 				fullIcon := iconFullscreen
@@ -897,7 +922,7 @@ func (a *App) playerControls(c *ui.Context) {
 				if isFull {
 					fullLabel = "退出全屏"
 				}
-				a.playerIconBtn(c, fullIcon, playerIconSize, isFull, fullLabel, a.toggleFullscreen)
+				a.playerIconBtn(fullIcon, playerIconSize, isFull, fullLabel, a.toggleFullscreen)
 			})
 		})
 	})
@@ -932,12 +957,14 @@ type controlMetrics struct {
 	showPercent       bool
 }
 
-func metricsFor(c *ui.Context) controlMetrics {
+func metricsFor() controlMetrics {
+	c := ui.Current()
 	m := controlMetrics{
 		leftGap: 12, rightGap: 12, volumeW: 96,
 		iconSize: playerIconSize, iconHit: playerIconHit,
 		showPercent: true,
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW, _ := c.Size()
 	switch {
 	case winW <= 980:
@@ -955,20 +982,20 @@ func metricsFor(c *ui.Context) controlMetrics {
 // 滑条没有拖动手柄：整条 18 高的热区都能按，按下即跳到该位置并开始拖动。
 // 关键在于拖动不能靠 Pressed 判断——它要求指针仍在热区矩形内，一拖出去就断。
 // Dragged 是 press 级的状态，指针离开元素后仍然为 true，用它判断「还按着」。
-func (a *App) volumeControl(c *ui.Context, m controlMetrics) {
-	a.volumeControlFor(c, m, "")
+func (a *App) volumeControl(m controlMetrics) {
+	a.volumeControlFor(m, "")
 }
 
 // volumeControlFor 是带名字的音量组：墙上 12 格各有一个，必须能分辨。
 //
 // 无障碍名同屏不能重名（AGENTS.md）。播放页只有一组，名字就用「静音」「音量」；
 // 墙上要带上房间名，读屏和 mygo-automation 才点得准是哪一格。
-func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
+func (a *App) volumeControlFor(m controlMetrics, name string) {
 	suffix := ""
 	if name != "" {
 		suffix = " " + name
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 0, 0, 6).Children(func() {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, 6)).Children(func() {
 		muteIcon := iconVolumeLow
 		switch {
 		case a.focusVolume() <= 0:
@@ -980,7 +1007,7 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 		if a.focusVolume() <= 0 {
 			muteLabel = "取消静音" + suffix
 		}
-		a.iconBtnSized(c, muteIcon, m.iconSize, m.iconHit, false, muteLabel, a.toggleMute)
+		a.iconBtnSized(muteIcon, m.iconSize, m.iconHit, false, muteLabel, a.toggleMute)
 
 		// 音量条是**滑块**，不是一块会发光的装饰：读屏要念得出当前值，
 		// 也要知道方向键可以调。只挂 Label 的话，无障碍树里 role 是普通
@@ -988,8 +1015,8 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 		// 而得靠屏幕上那个 "60%" 文本去猜。MyGo 的写法是
 		// Role(RoleSlider) + Range，后者进 aria-valuemin/valuemax/valuenow
 		// （third_party/mygo/ui/access.go:998）。
-		hot := ui.Box(c).Width(m.volumeW).Height(18).Center().
-			Cursor(ui.CursorPointer).Label("音量"+suffix).
+		// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		hot := ui.Box().Style(s.Width(m.volumeW), s.Height(18), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("音量"+suffix).
 			Role(ui.RoleSlider).
 			Range(0, 100, math.Round(float64(a.focusVolume())*100)).
 			Step(volumeKeyStep * 100).
@@ -997,6 +1024,7 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 		// 读屏的「增大/减小」（AccessIncrement/Decrement）在 MyGo 里被换成
 		// 方向键交给这个元素（third_party/mygo/ui/access.go:1240），Tab 也能
 		// 停在这儿。两条路都得有人接，否则滑块只是"读得出、调不动"。
+		// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 		if hot.Shortcut(0, ui.KeyLeft) {
 			a.setVolume(max(0, a.focusVolume()-volumeKeyStep))
 		}
@@ -1006,7 +1034,9 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 		// 悬停在音量条上滚轮调音量。挂在这条热区上而不是控制条或画面：
 		// MyGo 的滚轮按指针位置找接收者，只有指针真在这 18px 高的一条上
 		// 才收得到，所以「悬停才生效」是结构保证的。
+		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		hot.HandleInput(func(ev ui.InputEvent) bool {
+			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 			if ev.Kind != ui.InputScroll || ev.DY == 0 {
 				return false
 			}
@@ -1014,8 +1044,11 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 			return true
 		})
 		// PointerPosition 的 x 是相对热区的，除以热区宽度就是音量比例
+		// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 		x, _, _ := hot.PointerPosition()
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		_, _, held := hot.Dragged()
+		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 		pressed := hot.Pressed()
 		if pressed {
 			a.volumeDragging = true
@@ -1038,11 +1071,14 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 		}
 
 		// .slider.active .rail：hover 或拖动时轨道 4 → 6、底色 18% → 26%
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		active := a.volumeDragging || hot.Hovered()
 		hot.Children(func() {
-			track := ui.Box(c).Width(m.volumeW).Height(4).Radius(999).
-				Background(theme.MediaTrack)
+			// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			track := ui.Box().Style(s.Width(m.volumeW), s.Height(4), s.Radius(999), s.Background(theme.MediaTrack))
 			if active {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 				track.Height(6).Background(theme.MediaTrackFill)
 			}
 			track.Children(func() {
@@ -1052,15 +1088,14 @@ func (a *App) volumeControlFor(c *ui.Context, m controlMetrics, name string) {
 				// 墨白·日 / 纸·日 的近黑强调色，压在墨玻璃上等于没画。
 				// AccentOnInk 是 palette.go 对 IslandInk 推导的同族强调色——
 				// 深色主题下它就是 Accent 本身，浅色主题下翻成亮的那一支。
-				ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).
-					Width(m.volumeW * a.focusVolume()).Radius(999).Background(theme.AccentOnInk)
+				// TODO(mygo 1.0): .Width(m.volumeW * a.focusVolume()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(m.volumeW*a.focusVolume()), s.Radius(999), s.Background(theme.AccentOnInk))
 			})
 		})
 
 		if m.showPercent {
-			ui.Text(c, fmt.Sprintf("%d%%", int(a.focusVolume()*100+0.5))).
-				FontSize(theme.TextXS).TextColor(theme.MediaTextDim).
-				FontFeatures("tnum").Width(36).TextAlign(ui.End)
+			ui.Textf("%d%%", int(a.focusVolume()*100+0.5)).
+				Style(s.FontSize(theme.TextXS), s.TextColor(theme.MediaTextDim), s.FontFeatures("tnum"), s.Width(36), s.TextAlign(s.End))
 		}
 	})
 }
@@ -1092,7 +1127,8 @@ const hoverCloseDelay = 220 * time.Millisecond
 //
 // 顺序很关键：先判 hovering 再判 open。反过来写就成了「只有已经打开
 // 的人才取消计时」，hover 永远打不开任何东西。
-func (h *hoverClose) hover(c *ui.Context, hovering bool, open *bool) {
+func (h *hoverClose) hover(hovering bool, open *bool) {
+	c := ui.Current()
 	if hovering {
 		h.leftAt = time.Time{}
 		if !h.suppress {
@@ -1109,6 +1145,7 @@ func (h *hoverClose) hover(c *ui.Context, hovering bool, open *bool) {
 	now := c.Now()
 	if h.leftAt.IsZero() {
 		h.leftAt = now
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(hoverCloseDelay)
 		return
 	}
@@ -1133,86 +1170,100 @@ func (h *hoverClose) clicked(open *bool) {
 //
 // onPick 在选中一项之后调用：值和菜单的关闭在本函数里完成，但「选中之后
 // 要做什么」是调用方的事（换清晰度要重起一路流，换线路要重新取流）。
-func (a *App) playerDropdown(c *ui.Context, label string, options []string, value string, open *bool, h *hoverClose, onPick func(string)) {
+func (a *App) playerDropdown(label string, options []string, value string, open *bool, h *hoverClose, onPick func(string)) {
 	// 触发条：gap 6、左右各 6 的 padding、12px 白字，
 	// 没有底色也没有圆角，hover / 展开时只是把字提亮到纯白。
-	btn := ui.Row(c).Height(30).Padding(0, 6, 0, 6).Gap(6).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	if btn.Clicked() {
+	btn := ui.Row().Style(s.Height(30), s.Padding(0, 6, 0, 6), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label)
+	btn.OnClick(func() {
 		h.clicked(open)
-	}
+	})
 	// .menuWrap 的 onMouseEnter={() => { cancelClose(); setOpen(true) }}
-	h.hover(c, btn.Hovered(), open)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	h.hover(btn.Hovered(), open)
 	// lit 必须在 hover 之后读：同一次构建里 hover 可能刚把 open 打开，
 	// 提前算会让文字慢一帧才提亮。
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	lit := *open || btn.Hovered()
 	btn.Children(func() {
 		col := playerIcon
 		if lit {
 			col = playerIconOn
 		}
-		ui.Text(c, value).FontSize(theme.TextXS).TextColor(col)
+		ui.Text(value).Style(s.FontSize(theme.TextXS), s.TextColor(col))
+		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 		caret := btn.AnimateTo("dd-"+label, caretAngle(*open), theme.Chrome())
-		ui.Icon(c, iconChevron).FontSize(12).TextColor(col).Rotate(caret)
+		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+		ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(col)).Rotate(caret)
 	})
 
-	ui.PopoverBase(c, btn, open, func(panel ui.Element) {
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		// 下拉面板是 min-width: 130px，不是固定宽：档位名带「1080P 原画」
 		// 这种前缀，写死 130 会把「自动（720P 超清）」挤成两行。
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
 		panel.MinWidth(130).Padding(10, 12, 10, 12).Radius(14).
 			Border(1, theme.MediaHair).
 			Shadow(0, 18, 36, 0, theme.MediaShadow).
 			Margin(0, 0, 8, 0).
-			AttachTo(btn, ui.AnchorTopRight, ui.AnchorBottomRight)
-		panel = mediaPanel(c, panel)
+			AttachTo(btn, s.AnchorTopRight, s.AnchorBottomRight)
+		panel = mediaPanel(panel)
 		// 指针从按钮滑进面板时要取消关闭计时（面板自己也有
 		// onMouseEnter={cancelClose}），否则菜单会从手底下消失。
-		h.hover(c, panel.Hovered(), open)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+		h.hover(panel.Hovered(), open)
 		panel.Children(func() {
-			ui.Column(c).Gap(6).Children(func() {
+			ui.Column().Style(s.Gap(6)).Children(func() {
 				for _, opt := range options {
-					a.playerDropdownItem(c, opt, value, open, onPick)
+					a.playerDropdownItem(opt, value, open, onPick)
 				}
 			})
 		})
 	})
 }
 
-func (a *App) playerDropdownItem(c *ui.Context, opt string, value string, open *bool, onPick func(string)) {
+func (a *App) playerDropdownItem(opt string, value string, open *bool, onPick func(string)) {
 	active := opt == value
 	// --player-accent-strong = color-mix(in srgb, accent 24%, transparent)
 	// 注意用 Alpha 而不是 Mix(Transparent)：后者逐通道插值，会把 RGB 一起
 	// 压到 24%，选中底色变成一块发黑的东西。
 	strong := theme.Accent.Alpha(0.24)
 
-	row := ui.Row(c).FillWidth().Padding(8, 12, 8, 12).Gap(12).Radius(8).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("选项:" + opt)
+	row := ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12, 8, 12), s.Gap(12), s.Radius(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("选项:" + opt)
 	// 选中和悬停用同一块底，但都要过渡：瞬间跳会和面板的淡入不同步。
 	if active {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(strong)
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		row.Background(hoverSurface(row, "dd-row-bg", row.Hovered(), strong))
 	}
-	if row.Clicked() {
+	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	row.OnClick(func() {
 		// 选中值写进房间记录（由 onPick 完成），这里只负责收起面板：
 		// 组件不再持有一份自己的值，免得和模型里的那一份对不上。
 		*open = false
 		if onPick != nil {
 			onPick(opt)
 		}
-	}
+	})
 	row.Children(func() {
 		col := theme.MediaTextBody
 		if active {
 			col = theme.Accent
 		}
-		ui.Text(c, opt).FontSize(theme.TextSM).TextColor(col).NoWrap()
+		ui.Text(opt).Style(s.FontSize(theme.TextSM), s.TextColor(col), s.NoWrap(true))
 		// 弹性空间交给空 Box，不能让文本自己 Grow：MyGo 的 Grow 从 0
 		// 尺寸起步、允许缩到内容宽度以下，最宽的那项（「自动（720P 超清）」）
 		// 会被压成两行。
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		if active {
-			ui.Icon(c, iconCheck).FontSize(12).TextColor(theme.Accent)
+			ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(theme.Accent))
 		}
 	})
 }
@@ -1222,33 +1273,36 @@ func (a *App) playerDropdownItem(c *ui.Context, opt string, value string, open *
 //
 // size 是图标字号。label 就是 aria-label：既是无障碍名，也让自动化
 // 能按名字点到这颗按钮——自绘 Box 不进无障碍树，没有 Label 就只能靠坐标猜。
-func (a *App) playerIconBtn(c *ui.Context, ico *ui.SVG, size float32, active bool, label string, on func()) {
-	a.iconBtnSized(c, ico, size, playerIconHit, active, label, on)
+func (a *App) playerIconBtn(ico *ui.SVG, size float32, active bool, label string, on func()) {
+	a.iconBtnSized(ico, size, playerIconHit, active, label, on)
 }
 
 // iconBtnSized 是同一颗图标按钮的可缩放版本。
 //
 // 热区和字号一起给：观测墙的一格只有三百来像素宽，播放页的 30 热区 +
 // 24 图标会把整格塞满，那边按 24 / 16 画。
-func (a *App) iconBtnSized(c *ui.Context, ico *ui.SVG, size, hit float32, active bool, label string, on func()) {
-	btn := ui.Box(c).Size(hit, hit).Center().Cursor(ui.CursorPointer).Label(label)
-	if btn.Clicked() {
+func (a *App) iconBtnSized(ico *ui.SVG, size, hit float32, active bool, label string, on func()) {
+	btn := ui.Box().Style(s.Width(hit), s.Height(hit), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
+	btn.OnClick(func() {
 		on()
-	}
+	})
 	col := playerIconColor(btn, active)
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	down := btn.Pressed()
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(size).TextColor(col)
-		pressDim(c, down, hit/2)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(ico).Style(s.FontSize(size), s.TextColor(col))
+		pressDim(down, hit/2)
 	})
 }
 
 // playerIconColor 是控制条图标的三态颜色：激活走主题色、hover 纯白、
 // 其余常态。弹幕电视控件要单独给徽标取色，所以从 playerIconBtn 里提出来。
-func playerIconColor(btn ui.Element, active bool) ui.Color {
+func playerIconColor(btn ui.Element, active bool) s.Color {
 	if active {
 		return theme.Accent
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	return hoverInk(btn, "player-icon-ink", btn.Hovered(), playerIcon, playerIconOn)
 }
 

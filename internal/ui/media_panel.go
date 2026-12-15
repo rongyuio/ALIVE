@@ -14,8 +14,10 @@ import (
 //
 // 为什么不用整块 MediaPanel（0.88）当 tint：那个不透明度会把模糊全遮掉，
 // 玻璃就只是贵一点的实色。这里用 0.72，字靠模糊后的背景仍然压得住。
-func mediaPanel(c *ui.Context, el ui.Element) ui.Element {
+func mediaPanel(el ui.Element) ui.Element {
+	c := ui.Current()
 	if c.Preferences().ReduceTransparency {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		return el.Background(theme.MediaPanel)
 	}
 	return el.Material(glass.Glass{Style: glass.Regular, Tint: theme.MediaPanelTint})

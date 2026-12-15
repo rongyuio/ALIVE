@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -41,7 +42,7 @@ func (a *App) panelWidth() float32 {
 // 收起时它仍然占一个零宽的位置——面板本身不渲染，但边缘把手始终在，
 // 鼠标移到右边缘才浮出小舌。之前我把把手写在面板内部，一收起就整个
 // 消失，再没有入口能把它叫回来。
-func (a *App) danmuPanel(c *ui.Context) {
+func (a *App) danmuPanel() {
 	open := a.DanmuPanelOn
 	w := a.panelWidth()
 	if !open {
@@ -50,19 +51,21 @@ func (a *App) danmuPanel(c *ui.Context) {
 
 	// 高度由父级 Row 的 Stretch 撑满，这里只定宽——
 	// 写成 Fill 会把宽度也一起改成 100%。
-	panel := ui.Column(c).Width(w)
+	// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := ui.Column().Style(style.Width(w))
 	if open {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		panel.Background(theme.BgSecondary).Label("弹幕列表")
 	}
 	panel.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if open {
 			// 左侧 1px 分隔线
-			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(1).
-				Background(theme.Separator)
-			a.danmuResizer(c)
-			a.danmuPanelList(c)
+			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(1), style.Background(theme.Separator))
+			a.danmuResizer()
+			a.danmuPanelList()
 		}
-		a.danmuPanelHandle(c, open)
+		a.danmuPanelHandle(open)
 	})
 }
 
@@ -78,27 +81,32 @@ func (a *App) danmuPanel(c *ui.Context) {
 //     定宽尾元素，只会往左长），贴右沿那块 1px 锚点的局部 x 就是稳定的
 //     指针坐标。（Bounds 也不能用来拼绝对坐标：文档写明它给的是上一帧的
 //     盒，和当帧的局部 x 混用每帧都会叠一点误差。）
-func (a *App) danmuResizer(c *ui.Context) {
+func (a *App) danmuResizer() {
 	// 右沿锚点：只提供参考系，不画、不吃鼠标
-	anchor := ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1)
+	anchor := ui.Box().Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(1))
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	ax, _, _ := anchor.PointerPosition()
 
-	rz := ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(5).
-		Cursor(ui.CursorResizeEW).Label("拖动调整弹幕面板宽度")
+	rz := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(5), style.Cursor(style.CursorResizeEW)).Label("拖动调整弹幕面板宽度")
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if rz.Hovered() || a.panelDragW != 0 {
 		// .resizer:hover { background: color-mix(in srgb, var(--accent) 46%, transparent) }
 		//
 		// 这里必须是 Alpha 而不是 Mix(Transparent, …)：MyGo 的 Mix 是逐通道
 		// 不预乘插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见
 		// 的暗线；CSS 的 color-mix 预乘，只掉 alpha、颜色本身保持原样。
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		rz.Background(theme.Accent.Alpha(0.46))
 	}
 
+	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 	_, _, held := rz.Dragged()
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	pressed := rz.Pressed()
 
 	// 指针被系统抢走（PressCanceled）：显式复位，不靠「pressed/held 同时为假」
 	// 这个巧合。窗口失焦、触摸被中断都会走到这里。
+	// TODO(mygo 1.0): PressCanceled is gone: .OnPointer's ui.PointerEvent with Kind ui.PointerCancel
 	if rz.PressCanceled() {
 		a.panelDragW = 0
 		return
@@ -136,40 +144,43 @@ func (a *App) danmuResizer(c *ui.Context) {
 //
 // 外层铺满整列并 Center，把固定高度的热区摆到正中，这样不用自己算
 // 面板高度（顶栏在不在、是不是全屏都会变）。
-func (a *App) danmuPanelHandle(c *ui.Context, open bool) {
-	wrap := ui.Box(c).Absolute().Left(-20).Top(0).Bottom(0).Width(20).Center()
+func (a *App) danmuPanelHandle(open bool) {
+	wrap := ui.Box().Style(style.Position(style.Absolute), style.Left(-20), style.Top(0), style.Bottom(0), style.Width(20), style.Align(style.Center), style.Justify(style.Center))
 	wrap.Children(func() {
 		label := "展开弹幕"
 		if open {
 			label = "收起弹幕"
 		}
-		hot := ui.Box(c).Width(20).Height(168).Center().
-			Cursor(ui.CursorPointer).Label(label)
-		if hot.Clicked() {
+		hot := ui.Box().Style(style.Width(20), style.Height(168), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
+		// TODO(mygo 1.0): this handler changes a.DanmuPanelOn, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		hot.OnClick(func() {
 			a.DanmuPanelOn = !open
 			a.markDirty()
-		}
+		})
 		hot.Children(func() {
 			// border-radius: 10px 0 0 10px —— 只有靠面板外侧的两个角是圆的
-			tab := ui.Box(c).Width(20).Height(64).Radius(10, 0, 0, 10).
-				Background(theme.Accent).Center()
+			tab := ui.Box().Style(style.Width(20), style.Height(64), style.Background(theme.Accent), style.Align(style.Center), style.Justify(style.Center), style.Radius(10, 0, 0, 10))
+			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 			tab.Shadow(0, 8, 20, -10, theme.MediaShadowStrong)
 			// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
+			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			op := tab.AnimateTo("panel-tab", boolF(hot.Hovered()),
 				theme.Chrome())
-			tab.Opacity(op)
+			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+			tab.Style(ui.LiveOpacity(op))
 			ico := iconChevronLeftBold
 			if open {
 				ico = iconChevronRightBold
 			}
 			tab.Children(func() {
-				ui.Icon(c, ico).FontSize(14).TextColor(theme.AccentText)
+				ui.Icon(ico).Style(style.FontSize(14), style.TextColor(theme.AccentText))
 			})
 		})
 	})
 }
 
-func (a *App) danmuPanelList(c *ui.Context) {
+func (a *App) danmuPanelList() {
 	// 贴底由 ListState.FollowEnd 自己管：贴底时新弹幕把底推上来，用户上滑就脱离、
 	// 滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。这里只负责在脱离时累计
 	// 「N 条新弹幕」。
@@ -202,24 +213,27 @@ func (a *App) danmuPanelList(c *ui.Context) {
 
 	// 空列表不画占位文案：连接状态在后台，界面根本拿不到「正在连接」
 	// 这个事实——连上了只是没人在说话，也会一直挂着那行字。
-	ui.List(c, &a.PanelList, len(list), func(i int) {
-		a.danmuPanelItem(c, list[i])
-	}).Grow(1).Padding(12, 10, 16, 10).Gap(danmuPanelListGap)
+	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+	ui.List(&a.PanelList, len(list), func(i int) {
+		a.danmuPanelItem(list[i])
+	}).Style(style.Grow(1), style.Padding(12, 10, 16, 10), style.Gap(danmuPanelListGap))
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.panelPending > 0 {
-		pill := ui.Row(c).Height(28).Padding(0, 12, 0, 12).Gap(5).
-			Radius(theme.RadiusFull).Background(theme.Accent).Center().
-			Cursor(ui.CursorPointer).Label("回到最新弹幕").
-			Attach(ui.AnchorBottom, ui.AnchorBottom).Bottom(12)
-		if pill.Clicked() {
+		pill := ui.Row().Style(style.Height(28), style.Padding(0, 12, 0, 12), style.Gap(5), style.Radius(theme.RadiusFull), style.Background(theme.Accent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Attach(
+
+			style.AnchorBottom, style.AnchorBottom), style.Bottom(12)).Label("回到最新弹幕")
+
+		// TODO(mygo 1.0): this handler changes a.panelPending, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		pill.OnClick(func() {
 			a.PanelList.ScrollToEnd()
 			a.panelPending = 0
-		}
+		})
 		pill.Children(func() {
 			// 胶囊前面有一枚 ArrowDown（12px / 2.6）
-			ui.Icon(c, iconArrowDown).FontSize(12).TextColor(theme.AccentText)
-			ui.Text(c, fmt.Sprintf("%d 条新弹幕", a.panelPending)).
-				FontSize(theme.TextXS).FontWeight(600).TextColor(theme.AccentText)
+			ui.Icon(iconArrowDown).Style(style.FontSize(12), style.TextColor(theme.AccentText))
+			ui.Textf("%d 条新弹幕", a.panelPending).
+				Style(style.FontSize(theme.TextXS), style.FontWeight(600), style.TextColor(theme.AccentText))
 		})
 	}
 }
@@ -285,45 +299,46 @@ func (a *App) panelNewDanmu() int {
 //
 // 正文的 line-height 是 1.5（继承自 .item），Meta 行也一样——不写的话
 // MyGo 的默认行高会把每条弹幕撑得高出一截。
-func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
+func (a *App) danmuPanelItem(d danmuLine) {
 	if d.Kind == danmuSuperChat {
-		a.danmuPanelSuperChat(c, d)
+		a.danmuPanelSuperChat(d)
 		return
 	}
 
-	item := ui.Column(c).Gap(danmuPanelRowGap).
-		FillWidth().
-		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Radius(theme.RadiusXS)
+	item := ui.Column().Style(style.Gap(danmuPanelRowGap), style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Radius(theme.RadiusXS))
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	item.Background(hoverSurface(item, "danmu-item-bg", item.Hovered(), theme.FillQuaternary))
 
 	item.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
 			if d.Level > 0 {
-				a.danmuChip(c, fmt.Sprintf("Lv.%d", d.Level), levelChipColor(d.Platform, d.Level), ui.Color{})
+				a.danmuChip(fmt.Sprintf("Lv.%d", d.Level), levelChipColor(d.Platform, d.Level), style.Color{})
 			}
 			// 粉丝牌：名称 + 牌子等级。名称过长时截断——牌子名可以很长，
 			// 不能把昵称挤没。
 			if d.Medal.Name != "" {
 				bg, bgEnd := medalChipColors(d)
-				a.danmuChip(c, fmt.Sprintf("%s %d", d.Medal.Name, d.Medal.Level), bg, bgEnd)
+				a.danmuChip(fmt.Sprintf("%s %d", d.Medal.Name, d.Medal.Level), bg, bgEnd)
 			}
 			// .user { nowrap; overflow: hidden; text-overflow: ellipsis }
 			// 靠一层 Grow 的盒子给昵称一个上界，长昵称才不会顶出面板。
-			ui.Box(c).Grow(1).Children(func() {
-				ui.Text(c, d.Nick).FontSize(theme.Text2XS).FontWeight(600).
-					SingleLine().LineHeight(1.5).TextColor(theme.TextPrimary)
+			ui.Box().Style(style.Grow(1)).Children(func() {
+				ui.Text(d.Nick).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(theme.TextPrimary))
 			})
 		})
 
 		// 纯图弹幕：整条就是一张表情，正文是空串。
 		if d.imageOnly() {
 			w, h := emoteSize(d.Emotes[0], theme.TextSM*danmuStickerScale)
-			if src := images.Image(c, d.Emotes[0].URL, w); src != nil {
-				ui.Image(c, src).Size(w, h)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if src := images.Image(d.Emotes[0].URL, w); src != nil {
+				// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Image(src).Style(style.Width(w), style.Height(h))
 			} else {
 				// 图还在路上：留一块同尺寸的空位，别让这一行塌掉再回弹
-				ui.Box(c).Size(w, h)
+				// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(w), style.Height(h))
 			}
 			return
 		}
@@ -335,11 +350,11 @@ func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
 		// 主题正文色，浅色主题下才是白字压白底），关了统一用主题正文色。
 		fg := danmuColor(d, a.DanmuColorful, theme.TextPrimary)
 		if rs := buildDanmuSpans(d.Platform, d.Text, d.Emotes, theme.TextSM); rs.hasEmote {
-			rs.richText(c, theme.TextSM, fg).LineHeight(1.5)
+			rs.richText(theme.TextSM, fg).Style(style.LineHeight(1.5))
 			return
 		}
-		ui.Text(c, d.Text).FontSize(theme.TextSM).LineHeight(1.5).
-			TextColor(fg)
+		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(d.Text).Style(style.FontSize(theme.TextSM), style.LineHeight(1.5), style.TextColor(fg))
 	})
 }
 
@@ -357,24 +372,26 @@ func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
 //
 // 上下内边距不相等，这是有意的：行盒的字垂直位置由字体度量决定，字面
 // 并不在行盒正中（见 chipOpticalLift），对称的内边距会让字看着压在下沿。
-func (a *App) danmuChip(c *ui.Context, text string, bg, bgEnd ui.Color) {
+func (a *App) danmuChip(text string, bg, bgEnd style.Color) {
 	lift := chipOpticalLift()
-	chip := ui.Box(c).Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5).
-		Radius(theme.RadiusFull).Shrink(0).MaxWidth(96)
+	// TODO(mygo 1.0): .Padding(danmuChipPadV - lift) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	chip := ui.Box().Style(style.Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5), style.Radius(theme.RadiusFull), style.NoShrink(true), style.MaxWidth(96))
 	fg := chipTextColor(bg)
 	if bg.A != 0 {
 		if bgEnd.A != 0 && bgEnd != bg {
+			// TODO(mygo 1.0): .Gradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
 			chip.Gradient(bg, bgEnd, 45)
 		} else {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			chip.Background(bg)
 		}
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		chip.Background(theme.FillTertiary)
 	}
 	chip.Children(func() {
-		ui.Text(c, text).FontSize(theme.Text2XS).FontWeight(600).
-			SingleLine().LineHeight(1.5).TextColor(fg).
-			FontFeatures("tnum")
+		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(fg), style.FontFeatures("tnum"))
 	})
 }
 
@@ -410,7 +427,7 @@ var chipOpticalLift = sync.OnceValue(func() float32 {
 // 有平台底色：纯白，不描边、不按亮度换深字——底色是平台定的，网页端
 // 也是白字直铺，我们自己加描边只会在 11px 中文笔画间糊出黑框。
 // 没有平台配色（中性胶囊）时退一档灰，不抢平台上真牌子的位置。
-func chipTextColor(bg ui.Color) ui.Color {
+func chipTextColor(bg style.Color) style.Color {
 	if bg.A == 0 {
 		return theme.TextSecondary
 	}
@@ -476,7 +493,7 @@ func superChatTierFor(price int) superChatTier {
 // 平台把卡拆成三段时（B 站）用平台给的那三支；缺任何一支就整张按金额落档
 // 查表。斗鱼、虎牙只给一支头部色，混着用会做出三段同色的卡：金额胶囊压在
 // 头部上，没有对比度就等于没有胶囊。
-func superChatColors(d danmuLine) (head, amount, body ui.Color) {
+func superChatColors(d danmuLine) (head, amount, body style.Color) {
 	if validHexRGB(d.Background) && validHexRGB(d.BackgroundPrice) && validHexRGB(d.BackgroundBottom) {
 		return theme.HexColor(d.Background), theme.HexColor(d.BackgroundPrice), theme.HexColor(d.BackgroundBottom)
 	}
@@ -489,34 +506,33 @@ func superChatColors(d danmuLine) (head, amount, body ui.Color) {
 // 上段是头部色，摆金额胶囊和昵称；下段是正文色块。两段的底色由
 // superChatColors 决定，字色按底色对比度取（theme.InkOn），不写死白：
 // 这套底色从 #EDF5FF 的近白到 #AB1A32 的深红都有。
-func (a *App) danmuPanelSuperChat(c *ui.Context, d danmuLine) {
+func (a *App) danmuPanelSuperChat(d danmuLine) {
 	head, amount, body := superChatColors(d)
 
 	// 上段：金额胶囊 + 昵称。只有上方两个角是圆的——它和下段拼成一张卡片。
-	ui.Column(c).FillWidth().Radius(theme.RadiusXS, theme.RadiusXS, 0, 0).
-		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Background(head).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+	// TODO(mygo 1.0): .Background(head) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Background(head), style.Radius(theme.RadiusXS, theme.RadiusXS, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
 			lift := chipOpticalLift()
-			badge := ui.Box(c).Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6).
-				Radius(theme.RadiusFull).Background(amount).Shrink(0)
+			// TODO(mygo 1.0): .Padding(danmuChipPadV - lift) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(amount) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			badge := ui.Box().Style(style.Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6), style.Radius(theme.RadiusFull), style.Background(amount), style.NoShrink(true))
 			badge.Children(func() {
-				ui.Text(c, fmt.Sprintf("¥%d", d.Price)).
-					FontSize(theme.Text2XS).FontWeight(700).
-					TextColor(theme.InkOn(amount)).FontFeatures("tnum")
+				// TODO(mygo 1.0): .TextColor(theme.InkOn(amount)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("¥%d", d.Price).
+					Style(style.FontSize(theme.Text2XS), style.FontWeight(700), style.TextColor(theme.InkOn(amount)), style.FontFeatures("tnum"))
 			})
-			ui.Box(c).Grow(1).Children(func() {
-				ui.Text(c, d.Nick).FontSize(theme.Text2XS).FontWeight(600).
-					SingleLine().LineHeight(1.5).TextColor(theme.InkOn(head))
+			ui.Box().Style(style.Grow(1)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(theme.InkOn(head)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(d.Nick).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(theme.InkOn(head)))
 			})
 		})
 	})
 
 	// 下段：正文。
-	ui.Box(c).FillWidth().Radius(0, 0, theme.RadiusXS, theme.RadiusXS).
-		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Background(body).Children(func() {
-		ui.Text(c, d.Text).FontSize(theme.TextSM).LineHeight(1.5).
-			TextColor(theme.InkOn(body))
+	// TODO(mygo 1.0): .Background(body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Background(body), style.Radius(0, 0, theme.RadiusXS, theme.RadiusXS)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(theme.InkOn(body)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(d.Text).Style(style.FontSize(theme.TextSM), style.LineHeight(1.5), style.TextColor(theme.InkOn(body)))
 	})
 }

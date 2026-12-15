@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -35,45 +36,54 @@ const (
 // 只有点击才开：面板里有滑杆和取色器，指针路过就弹出来会打断正在拖动的
 // 操作，也不像个能久留的面板。关闭交给 PopoverBase——点面板外面、按 Esc、
 // 再点一次按钮都收得回去。清晰度 / 线路那两个是纯选项列表，仍然是 hover。
-func (a *App) danmuSettingsButton(c *ui.Context) {
+func (a *App) danmuSettingsButton() {
 	// 面板关着时取色浮层也一起收掉：它挂在面板子树里，留着开关状态，
 	// 下次打开面板会先莫名弹出一个取色器。
 	if !a.DanmuSettingsOpen {
 		a.DanmuColorOpen, a.DanmuStrokeOpen = false, false
 	}
 	// 和其它控制条按钮同一套：30×30 无底色，只变色
-	btn := ui.Box(c).Size(30, 30).Center().Cursor(ui.CursorPointer).Label("弹幕设置")
-	if btn.Clicked() {
+	btn := ui.Box().Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("弹幕设置")
+	// TODO(mygo 1.0): this handler changes a.DanmuSettingsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.DanmuSettingsOpen = !a.DanmuSettingsOpen
-	}
+	})
 	col := playerIconColor(btn, a.DanmuSettingsOpen)
-	btn.Children(func() { danmuTVIcon(c, iconDanmuBadgeSettings, col, col) })
+	btn.Children(func() { danmuTVIcon(iconDanmuBadgeSettings, col, col) })
 
-	ui.PopoverBase(c, btn, &a.DanmuSettingsOpen, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.DanmuSettingsOpen in a *ui.Signal and pass it
+	ui.PopoverBase(btn, &a.DanmuSettingsOpen, func(panel ui.Element) {
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(danmuPanelW).Padding(14, 16, 14, 16).Radius(16).
 			Border(1, theme.MediaHair).
 			Shadow(0, 18, 40, 0, theme.MediaShadow).
 			Margin(0, 0, 10, 0).
-			AttachTo(btn, ui.AnchorTopRight, ui.AnchorBottomRight)
-		panel = mediaPanel(c, panel)
+			AttachTo(btn, s.AnchorTopRight, s.AnchorBottomRight)
+		panel = mediaPanel(panel)
 		panel.Children(func() {
-			ui.Column(c).Gap(12).Children(func() {
-				a.danmuColorRow(c, "颜色", &a.DanmuColor, &a.DanmuColorOpen)
-				a.danmuColorRow(c, "描边", &a.DanmuStroke, &a.DanmuStrokeOpen)
-				a.danmuSwitchRow(c, "彩色弹幕", &a.DanmuColorful)
-				a.danmuSliderRow(c, "字体", fmt.Sprintf("%.0fpx", a.DanmuFont),
+			ui.Column().Style(s.Gap(12)).Children(func() {
+				a.danmuColorRow("颜色", &a.DanmuColor, &a.DanmuColorOpen)
+				a.danmuColorRow("描边", &a.DanmuStroke, &a.DanmuStrokeOpen)
+				a.danmuSwitchRow("彩色弹幕", &a.DanmuColorful)
+				a.danmuSliderRow("字体", fmt.Sprintf("%.0fpx", a.DanmuFont),
 					float64(a.DanmuFont), 14, 30, 2, func(v float64) {
 						a.DanmuFont = float32(v)
 					})
-				a.danmuSliderRow(c, "速度", formatDanmuDuration(a.DanmuDur),
+				a.danmuSliderRow("速度", formatDanmuDuration(a.DanmuDur),
 					float64(a.DanmuDur.Milliseconds()), 5000, 20000, 500, func(v float64) {
 						a.DanmuDur = millis(int(v))
 					})
-				a.danmuSliderRow(c, "显示区域", formatDanmuArea(a.DanmuArea),
+				a.danmuSliderRow("显示区域", formatDanmuArea(a.DanmuArea),
 					float64(a.DanmuArea), 0.25, 1, 0.25, func(v float64) {
 						a.DanmuArea = float32(v)
 					})
-				a.danmuSliderRow(c, "透明度", fmt.Sprintf("%.0f%%", a.DanmuOpacity*100),
+				a.danmuSliderRow("透明度", fmt.Sprintf("%.0f%%", a.DanmuOpacity*100),
 					float64(a.DanmuOpacity), 0.2, 1, 0.05, func(v float64) {
 						a.DanmuOpacity = float32(v)
 					})
@@ -83,23 +93,20 @@ func (a *App) danmuSettingsButton(c *ui.Context) {
 }
 
 // danmuRow 是一行的公共外观：8×10 padding、圆角 10、白 5% 底、白 8% 描边。
-func danmuRow(c *ui.Context) ui.Element {
-	return ui.Row(c).Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH).
-		Gap(12).Radius(danmuRowRad).AlignItems(ui.Center).
-		Background(theme.MediaRow).
-		Border(1, theme.MediaRowLine)
+func danmuRow() ui.Element {
+	return ui.Row().Style(s.Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH), s.Gap(12), s.Radius(danmuRowRad), s.Align(s.Center), s.Background(theme.MediaRow), s.BorderWidth(1), s.BorderColor(theme.MediaRowLine))
 }
 
-func danmuLabel(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(theme.TextXS).
-		TextColor(theme.White.Alpha(danmuLabelAlp))
+func danmuLabel(text string) ui.Element {
+	// TODO(mygo 1.0): .TextColor(theme.White.Alpha(danmuLabelAlp)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Text(text).Style(s.FontSize(theme.TextXS), s.TextColor(theme.White.Alpha(danmuLabelAlp)))
 }
 
-func (a *App) danmuColorRow(c *ui.Context, label string, color *ui.Color, open *bool) {
-	row := danmuRow(c)
+func (a *App) danmuColorRow(label string, color *s.Color, open *bool) {
+	row := danmuRow()
 	row.Children(func() {
-		danmuLabel(c, label).Grow(1)
-		a.danmuColorWell(c, label, color, open)
+		danmuLabel(label).Style(s.Grow(1))
+		a.danmuColorWell(label, color, open)
 	})
 }
 
@@ -109,9 +116,9 @@ func (a *App) danmuColorRow(c *ui.Context, label string, color *ui.Color, open *
 // 外观自己画，只有取色器还用 MyGo 的 ui.ColorPicker：ColorWell 的内芯
 // 写死 36×20，再加 4px padding 和 1px 边，比这里 38×24 的容器还大，
 // 内芯会被顶出容器，颜色也填不满。
-func (a *App) danmuColorWell(c *ui.Context, label string, color *ui.Color, open *bool) {
-	well := ui.Box(c).Size(danmuWellW, danmuWellH).Radius(theme.RadiusXS).
-		Focusable().Cursor(ui.CursorPointer).
+func (a *App) danmuColorWell(label string, color *s.Color, open *bool) {
+	c := ui.Current()
+	well := ui.Box().Style(s.Width(danmuWellW), s.Height(danmuWellH), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer)).Focusable().
 		Label(label).Role(ui.RoleColorWell)
 	inner := c.Theme().Radius / 2
 	well.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -124,20 +131,30 @@ func (a *App) danmuColorWell(c *ui.Context, label string, color *ui.Color, open 
 		// Stroke 本来就画在矩形内侧，必须用同一个 r 和同一个半径：
 		// 手动内缩再减半径会让两条弧线对不齐，圆角上多出一圈错位的
 		// 描边（高 DPI 下看着是一排小点）。
-		p.Stroke(r, danmuWellRing(*color), inner, 1)
+		p.Border(r, danmuWellRing(*color), 1, inner)
 	})
-	if well.Clicked() {
+	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	well.OnClick(func() {
 		*open = !*open
-	}
-	ui.PopoverBase(c, well, open, func(panel ui.Element) {
+	})
+	ui.PopoverBase(well, open, func(panel ui.Element) {
 		t := c.Theme()
+		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
 		panel.Column().Padding(t.Space(4)).Gap(t.Space(3)).Margin(t.Space(1), 0, 0, 0).
 			Radius(t.Radius*1.5).
-			Material(glass.Glass{Tint: t.Background.Alpha(.92)}).
-			TextColor(t.Text).Border(1, t.Border).
-			Shadow(0, t.Space(1), t.Space(4), 0, ui.RGBA(0, 0, 0, .14)).
+			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)}).
+			TextColor(s.Palette.Text).Border(1, s.Palette.Border).
+			Shadow(0, t.Space(1), t.Space(4), 0, s.RGBA(0, 0, 0, .14)).
 			Padding(t.Space(3)).MaxWidthPercent(100)
-		_, changed := danmuColorView(c, color)
+		_, changed := danmuColorView(color)
 		if *changed {
 			a.markDirty()
 		}
@@ -149,7 +166,7 @@ func (a *App) danmuColorWell(c *ui.Context, label string, color *ui.Color, open 
 // 不能固定用白色：白色色块上那圈白边根本看不见，只有黑色色块显得有框。
 // 按色块实际亮度挑——亮色压暗环、暗色提亮环；半透明色先和底下的棋盘格
 // 合成再算，不然 20% 的白会被当成暗色。
-func danmuWellRing(c ui.Color) ui.Color {
+func danmuWellRing(c s.Color) s.Color {
 	lum := 0.2126*float32(c.R) + 0.7152*float32(c.G) + 0.0722*float32(c.B)
 	lum = lum*float32(c.A)/255 + 255*(1-float32(c.A)/255)
 	if lum > 140 {
@@ -169,16 +186,17 @@ func danmuWellCheckers(p *ui.Painter, r ui.Rect, radius float32) {
 				}
 				p.Fill(ui.Rect{X: x, Y: y,
 					W: min(danmuWellChecker, r.X+r.W-x),
-					H: min(danmuWellChecker, r.Y+r.H-y)}, ui.RGB(205, 205, 205), 0)
+					H: min(danmuWellChecker, r.Y+r.H-y)}, s.RGB(205, 205, 205), 0)
 			}
 		}
 	})
 }
 
-func (a *App) danmuSwitchRow(c *ui.Context, label string, on *bool) {
-	row := danmuRow(c)
+func (a *App) danmuSwitchRow(label string, on *bool) {
+	c := ui.Current()
+	row := danmuRow()
 	row.Children(func() {
-		danmuLabel(c, label).Grow(1)
+		danmuLabel(label).Style(s.Grow(1))
 		t := c.Theme()
 		w, h := t.Space(10), t.Space(5)
 		in := t.Space(0.5)
@@ -187,18 +205,25 @@ func (a *App) danmuSwitchRow(c *ui.Context, label string, on *bool) {
 		travel := w - 2*in - kw
 
 		value := *on
-		sw := ui.SwitchBase(c, &value).Size(w, h).Radius(h / 2).Label(label)
+		// TODO(mygo 1.0): ui.SwitchBase takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
+		// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Radius(h / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		sw := ui.SwitchBase(&value).Style(s.Width(w), s.Height(h), s.Radius(h/2)).Label(label)
 		if value != *on {
 			*on = value
 			a.markDirty()
 			sw.SetChanged()
 		}
 		sw.Checked(*on)
+		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 		pos := sw.AnimateTo("knob", boolToFloat(*on),
 			ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseInOut})
 		off := t.Border.Mix(t.Text, 0.15)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		sw.Background(off.Mix(t.Accent, pos))
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		_, _, held := sw.Dragged()
+		// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
 		grow := sw.Animate(0, boolToFloat(held && !sw.IsDisabled()), 150*time.Millisecond)
 		sw.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx := r.X + in + kw/2 + pos*travel
@@ -208,7 +233,7 @@ func (a *App) danmuSwitchRow(c *ui.Context, label string, on *bool) {
 				W: kw * (1 + 0.15*grow), H: kh * (1 + 0.15*grow),
 			}
 			rad := min(k.W, k.H) / 2
-			p.Shadow(k, rad, 0, 1.5, 7, 0, ui.RGBA(0, 0, 0, .1))
+			p.Shadow(k, rad, 0, 1.5, 7, 0, s.RGBA(0, 0, 0, .1))
 			p.Fill(k, theme.White, rad)
 		})
 	})
@@ -229,26 +254,30 @@ func boolToFloat(b bool) float32 {
 //
 // 这里原来是手搓的 4px Box + Label：屏幕上看着一模一样，读屏只会念「字体」，
 // 念不出 20px，方向键按了也没反应——和音量条当年那个坑是同一个。
-func (a *App) danmuSliderRow(c *ui.Context, label, value string, cur, lo, hi, step float64, set func(float64)) {
-	row := ui.Column(c).Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH).
-		Gap(danmuRowGap).Radius(danmuRowRad).
-		Background(theme.MediaRow).
-		Border(1, theme.MediaRowLine)
+func (a *App) danmuSliderRow(label, value string, cur, lo, hi, step float64, set func(float64)) {
+	c := ui.Current()
+	row := ui.Column().Style(s.Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH), s.Gap(danmuRowGap), s.Radius(danmuRowRad), s.Background(theme.MediaRow), s.BorderWidth(1), s.BorderColor(theme.MediaRowLine))
 	row.Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			danmuLabel(c, label).Grow(1)
-			ui.Text(c, value).FontSize(theme.TextXS).TextColor(theme.Accent)
+		ui.Row().Style(s.Width(s.Fill)).Children(func() {
+			danmuLabel(label).Style(s.Grow(1))
+			ui.Text(value).Style(s.FontSize(theme.TextXS), s.TextColor(theme.Accent))
 		})
 
 		// 局部副本：控件通过指针写回的写法见 views.md，值变了才回写模型。
 		v := cur
 		t := c.Theme()
 		thumbW, thumbH := t.Space(5), t.Space(4)
-		track := ui.SliderBase(c, &v, lo, hi).Step(step).
-			Width(danmuSliderW).Height(t.Space(7)).PaddingX(thumbW / 2).FocusRing(false).Label(label)
+		// TODO(mygo 1.0): ui.SliderBase takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
+		// TODO(mygo 1.0): .Height(t.Space(7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .PaddingX(thumbW / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		track := ui.SliderBase(&v, lo, hi, ui.SliderOptions{Step: step}).
+			Style(s.Width(danmuSliderW), s.Height(t.Space(7)), s.Padding(0, thumbW/2, 0, thumbW/2)).FocusRing(false).Label(label)
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		_, _, held := track.Dragged()
 		grow := float32(0)
+		// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
 		if held && !track.IsDisabled() {
+			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 			grow = track.Animate(0, 1, 150*time.Millisecond)
 		}
 		focus := track.FocusVisible()
@@ -260,9 +289,9 @@ func (a *App) danmuSliderRow(c *ui.Context, label, value string, cur, lo, hi, st
 			h, cy := t.Space(1), r.Y+t.Space(2.5)
 			tx, tw := r.X+thumbW/2, max(float32(0), r.W-thumbW)
 			x1 := tx + tw*frac
-			p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: tw, H: h}, t.Border, h/2)
+			p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: tw, H: h}, s.Palette.Border, h/2)
 			if x1 > tx {
-				p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: x1 - tx, H: h}, t.Accent, h/2)
+				p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: x1 - tx, H: h}, s.Palette.Accent, h/2)
 			}
 			// 刻度：步数太多就不画点，吸附不变。
 			if step > 0 && hi > lo {
@@ -273,7 +302,7 @@ func (a *App) danmuSliderRow(c *ui.Context, label, value string, cur, lo, hi, st
 						p.Fill(ui.Rect{
 							X: x - t.Space(0.25), Y: cy + t.Space(3),
 							W: t.Space(0.5), H: t.Space(0.5),
-						}, t.Border, t.Space(0.25))
+						}, s.Palette.Border, t.Space(0.25))
 					}
 				}
 			}
@@ -282,12 +311,14 @@ func (a *App) danmuSliderRow(c *ui.Context, label, value string, cur, lo, hi, st
 				W: thumbW * (1 + 0.35*grow), H: thumbH * (1 + 0.35*grow),
 			}
 			rad := min(k.W, k.H) / 2
-			p.Shadow(k, rad, 0, 1.5, 7, 0, ui.RGBA(0, 0, 0, .1))
+			p.Shadow(k, rad, 0, 1.5, 7, 0, s.RGBA(0, 0, 0, .1))
 			p.Fill(k, theme.White, rad)
 			if focus {
+				// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{rad, rad, rad, rad})
 				p.FocusRing(k, [4]float32{rad, rad, rad, rad})
 			}
 		})
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if track.Changed() {
 			set(v)
 			a.markDirty()

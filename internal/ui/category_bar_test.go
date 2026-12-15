@@ -249,7 +249,7 @@ func TestMorePopoverClosesWhenButtonGoesAway(t *testing.T) {
 	a.GroupIndex, a.CategoryIndex = 0, 0
 
 	// 只画这一行：判据是这一行的溢出 / 浮层，不要整窗。
-	view := func(c *ui.Context) { a.secondaryRow(c) }
+	view := func() { a.secondaryRow() }
 	tt := ui.NewTesterWith(view, 640, 400,
 		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 

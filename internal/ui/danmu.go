@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -153,7 +154,7 @@ func danmuHeightEstimate(d danmuLine, font float32) float32 {
 // 平台的白（#ffffff / #FFFFFF）是「没选颜色」的默认值，不能直接铺上去：
 // 飞屏还行，面板在浅色主题下会变成白字压白底。所以白一律换算成 fallback——
 // 飞屏传设置里的字色，面板传主题正文色。
-func danmuColor(d danmuLine, colorful bool, fallback ui.Color) ui.Color {
+func danmuColor(d danmuLine, colorful bool, fallback s.Color) s.Color {
 	if !colorful || d.Color == "" || strings.EqualFold(d.Color, "#ffffff") {
 		return fallback
 	}
@@ -494,7 +495,8 @@ const danmuFlyWeight = 700
 // 轨道与位移都在这里算：
 // 区域为画面上方 50%（DanmuArea），通道高 字号×1.5（danmuLaneH）；
 // 滚动时长 DanmuDur，默认 10s 穿过整屏。
-func (a *App) danmuLayer(c *ui.Context) {
+func (a *App) danmuLayer() {
+	c := ui.Current()
 	if !a.DanmuOn {
 		// 关掉的这一段时钟不走（这里直接返回、推动器也停了），留着这批弹幕
 		// 就等于把它们的位置冻在切换那一刻；重新打开时它们从半路复活，
@@ -507,12 +509,13 @@ func (a *App) danmuLayer(c *ui.Context) {
 	// 位置每帧重算。33ms 的 tick 只负责补充与清理；如果时钟只在 tick 里
 	// 推进，弹幕就是 30Hz，配 60fps 的画面看起来像掉帧。
 	a.advanceDanmuClock()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, h := c.Size()
 	// 画面矩形 = 窗口 − 顶栏（全屏时没有顶栏）− 左右 padding（全屏时没有）
 	// − 右侧弹幕面板。面板在系统全屏下不画（见 PlayerPage），宽度也就不能扣。
 	stageW, stageH := w, h
 	if !a.playerFullscreen() {
-		stageW -= 2 * a.bodyPadX(c)
+		stageW -= 2 * a.bodyPadX()
 		stageH -= theme.NavbarHeight
 	}
 	if a.DanmuPanelOn && !a.sysFullscreen() {
@@ -539,8 +542,9 @@ func (a *App) danmuLayer(c *ui.Context) {
 	now := a.danmuTime()
 	// 用四边绝对定位铺满 stage：Fill() 在 Box 里不会撑开高度，
 	// 那样弹幕会以塌缩后的容器中心定位，整层掉到画面中部。
-	layer := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip()
+	layer := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Overflow(s.Clip))
 	layer.Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, d := range a.Danmu {
 			p := danmuProgress(now, d.Born, d.Dur)
 			if p < 0 {
@@ -570,9 +574,10 @@ func (a *App) danmuLayer(c *ui.Context) {
 				// 弹幕走到左边缘时尾巴还在画面里、整条先被丢掉。
 				rs.setWeight(danmuFlyWeight)
 				if rs.hasEmote {
+					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 					tw, _ = c.MeasureText(0, rs.spans...)
 				} else {
-					tw = textWidth(c, d.Text, a.DanmuFont, danmuFlyWeight)
+					tw = textWidth(d.Text, a.DanmuFont, danmuFlyWeight)
 				}
 			}
 			// 正文颜色：开着「彩色弹幕」且平台给了非白色时用平台色，
@@ -596,10 +601,12 @@ func (a *App) danmuLayer(c *ui.Context) {
 			y := float32(track)*danmuLaneH(a.DanmuFont) + 16
 
 			if d.imageOnly() {
-				if src := images.Image(c, d.Emotes[0].URL, imgW); src != nil {
-					ui.Image(c, src).Size(imgW, imgH).
-						Opacity(a.DanmuOpacity).
-						Absolute().Left(x).Top(y)
+				if src := images.Image(d.Emotes[0].URL, imgW); src != nil {
+					// TODO(mygo 1.0): .Size(imgW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Opacity(a.DanmuOpacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Image(src).Style(s.Width(imgW), s.Height(imgH), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				}
 				continue
 			}
@@ -607,18 +614,21 @@ func (a *App) danmuLayer(c *ui.Context) {
 			if rs.hasEmote {
 				// 表情和文字在同一行里混排：走 RichText，表情画在内联对象上。
 				// 描边和纯文本时一样保留，飘在画面上要压得住背景。
-				rs.richText(c, a.DanmuFont, fg).FontWeight(danmuFlyWeight).
-					TextStroke(1, a.DanmuStroke).
-					SingleLine().Opacity(a.DanmuOpacity).
-					Absolute().Left(x).Top(y)
+				// TODO(mygo 1.0): .TextStroke(a.DanmuStroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.TextStroke(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Opacity(a.DanmuOpacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				rs.richText(a.DanmuFont, fg).Style(s.FontWeight(s.Weight(danmuFlyWeight)), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				continue
 			}
 
-			ui.Text(c, d.Text).FontSize(a.DanmuFont).FontWeight(danmuFlyWeight).
-				TextColor(fg).
-				TextStroke(1, a.DanmuStroke).
-				SingleLine().Opacity(a.DanmuOpacity).
-				Absolute().Left(x).Top(y)
+			// TODO(mygo 1.0): .FontSize(a.DanmuFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextStroke(a.DanmuStroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.TextStroke(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Opacity(a.DanmuOpacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(d.Text).Style(s.FontSize(a.DanmuFont), s.FontWeight(s.Weight(danmuFlyWeight)), s.TextColor(fg), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 		}
 	})
 }
