@@ -158,7 +158,7 @@ func danmuColor(d danmuLine, colorful bool, fallback s.Color) s.Color {
 	if !colorful || d.Color == "" || strings.EqualFold(d.Color, "#ffffff") {
 		return fallback
 	}
-	// ui.Hex 遇到坏值会 panic，而 d.Color 是平台下发的原始字符串。现在四个
+	// s.Hex 遇到坏值会 panic，而 d.Color 是平台下发的原始字符串。现在四个
 	// 平台都把它规整成 #RRGGBB，所以打不崩；但那是"上游替你校验"的运气，
 	// 不是这一层的不变量。任何新平台/新字段一透传原始字符串就是必崩。
 	// 同一个仓里 SC 背景色早就先过 validHexRGB 了（danmu_panel.go）。

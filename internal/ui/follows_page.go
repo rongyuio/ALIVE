@@ -475,7 +475,7 @@ func (a *App) subscribeFeed() {
 // followsGrid 是主播行列表。
 //
 // 用 ui.GridView：列数按最小列宽 248 随可用宽度增减，行高固定 60（40 头像 + 上下
-// 各 10 的 padding），只建可见的那些行。以前是 ui.Scroll 里铺一整张 ui.Grid，
+// 各 10 的 padding），只建可见的那些行。以前是 s.Scroll 里铺一整张 ui.Grid，
 // 关注多少就每帧建多少行。
 func (a *App) followsGrid(list []Streamer) {
 	c := ui.Current()

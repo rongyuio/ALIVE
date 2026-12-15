@@ -197,8 +197,8 @@ type App struct {
 	DanmuArea       float32
 	DanmuOpacity    float32
 	DanmuColorful   bool
-	DanmuColor      ui.Color
-	DanmuStroke     ui.Color
+	DanmuColor      s.Color
+	DanmuStroke     s.Color
 
 	// 弹幕屏蔽词（控制条漏斗面板）：命中的弹幕不上屏、也不进右侧历史。
 	// 面板只有点击才开，所以不需要 hoverClose。
@@ -820,7 +820,7 @@ func (a *App) Home() {
 // categoryBarSkeleton 是分区栏的加载占位：和真面板同高、同圆角。
 func (a *App) categoryBarSkeleton() {
 	c := ui.Current()
-	ui.Row().Style(s.Height(52)).Style(s.Padding(0, 16, 0, 16)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgSecondary)).Style(s.Gap(10)).Style(s.Align(ui.Center)).Children(func() {
+	ui.Row().Style(s.Height(52)).Style(s.Padding(0, 16, 0, 16)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgSecondary)).Style(s.Gap(10)).Style(s.Align(s.Center)).Children(func() {
 		ui.Text("正在加载分区…").Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextTertiary))
 	})
 }
@@ -866,12 +866,12 @@ func (a *App) retryLive() {
 // 右侧一枚 30 高的重试按钮。
 func (a *App) errorBar(text string, onRetry func()) {
 	c := ui.Current()
-	ui.Row().Style(s.Padding(10, 14, 10, 14)).Style(s.Gap(12)).Style(s.Radius(theme.RadiusMD)).Style(s.Align(ui.Center)).Style(s.Background(theme.BgSecondary.Mix(theme.Danger, 0.08))).
+	ui.Row().Style(s.Padding(10, 14, 10, 14)).Style(s.Gap(12)).Style(s.Radius(theme.RadiusMD)).Style(s.Align(s.Center)).Style(s.Background(theme.BgSecondary.Mix(theme.Danger, 0.08))).
 		Children(func() {
 			ui.Text(text).Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextPrimary)).Style(s.Grow(1))
 			t := c.Theme()
-			retry := ui.Row().Style(s.Height(30)).Style(s.Padding(0, 14, 0, 14)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(ui.CursorPointer)).Label("重试").Style(s.BorderWidth(1), s.BorderColor(t.Border))
-			rbg := ui.Color{}
+			retry := ui.Row().Style(s.Height(30)).Style(s.Padding(0, 14, 0, 14)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label("重试").Style(s.BorderWidth(1), s.BorderColor(t.Border))
+			rbg := s.Color{}
 			if retry.Pressed() {
 				rbg = t.SurfacePressed
 			} else if retry.Hovered() {
@@ -985,7 +985,7 @@ func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gr
 			ui.Box().Style(s.Grow(1))
 			return
 		}
-		ui.Scroll().Style(s.Grow(1)).Children(func() {
+		s.Scroll().Style(s.Grow(1)).Children(func() {
 			a.emptyGrid(view)
 		})
 		return
@@ -1091,7 +1091,7 @@ func (a *App) emptyGrid(view gridView) {
 				// Background(hoverSurface(...)) 会把常态抹成透明，
 				// 这颗主按钮就只剩一行深色字浮在背景上。
 				t := c.Theme()
-				clear := ui.Row().Style(s.Height(34)).Style(s.Padding(0, 16, 0, 16)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(ui.CursorPointer)).
+				clear := ui.Row().Style(s.Height(34)).Style(s.Padding(0, 16, 0, 16)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).
 					Label("查看全部分区")
 				cbg := t.Accent
 				if clear.Pressed() {
@@ -1110,7 +1110,7 @@ func (a *App) emptyGrid(view gridView) {
 			}
 
 			rt := c.Theme()
-			retry := ui.Row().Style(s.Height(34)).Style(s.Padding(0, 16, 0, 16)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(ui.CursorPointer)).
+			retry := ui.Row().Style(s.Height(34)).Style(s.Padding(0, 16, 0, 16)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).
 				Label("重试").Style(s.BorderWidth(1), s.BorderColor(rt.Border))
 			sbg := rt.Background.Mix(rt.Text, .08)
 			if retry.Pressed() {
@@ -1212,7 +1212,7 @@ func (a *App) Navbar() {
 	c := ui.Current()
 	w, _ := c.Size()
 	m := navbarMetricsFor(w)
-	bar := ui.Row().Style(s.Height(theme.NavbarHeight)).Style(s.Padding(0, m.pad, 0, m.pad)).Style(s.Gap(m.gap)).Style(s.Align(ui.Center)).Style(s.Background(theme.BgPrimary))
+	bar := ui.Row().Style(s.Height(theme.NavbarHeight)).Style(s.Padding(0, m.pad, 0, m.pad)).Style(s.Gap(m.gap)).Style(s.Align(s.Center)).Style(s.Background(theme.BgPrimary))
 	// frameless 窗口靠这里拖动；双击空白处最大化
 	bar.DragWindow()
 
@@ -1221,7 +1221,7 @@ func (a *App) Navbar() {
 
 		ui.Box().Style(s.Grow(1)) // 中间弹性空白
 
-		ui.Row().Style(s.Gap(10)).Style(s.Align(ui.Center)).Children(func() {
+		ui.Row().Style(s.Gap(10)).Style(s.Align(s.Center)).Children(func() {
 			// 工具组：搜索、同步、配色三颗按钮在同一个胶囊里；
 			// 值得搜索的只有某个平台的直播列表：关注页没有平台上下文，
 			// 它自带页内搜索，那里不摆搜索按钮。
@@ -1312,7 +1312,7 @@ func toastIcon(tone string) *ui.SVG {
 }
 
 // toastIconColor 是图标颜色，用主题的状态色。
-func toastIconColor(tone string) ui.Color {
+func toastIconColor(tone string) s.Color {
 	c := ui.Current()
 	switch tone {
 	case toastSuccess:
@@ -1338,7 +1338,7 @@ func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
 	spring := ui.Snappy
 	motion := ui.ElementTransition{Animation: &spring, Size: true,
 		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
-	viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(ui.End))
+	viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(s.End))
 	stack := ui.Box().Key("alive.toasts").Style(s.Width(min(max(0, width-2*margin), t.Space(90))))
 	expanded := stack.Hovered() || stack.FocusWithin()
 	n := len(toasts)
@@ -1348,14 +1348,14 @@ func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
 		for i, toast := range toasts {
 			parts := ui.ToastBase(toast)
 			roots[i] = parts.Root.Style(s.Position(s.Absolute)).Left(0).Right(0).Style(s.Overflow(s.Clip)).Style(s.Padding(padY, t.Space(2), padY, t.Space(4))).Style(s.Radius(t.Radius*1.5)).
-				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: ui.RGBA(0, 0, 0, .14)})).
+				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)})).
 				Transition(motion).TransformOrigin(.5, 0).Bottom(0)
 			fade := float32(0)
 			if i < n-1 && !expanded {
 				fade = 1
 			}
 			roots[i].Children(func() {
-				content := ui.Row().Style(s.Shrink(0)).Style(s.Align(ui.Center)).Style(s.Gap(t.Space(3))).
+				content := ui.Row().Style(s.Shrink(0)).Style(s.Align(s.Center)).Style(s.Gap(t.Space(3))).
 					AnimatePose(ui.Pose{Fade: fade}, spring)
 				content.Children(func() {
 					ui.Icon(toastIcon(toast.Type)).Size(t.Rem(1.125), t.Rem(1.125)).Style(s.Shrink(0)).Style(s.TextColor(toastIconColor(toast.Type))).Role(ui.RoleNone)
@@ -1590,7 +1590,7 @@ func (a *App) platformTabs() {
 					t, idx := t, i
 
 					// 「全部关注」和其他 tab 一样是页面入口，点了切路由
-					tab := ui.Box().Style(s.Width(tabW)).Style(s.Height(tabH)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(ui.CursorPointer))
+					tab := ui.Box().Style(s.Width(tabW)).Style(s.Height(tabH)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer))
 					// 每个 tab 都要有可读的名字：自绘 Box 不进无障碍树，
 					// 没有 Label 的话自动化（和读屏）看到的只是一串无名元素。
 					tab.Label(tabName(t.id))
@@ -1603,7 +1603,7 @@ func (a *App) platformTabs() {
 					if t.id != "follows" {
 						tab.Drag(t.id)
 						if _, over := ui.DragOver[string](tab); over {
-							tab.Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.Accent.Mix(ui.Transparent, 0.35), Inset: true}))
+							tab.Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.Accent.Mix(s.Transparent, 0.35), Inset: true}))
 						}
 						if dragged, dropped := ui.Drop[string](tab); dropped && dragged != t.id {
 							a.movePlatform(dragged, t.id)
@@ -1673,9 +1673,9 @@ func (a *App) platformTabs() {
 func (a *App) iconButton(ico *ui.SVG, label string, on func()) {
 	c := ui.Current()
 	size := chromeH
-	btn := ui.Box().Size(size, size).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(ui.CursorPointer)).Label(label)
+	btn := ui.Box().Size(size, size).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label(label)
 	hovered := btn.Hovered()
-	bg := ui.Transparent
+	bg := s.Transparent
 	if hovered {
 		bg = theme.FillTertiary
 	}
@@ -1723,7 +1723,7 @@ func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
 	c := ui.Current()
 	winW, _ := c.Size()
 	w, h := navbarMetricsFor(winW).captionW, chromeH
-	btn := ui.Box().Size(w, h).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(ui.CursorPointer)).Label(label)
+	btn := ui.Box().Size(w, h).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label(label)
 	hovered := btn.Hovered()
 	if hovered {
 		if danger {

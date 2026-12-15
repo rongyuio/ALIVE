@@ -88,7 +88,7 @@ var (
 // 深色聊天区看着偏暗、浅色页面看着偏淡，两边都是这个值。
 const badgeAlpha = 0.6
 
-// colorFromHex 把 #RRGGBB 转成 ui.Color；空串返回零值（表示没有配色）。
+// colorFromHex 把 #RRGGBB 转成 s.Color；空串返回零值（表示没有配色）。
 func colorFromHex(hex string) s.Color {
 	if hex == "" {
 		return s.Color{}
@@ -148,7 +148,7 @@ func medalChipColors(d danmuLine) (bg, bgEnd s.Color) {
 // medalHexColor 解析平台下发的牌子底色。
 //
 // #RRGGBB 没有 alpha，按网页端的 60% 补上；#RRGGBBAA 原样用（B 站 v2 的
-// 配色自带 0x99）。其它长度当没有配色——ui.Hex 遇到坏值会 panic。
+// 配色自带 0x99）。其它长度当没有配色——s.Hex 遇到坏值会 panic。
 func medalHexColor(hex string) s.Color {
 	switch len(hex) {
 	case 7:

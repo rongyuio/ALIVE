@@ -436,7 +436,7 @@ func chipTextColor(bg style.Color) style.Color {
 
 // validHexRGB 检查平台下发的是不是合法的 #RRGGBB。
 //
-// ui.Hex 遇到非十六进制字符直接 panic，而醒目留言的背景色是平台 JSON
+// s.Hex 遇到非十六进制字符直接 panic，而醒目留言的背景色是平台 JSON
 // 里的任意字符串（B 站只校验过长度和 '#' 前缀）。不合法就退回档位配色，
 // 不能让一条 '#ZZZZZZ' 打崩整个进程。
 func validHexRGB(s string) bool {

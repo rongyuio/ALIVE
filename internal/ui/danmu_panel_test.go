@@ -99,7 +99,7 @@ func TestSuperChatColorsPreferPlatformTriple(t *testing.T) {
 	}
 }
 
-// 平台色里有一支坏值就整张退回档位表：ui.Hex 遇到 '#ZZZZZZ' 会 panic，
+// 平台色里有一支坏值就整张退回档位表：s.Hex 遇到 '#ZZZZZZ' 会 panic，
 // 一条脏数据不许打崩渲染路径，也不许只换掉坏的那一段，做出半张平台的卡。
 func TestSuperChatColorsDropMalformedPlatformColor(t *testing.T) {
 	d := danmuLine{
