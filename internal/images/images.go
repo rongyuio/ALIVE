@@ -120,6 +120,12 @@ func reader(u string, side int) ui.Reader[ui.ImageSource] {
 	return netimage.Load(u, netimage.Options{MaxSide: side})
 }
 
+// At 是交给 ui.Image 的那一层：1.0 的 Image 只收函数、信号或位图，
+// 不收 Reader。r 为 nil 时调用方应当整块不建，所以这里假定非 nil。
+func At(r ui.Reader[ui.ImageSource]) func() ui.ImageSource {
+	return func() ui.ImageSource { return r.Get() }
+}
+
 // Shown 是可以直接交给 ui.Show 的条件：图在不在。r 为 nil（不取图）时为假。
 func Shown(r ui.Reader[ui.ImageSource]) func() bool {
 	return func() bool { return r != nil && r.Get() != nil }
