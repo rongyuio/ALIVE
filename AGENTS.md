@@ -13,7 +13,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 |碰 MyGo 的代码，或要判断「框架允不允许」|[third_party/mygo/AGENTS.md](third_party/mygo/AGENTS.md)|
 |正在做 1.0 的界面移植|[doc/reference/mygo-1.0-port.md](doc/reference/mygo-1.0-port.md)|
 | 查框架的细节：某个控件怎么写、布局、渲染、分发 | [third_party/mygo/docs/README.md](third_party/mygo/docs/README.md) |
-| 第一次改代码或写测试 | `.agents/skills/mygo-maintenance/SKILL.md` |
+| 第一次改代码或写测试 | `.agents/skills/mygo-skills/SKILL.md`，再按它说的取 `go tool mygo skills get maintenance` |
 | 改 `internal/ui` | [doc/conventions/ui.md](doc/conventions/ui.md) |
 | 写测试、跑 e2e | [doc/conventions/testing.md](doc/conventions/testing.md) |
 | 碰路径、打包、写日志、动 `.gitignore` | [doc/conventions/artifacts.md](doc/conventions/artifacts.md) |
