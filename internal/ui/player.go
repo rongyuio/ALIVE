@@ -684,7 +684,7 @@ func (a *App) overlayButton(label string, on func()) {
 	btn := ui.Row().Style(s.Height(40), s.Padding(0, 24, 0, 24), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.hoverFillRest(theme.White, theme.MediaOverlayBtnHover))
+	btn.Style(hoverFillRest(theme.White, theme.MediaOverlayBtnHover))
 	btn.OnClick(func() {
 		on()
 	})
@@ -779,7 +779,7 @@ func (a *App) playerTopbar() {
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		back.Style(s.hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).Style(s.hoverInk(theme.MediaTrack, theme.MediaHairStrong))
+		back.Style(hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).Style(hoverInk(theme.MediaTrack, theme.MediaHairStrong))
 		back.OnClick(func() {
 			a.collapsePlayer()
 		})
@@ -1220,7 +1220,7 @@ func (a *App) playerDropdownItem(opt string, value string, open *bool, onPick fu
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		row.Style(s.hoverFill(strong))
+		row.Style(hoverFill(strong))
 	}
 	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {

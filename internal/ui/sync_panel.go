@@ -102,7 +102,7 @@ func (a *App) syncHeader() {
 		close := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.FillQuaternary), s.Cursor(s.CursorPointer)).Label("关闭")
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		close.Style(s.hoverFill(theme.FillTertiary))
+		close.Style(hoverFill(theme.FillTertiary))
 		// TODO(mygo 1.0): this handler changes a.SyncOpen, a.SyncPlan, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		close.OnClick(func() {
 			a.SyncOpen = false
@@ -365,7 +365,7 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(s.hoverFillRest(restBg, hoverBg))
+		btn.Style(hoverFillRest(restBg, hoverBg))
 		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
 		btn.Style(s.Cursor(s.CursorPointer))
 		if !primary {

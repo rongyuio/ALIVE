@@ -150,7 +150,7 @@ func (a *App) themeModeButton() {
 	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
+	btn.Style(hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
 	// TODO(mygo 1.0): this handler changes a.ThemeMode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
 		a.ThemeMode = themeModeNext(a.ThemeMode)
@@ -203,7 +203,7 @@ func (a *App) paletteItem(p *theme.Palette) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		item.Style(s.BorderColor(theme.BorderStrong)).Style(s.hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
+		item.Style(s.BorderColor(theme.BorderStrong)).Style(hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
 	}
 	// TODO(mygo 1.0): this handler changes a.PaletteID, a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	item.OnClick(func() {

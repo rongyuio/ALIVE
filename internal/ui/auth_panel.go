@@ -214,7 +214,7 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 		logout := ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 10, 0, 10), s.Gap(6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("退出登录")
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		logout.Style(s.hoverFillRest(theme.FillTertiary, theme.FillSecondary))
+		logout.Style(hoverFillRest(theme.FillTertiary, theme.FillSecondary))
 		// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		logout.OnClick(func() {
 			auth.Logout()
@@ -233,7 +233,7 @@ func (a *App) authRetry(auth live.Authenticator) {
 	btn := ui.Row().Style(s.Height(30), s.Width(s.Fill), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("重新获取")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.hoverFill(theme.FillSecondary))
+	btn.Style(hoverFill(theme.FillSecondary))
 	btn.OnClick(func() {
 		auth.RefreshQRCode()
 	})
