@@ -662,6 +662,14 @@ func (a *App) Shell() {
 	a.applyTheme(root)
 	c.SetTheme(theme.Theme())
 
+	// 1.0 的视图只建一次，所以要「每帧看一次」的东西得自己挂一个帧循环。
+	// 这里放的全是外部的边沿：路由变化、尺寸切换、呈现尺寸、切平台收尾——
+	// 它们改的是信号与普通字段，改完下一帧的界面自然跟上。
+	ui.OnFrame(func(ui.Frame) bool {
+		a.tickShell()
+		return true
+	})
+
 	// 进入关注页那一帧的边沿：从别处过来才刷一次，不是每帧问。
 	// 放在这里和 tickSurface 同一层——读的是路由这个事实，做的是它的
 	// 一次性收尾，不写在任何页面的渲染路径里。
@@ -682,8 +690,6 @@ func (a *App) Shell() {
 
 	// 各平台登录头像提前进缓存：切平台换头像时才不会先画灰人再跳图。
 	a.syncAuthAvatars()
-	// 挂起的切平台在这里收尾：目标平台的首屏数据和封面齐了才换。
-	a.tickPlatformSwitch()
 
 	// Ctrl/Cmd + K 唤起搜索；输入框里打字时不抢
 	// 没有平台上下文的页面连搜索入口都没有，快捷键也不该把它打开。
@@ -1753,4 +1759,17 @@ func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
 		ui.Icon(ico).Style(s.FontSize(16)).Style(col)
 		pressDim(down, theme.RadiusFull)
 	})
+}
+
+// tickShell 是外壳的每帧观察：全尺寸表面的进边沿、呈现尺寸、切平台收尾、
+// 以及后台写盘失败那一次提醒。1.0 里它由 Shell 挂的 ui.OnFrame 驱动，
+// 不再是"视图重建时顺手跑"。
+func (a *App) tickShell() {
+	a.tickSurface()
+	a.applyPresent()
+	a.tickPlatformSwitch()
+	if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
+		a.stateSaveWarned = true
+		a.toastTone("设置没能保存，重启后可能丢失", toastError)
+	}
 }
