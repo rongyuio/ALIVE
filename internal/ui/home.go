@@ -1347,8 +1347,9 @@ func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
 		a.toastExpanded = ui.NewSignal(false)
 	}
 	stack.OnHover(func(in bool) { a.toastExpanded.Set(in) })
-	stack.OnFocus(func() { a.toastExpanded.Set(true) })
-	stack.OnFocusLeave(func() { a.toastExpanded.Set(false) })
+	// 焦点进来也算展开：1.0 的 OnFocus 收一个 bool，它和指针共用同一条
+	// 「这一堆有人在看」。
+	stack.OnFocus(func(in bool) { a.toastExpanded.Set(in) })
 	expanded := a.toastExpanded.Peek()
 	n := len(toasts)
 	roots := make([]ui.Element, n)
@@ -1719,33 +1720,27 @@ func (a *App) windowControls() {
 
 // caption 是一枚窗口按钮。
 func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
-	c := ui.Current()
-	winW := c.Size().Get().Width
+	winW := ui.Current().Size().Get().Width
 	w, h := navbarMetricsFor(winW).captionW, chromeH
-	btn := ui.Box().Size(w, h).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label(label)
-	hovered := btn.Hovered()
-	if hovered {
-		if danger {
-			btn.Style(s.Background(theme.MediaDangerInk))
-		} else {
-			btn.Style(s.Background(theme.FillTertiary))
-		}
+	// 关闭键悬停是红，其余是浅底；按下再深一档。三态都交给样式层，
+	// 按下遮罩那层也由 s.Pressed 直接盖在按钮上，不再另建一个元素。
+	hoverBg, pressBg := theme.FillTertiary, theme.FillSecondary
+	ink, hoverInkCol := theme.TextSecondary, theme.TextPrimary
+	if danger {
+		hoverBg, pressBg = theme.MediaDangerInk, theme.MediaDangerInk
+		hoverInkCol = theme.White
 	}
-	if btn.Clicked() {
-		on()
-	}
-	down := btn.Pressed()
+	btn := ui.Box().
+		Style(s.Width(w), s.Height(h), s.Radius(theme.RadiusFull),
+			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(s.Background(s.Transparent),
+			s.Hover(s.Background(hoverBg)),
+			s.Pressed(s.Background(pressBg)),
+			inkFade()).
+		Label(label)
+	btn.OnClick(on)
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if hovered {
-			if danger {
-				col = theme.White
-			} else {
-				col = theme.TextPrimary
-			}
-		}
-		ui.Icon(ico).Style(s.FontSize(16)).Style(col)
-		pressDim(down, theme.RadiusFull)
+		ui.Icon(ico).Style(s.FontSize(16), hoverInk(ink, hoverInkCol))
 	})
 }
 
