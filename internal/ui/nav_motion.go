@@ -104,19 +104,15 @@ func slider(key string, box rowBox, index int, h, radius float32, bg s.Color) ui
 	x, w := box.at(index)
 	// ZIndex(-1)：绝对定位的兄弟本来画在所有流元素之上，滑块会把选中项
 	// 的文字整块盖住。压到流元素下面，它就是一块底色。
-	el := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Height(h), s.Radius(radius), s.Background(bg), s.ZIndex(-1))
-	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	el.Left(el.AnimateTo(key+"-x", x, slideFor(box)))
-	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-	el.Style(s.Width(el.AnimateTo(key+"-w", w, slideFor(box))))
-	// 索引越界（换了一组选项、还没选中任何一个）时收起来，别停在上一组的位置。
-	opacity := float32(1)
-	if w == 0 {
-		opacity = 0
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	el.Style(ui.LiveOpacity(el.AnimateTo(key+"-o", opacity, theme.Slide())))
+	//
+	// 位置、宽度、透明度三样都用同一支弹簧过渡：换选中项时它们一起走，
+	// 滑块是一块连续移动的材质，不是三处各跑各的动画。
+	anim := slideFor(box)
+	tr := &ui.Transition{Animation: anim, Position: true, Width: true, Opacity: true}
+	el := ui.Box().
+		Style(s.Position(s.Absolute), s.Top(0), s.Height(h), s.Radius(radius),
+			s.Background(bg), s.ZIndex(-1)).
+		Style(s.Left(x), s.Width(w), s.Opacity(boolF(w != 0)), ui.Animate(tr))
 	return el
 }
 

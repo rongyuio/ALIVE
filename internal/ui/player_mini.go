@@ -129,8 +129,9 @@ func (a *App) MiniPlayer() {
 	a.trackFirstFrame()
 
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Black), s.Overflow(s.Clip))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := root.Hovered()
+	// 指针在不在小窗里：控制条据此淡入淡出，所以要先是信号。
+	hovered := ui.NewSignal(false)
+	root.OnHover(func(in bool) { hovered.Set(in) })
 
 	root.Children(func() {
 		// 画面：和播放页同一条优先级——有播放器就画真流，首帧没到（或者
@@ -146,8 +147,7 @@ func (a *App) MiniPlayer() {
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p == nil || !p.Ready() {
-			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-			w, _ := c.Size()
+			w := c.Size().Get().Width
 			if src := images.Image(a.currentCover(), w); src != nil {
 				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 			} else {
@@ -165,14 +165,15 @@ func (a *App) MiniPlayer() {
 		// 浏览器的 PiP 由系统托管，里面一个自绘控件都没有；原生版的窗口
 		// 没有系统给的关闭键，所以留最少的两个：播放/暂停、关闭。别的都不放，
 		// 小窗越小越不碍事。
-		bar := ui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Height(36), s.Padding(4, 8, 4, 8), s.Radius(12), s.Gap(8), s.Align(s.Center), s.Background(theme.MediaBarBg), s.BorderWidth(1), s.BorderColor(theme.MediaHair))
-		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		op := bar.AnimateTo("mini-bar", boolF(hovered), theme.Micro())
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		bar.Style(ui.LiveOpacity(op))
+		bar := ui.Row().
+			Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Height(36),
+				s.Padding(4, 8, 4, 8), s.Radius(12), s.Gap(8), s.Align(s.Center),
+				s.Background(theme.MediaBarBg), s.BorderWidth(1), s.BorderColor(theme.MediaHair)).
+			Style(s.Opacity(func() float32 { return boolF(hovered.Get()) }),
+				ui.Animate(&ui.Transition{Animation: theme.Micro(), Opacity: true}))
 		// 淡出时既不该还能点到，也不该留在 Tab 序列里：看不见的按钮最烦人，
 		// 而读屏会照样念到它们。IgnoreInput 同时解决这两件。
-		bar.IgnoreInput(!hovered)
+		bar.IgnoreInput(func() bool { return !hovered.Get() })
 
 		bar.Children(func() {
 			playIcon := iconPlay
@@ -211,15 +212,13 @@ func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.hoverFill(theme.MediaHair))
+	btn.Style(hoverFill(theme.MediaHair))
 	btn.OnClick(func() {
 		on()
 	})
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	col := hoverInk(theme.MediaTextBody, theme.White)
 	btn.Children(func() {
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(ico).Style(s.FontSize(size), col)
+		ui.Icon(ico).Style(s.FontSize(size), hoverInk(theme.MediaTextBody, theme.White))
 	})
 }
 
@@ -297,23 +296,20 @@ func (a *App) playerCaption() {
 // captionBtn 是一枚 caption 按钮。close 决定 hover 是不是 Win11 的关闭红。
 func (a *App) captionBtn(ico *ui.SVG, label string, close bool, on func()) {
 	w := float32(46)
-	btn := ui.Box().Style(s.Width(w), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := btn.Hovered()
-	switch {
-	case hovered && close:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Style(s.Background(theme.MediaCaptionClose))
-	case hovered:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Style(s.Background(theme.MediaHair))
+	// 关闭键悬停是 Win11 的红，其余是常见的浅底：两档都由样式层的
+	// Hover 承担，不用在视图里问指针。
+	onHover := s.Background(theme.MediaHair)
+	if close {
+		onHover = s.Background(theme.MediaCaptionClose)
 	}
+	btn := ui.Box().
+		Style(s.Width(w), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(s.Background(s.Transparent), s.Hover(onHover), inkFade()).
+		Label(label)
 	btn.OnClick(func() {
 		on()
 	})
-	col := hoverInk(btn, "caption-btn-ink", hovered, theme.MediaText, theme.White)
 	btn.Children(func() {
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(ico).Style(s.FontSize(10), col)
+		ui.Icon(ico).Style(s.FontSize(10), hoverInk(theme.MediaText, theme.White))
 	})
 }
