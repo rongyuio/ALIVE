@@ -19,12 +19,6 @@
 
 `mygo.json` 的 `out` 定了这个名字，框架再按 `<os>-<arch>/` 分。别在别的目录另建一份、别手动把 exe 拷出来验——要验就验 `build/` 里那个。
 
-`make check` 里的打包门就是 `make build`（只改文档时按改动范围跳过）：它能过，说明应用成包、资源齐全、安装器出得来。打包坏了不该等到打 tag 才发现。
-
-## 构建中断留下的 `mygo_windows_<arch>.syso` 由 `.gitignore` 兜底
-
-`mygo build` 写图标、清单、版本时往主包放一个 `.syso`，正常结束会自己删——`go build -overlay` 管不到它，只能落进包里再收走。只有构建被打断才留得下，`.gitignore` 兜的就是这一条；生成与删除的机制见 `third_party/mygo/cmd/mygo/build.go:621`。
-
 ## 开发包落 `.mygo/dev`
 
 `make dev`（`mygo dev`）把整个开发版装进 `.mygo/dev/windows-amd64/`：exe、资源、native 库都在里面。开发版叫 `ALIVE Dev`，identifier 是 `io.github.rongyuio.alive.dev`。它不进库（`/.mygo/` 那条 ignore），换分支不用管它，删了下次重编；装包的机制见 `third_party/mygo/docs/cli.md:124-127`。

@@ -6,7 +6,7 @@
 
 这一节同时进 manifest 和 release 页：客户端的「检查更新」窗口显示的说明、GitHub release 页的正文，都是它。
 
-`mygo build` 把这一节写进更新 manifest（机制见 `third_party/mygo/docs/updates.md:90-93`）。文件在、这一节不在，构建直接失败。
+`mygo build` 把这一节写进更新 manifest（机制见 `third_party/mygo/docs/updates.md:90-93`）。
 
 所以别在 release 页上手改正文。改了这一版，下一版又回到自动生成的 PR 标题列表；而且客户端更新窗口读的是 manifest，不是 release 页，手改的东西用户在更新时根本看不到。
 
@@ -16,7 +16,7 @@
 
 用户能读懂的变化，不是提交信息的复制。修掉的东西说清「以前什么样、现在什么样、为什么」。
 
-每节固定带一段「安装」，写三件事：装什么（`alive-setup-<版本>-amd64.exe`，可带 `install.ps1` 那一行）、安装器没签名怎么过 Windows 的提示、旧版会自己增量更新。release 页是陌生人第一眼看到的地方，安装要点得在这里写全，别让他再点一层才找到。
+每节固定带一段「安装」：安装器没签名怎么过 Windows 的提示、旧版会自己增量更新。安装器文件名有判据盯着。release 页是陌生人第一眼看到的地方，安装要点得在这里写全，别让他再点一层才找到。
 
 **Windows 只发安装器。** `-upload` 也会传 `alive-<版本>-windows-amd64.tar.gz`、`update-windows-amd64.json` 和增量包，但那是给已装客户端自更新用的 payload，**不是下载项**，不要写进安装段。平台表与只发应用文件的开关见 `third_party/mygo/docs/updates.md:76`。
 

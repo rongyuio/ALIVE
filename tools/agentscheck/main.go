@@ -71,6 +71,8 @@ func main() {
 	}
 	problems = append(problems, c.checkMakeTargets()...)
 	problems = append(problems, c.checkNoRedirect()...)
+	problems = append(problems, c.checkDocCoverage()...)
+	problems = append(problems, c.checkCIRunsCheck()...)
 
 	for _, d := range strings.Split(*docs, ",") {
 		if d = strings.TrimSpace(d); d == "" {
@@ -271,6 +273,54 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// checkDocCoverage：doc/ 下的每一份文档都必须在 AGENTS.md 的导航里出现。
+//
+// AGENTS.md 自称导航层；导航漏一份，那份文档就只剩「有人碰巧打开」这一条
+// 到达路径。文档加一份只改一个地方，漏掉不该靠 review 才看见。
+func (c *checker) checkDocCoverage() []string {
+	raw, err := os.ReadFile(filepath.Join(c.root, "AGENTS.md"))
+	if err != nil {
+		return []string{"读不到 AGENTS.md：" + err.Error()}
+	}
+	agents := string(raw)
+	var problems []string
+	err = filepath.Walk(filepath.Join(c.root, "doc"), func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(info.Name(), ".md") {
+			return nil
+		}
+		rel, rerr := filepath.Rel(c.root, path)
+		if rerr != nil {
+			return rerr
+		}
+		rel = filepath.ToSlash(rel)
+		if !strings.Contains(agents, rel) {
+			problems = append(problems, "文档没进 AGENTS.md 的导航："+rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return append(problems, "读 doc/："+err.Error())
+	}
+	return problems
+}
+
+// checkCIRunsCheck：CI 跑的就是 `make check` 这一条，不逐 step 抄一遍。
+//
+// 逐 step 抄会让本地与 CI 分叉：Makefile 加了门、workflow 没加，CI 照样绿。
+func (c *checker) checkCIRunsCheck() []string {
+	raw, err := os.ReadFile(filepath.Join(c.root, ".github", "workflows", "check.yml"))
+	if err != nil {
+		return []string{"读不到 .github/workflows/check.yml：" + err.Error()}
+	}
+	if !strings.Contains(string(raw), "make check") {
+		return []string{".github/workflows/check.yml 没有调 `make check`：CI 与本地判据会分叉"}
+	}
+	return nil
 }
 
 // checkMakeTargets：make help 是自述。help 里列的每个目标都得真存在，

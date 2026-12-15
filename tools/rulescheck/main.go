@@ -45,8 +45,10 @@ type rule struct {
 
 var rules = []rule{
 	{"reverse-dep", "internal/* 不得 import internal/ui", checkReverseDep},
+	{"ui-no-protocol", "internal/ui 不实现协议：不 import 平台 SDK、HTTP 或 WebSocket 客户端", checkUINoProtocol},
 	{"color-literal", "internal/ui 不在颜色位置上写字面量，令牌来自 internal/theme", checkColorLiteral},
 	{"platform-branch", "只有 Windows：我们的代码不留别的平台的构建约束与分支", checkPlatformBranch},
+	{"no-cgo", "仓库自有代码不许 import \"C\"（只有 Windows，跨平台走 purego）", checkNoCGO},
 	{"appdir-only", "落盘路径只经 internal/appdir", checkAppDir},
 	{"test-no-sleep", "测试里不许 time.Sleep，时间只走 tt.Advance", checkTestSleep},
 	{"no-secret", "密钥形态（sk- / ghp_ / 私钥块 / Bearer）不进仓库", checkSecrets},
@@ -58,6 +60,7 @@ var rules = []rule{
 	{"follows-tab-deferred", "切分区页签经 OnClick 推迟，不许在构建里内联写", checkFollowsTabDeferred},
 	{"leave-player-edge", "leavePlayer 只在 tickLeavePlayer 的「刚离开那一帧」调一次", checkLeavePlayerEdge},
 	{"changelog-version", "mygo.json 的版本号在 CHANGELOG.md 里有一节说明", checkChangelogVersion},
+	{"changelog-install", "每一版说明都有安装段并点名这一版的安装器", checkChangelogInstall},
 }
 
 func main() {

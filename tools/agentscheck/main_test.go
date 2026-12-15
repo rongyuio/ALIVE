@@ -43,6 +43,50 @@ beta:
 	}
 }
 
+// 反例：doc/ 下多了一份文档、导航没加——它不会被任何读者找到。
+func TestDocCoverageRed(t *testing.T) {
+	root := t.TempDir()
+	writeAB(t, root, "AGENTS.md", "# AGENTS\n\n| 读 | `doc/a.md` |\n")
+	writeAB(t, root, "doc/a.md", "a\n")
+	writeAB(t, root, "doc/b.md", "b\n")
+	got := newChecker(root).checkDocCoverage()
+	if len(got) != 1 || !strings.Contains(got[0], "doc/b.md") {
+		t.Fatalf("want 1 处（doc/b.md 没进导航）, got %v", got)
+	}
+}
+
+// 正例：都进了导航，静默。
+func TestDocCoverageGreen(t *testing.T) {
+	root := t.TempDir()
+	writeAB(t, root, "AGENTS.md", "# AGENTS\n\n| 读 | `doc/a.md` |\n| 读 | `doc/b.md` |\n")
+	writeAB(t, root, "doc/a.md", "a\n")
+	writeAB(t, root, "doc/b.md", "b\n")
+	got := newChecker(root).checkDocCoverage()
+	if len(got) != 0 {
+		t.Fatalf("不该报：%v", got)
+	}
+}
+
+// 反例：workflow 自己抄 step、不调 make check，判据必须红。
+func TestCIRunsCheckRed(t *testing.T) {
+	root := t.TempDir()
+	writeAB(t, root, ".github/workflows/check.yml", "steps:\n  - run: go test ./...\n")
+	got := newChecker(root).checkCIRunsCheck()
+	if len(got) != 1 || !strings.Contains(got[0], "make check") {
+		t.Fatalf("want 1 处，got %v", got)
+	}
+}
+
+// 正例：workflow 调的是 make check。
+func TestCIRunsCheckGreen(t *testing.T) {
+	root := t.TempDir()
+	writeAB(t, root, ".github/workflows/check.yml", "steps:\n  - run: make check\n")
+	got := newChecker(root).checkCIRunsCheck()
+	if len(got) != 0 {
+		t.Fatalf("不该报：%v", got)
+	}
+}
+
 func TestSplitList(t *testing.T) {
 	got := splitList(" a.md, b.md ,, ")
 	if len(got) != 2 || got[0] != "a.md" || got[1] != "b.md" {

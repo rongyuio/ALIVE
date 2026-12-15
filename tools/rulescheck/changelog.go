@@ -42,6 +42,70 @@ func checkChangelogVersion(root string) ([]Finding, error) {
 	return nil, nil
 }
 
+// checkChangelogInstall：每一版的说明都要有「安装」一节，并点名这一版的安装器。
+//
+// 发版说明是陌生人第一眼看到的地方：装什么、怎么过 SmartScreen、旧版怎么
+// 更新。文件名的形状是死的（alive-setup-<版本>-amd64.exe），能一条命令证明
+// 的部分就不该靠人记得——漏了它，用户只能去翻资产列表猜哪个是安装器。
+func checkChangelogInstall(root string) ([]Finding, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, s := range changelogSections(string(raw)) {
+		if !strings.Contains(s.body, "### 安装") {
+			out = append(out, Finding{"changelog-install", "CHANGELOG.md", s.line,
+				fmt.Sprintf("%s 缺 `### 安装`：写清装哪个文件、SmartScreen 怎么过、旧版怎么更新", s.version)})
+		}
+		want := "alive-setup-" + strings.TrimPrefix(s.version, "v") + "-amd64.exe"
+		if !strings.Contains(s.body, want) {
+			out = append(out, Finding{"changelog-install", "CHANGELOG.md", s.line,
+				fmt.Sprintf("%s 的安装说明没点名 `%s`", s.version, want)})
+		}
+	}
+	return out, nil
+}
+
+type changelogEntry struct {
+	version string
+	line    int
+	body    string
+}
+
+// changelogSections 把 CHANGELOG 按 `## ` 切成每一版，保持文件顺序。
+func changelogSections(changelog string) []changelogEntry {
+	var (
+		entries []changelogEntry
+		cur     *changelogEntry
+	)
+	for i, line := range strings.Split(strings.ReplaceAll(changelog, "\r\n", "\n"), "\n") {
+		if rest, ok := strings.CutPrefix(line, "## "); ok {
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				cur = nil
+				continue
+			}
+			v := strings.TrimPrefix(headingVersion(fields[0]), "v")
+			if v == "" || v[0] < '0' || v[0] > '9' {
+				// 不是版本号标题（`## 更新说明` 这类）：不归这条判据管。
+				cur = nil
+				continue
+			}
+			entries = append(entries, changelogEntry{version: v, line: i + 1})
+			cur = &entries[len(entries)-1]
+			continue
+		}
+		if cur != nil {
+			cur.body += line + "\n"
+		}
+	}
+	return entries
+}
+
 // manifestVersion 读 mygo.json 的 version。
 func manifestVersion(root string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, "mygo.json"))
