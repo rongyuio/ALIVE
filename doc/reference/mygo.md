@@ -1,22 +1,26 @@
 # 本地这份 MyGo 与上游的差
 
-`third_party/mygo` 不是 `github.com/egoist/mygo@v0.11.1` 的原样副本，是一份**本地分支**，装了四组上游没有的能力。升级 MyGo 前先读这一页。
+`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.13` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
 
 差了几个文件、分别是哪些，不写在这里：跑 `make fork-diff` 现算（它按 `go.mod` 钉住的版本去模块缓存里跟 `third_party/mygo` 比）。手抄的数字没有一次活到下一次补丁。
+
+界面从即时模式搬到 retained + signal 的施工顺序在 [mygo-1.0-port.md](mygo-1.0-port.md)。
 
 ## A 组：把引擎契约导出
 
 `ui.NewEngineVideoPlayer(e media.Engine)` 是导出的，但 `media` 在 `internal/` 下，应用写不出参数类型。本地加了类型别名重导出（`media/media.go`、`scene/scene.go`），别名指向同一个类型对象，不动 `internal/` 的实现。
 
-`internal/scene/surface_id.go` 的 `NextSurfaceID()` 是全进程唯一的 `Surface.NativeID` 发号器：渲染器按它缓存已打开的纹理，而两个生产者（`plugins/video` 的 mpv、`ui/video` 的 Media Foundation）各自从 1 数会撞号，撞号就是整墙同一画面。
+`ui.VideoPlayer.Engine()`（`ui/engine_export.go`）也是本地的：应用自己给的引擎要能取回来，才能在留着声音的同时关掉视频轨。1.0 起播放器把引擎存在 `p.eng` 上，这个方法跟着改了一行。
 
-升级时：上游若把 `internal/media`、`internal/scene` 变成可命名的公开类型，删掉 `media/`、`scene/`，把应用与 `ui/engine_export.go` 的 import 换回上游路径；否则保留。（v0.11.1 查过：两处仍然是 `internal/`。）
+升级时：上游若把 `internal/media`、`internal/scene` 变成可命名的公开类型，删掉 `media/`、`scene/`，把应用与 `ui/engine_export.go` 的 import 换回上游路径；否则保留。（v1.0.0-beta.13 查过：两处仍然是 `internal/`。）
+
+**发号器不再是本地的。** 0.11 时代本地在 `internal/scene` 里加过一个 `NextSurfaceID()`，因为两个生产者（`plugins/video` 的 mpv、`ui/video` 的 Media Foundation）各自从 1 数会撞号，撞号就是整墙同一画面。1.0 上游自己给了 `scene.NextNativeID()`（`internal/scene/surface.go:5`），注释里写的就是这件事，本地那份已删，`ui/video/mf_windows.go` 与插件改调上游的。
 
 ## B 组：把 GPU 画的那一帧读回来
 
 要在**真构建**上录/截「用户看到的那一帧」，只能从交换链后备缓冲读。`ui.Window.CapturePage` 画的是内存里的最后一帧（raster），不是 GPU 画的。本地给渲染器加了帧 sink：`ui/record.go` 与 `internal/gpu/d3d11/capture.go` 是新增，`d3d11.go` 与 `ui/window.go` 各改一处。
 
-升级时：这套 API 是新增的，不会与上游冲突；但 `drawFrame` 里那条 `r.sink == nil` 必须还在——它保证「要读整帧时别只画脏区」，否则读回的帧四周是旧画面。
+升级时：这套 API 是新增的，不会与上游冲突；但 `drawFrame` 里那条 `r.sink == nil` 必须还在——它保证「要读整帧时别只画脏区」，否则读回的帧四周是旧画面。接线点在 `windowHost.makeGPU`（1.0 里 `SetFrameSink`/`SetCaptureErrorSink` 那段仍在同一个函数末尾），`h.frames` 计数在 `windowHost` 的字段里。
 
 ## C 组：mpv 播放引擎
 
@@ -34,13 +38,16 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 
 ## 升级怎么做
 
-把本地这份当补丁：旧版上游树做 base、本地树做提交、新版上游树做第三个提交，三路合并。v0.10.0 → v0.11.1 那次只有 `ui/window.go` 一处冲突（上游加了 `h.tellOccluded()`，本地在同一处塞 sink，两边都留），其余被改的上游文件自动合上——**没冲突不等于语义对，合并后要逐处核**。
+把本地这份当补丁：旧版上游树做 base、本地树做提交、新版上游树做第三个提交，三路合并。v0.11.1 → v1.0.0-beta.13 那次（`chore/mygo-1.0`）有三处冲突：`internal/gpu/d3d11/d3d11.go`（本地塞 sink 字段，上游在同一结构体里加了 `built`，两边都留）、`ui/video/mf_windows.go`（发号器改名，取上游的）、`ui/window.go`（上游整个重写了这个文件，取上游的，再把 sink 接回去）。其余被改的上游文件自动合上——**没冲突不等于语义对，合并后要逐处核**。
 
-v0.11 有三处行为变了要人看（`docs/ui/migration.md` 的 `## v0.11` 一节）：选中行改用 `row.Emphasized()`（本仓库不用）、`Element.Key` 写在读状态之后会被 `ui.Tester` panic（本仓库一律 `c.Key` 先给）、`AutoFocus` 收 `ui.FocusOptions`（按方法调用，编译不变）。
+1.0 是 UI 引擎换代，`docs/ui/migration.md` 里两节必读：`## Silent changes`（编译能过但语义变了）与 `## What 1.0 leaves out`（这些 API 没有了）。本仓库踩到的具体几处：
 
-还有一处不报错、但会悄悄坏：v0.11 让 `App.Run` 一开头就把崩溃写给 `<PathLogs>/crash.log`，会盖掉 `applog.Setup` 装的 `crash-<run>.log`。现在改成 `App.WhenReady(applog.InstallCrash)` 装（框架文档 `docs/app.md:315` 给的正规口子），`support` 的日志包也把 `crash.log` 认成一类崩溃证据。
+- `plugins/updater/native` 并进了 `plugins/updater`，`native.Plugin` → `updater.Plugin`（`main.go` 已改）。
+- `ui.Recorder` 的帧与 `Window.CapturePage` 的帧仍然都不是 GPU 那一帧，B 组的理由不变。
+- 本地那个发号文件已删，改用上游的 `scene.NextNativeID()`，见 A 组。
+- `App.Run` 仍然会写崩溃日志，`applog.InstallCrash` 仍挂在 `App.WhenReady` 上，不用改。
 
-升级后不要用 `go tool mygo migrate-ui -write`：它在 `internal/`、`cmd/` 下一条都不报。
+升级后 `go tool mygo migrate-ui` 一定要跑（先不带 `-write` 看清单）：1.0 的 migrator 认得 `internal/`、`cmd/`，0.11 那年它在这些目录下一条都不报。它留下的 TODO 逐条要人判断，不是自动能改完的。
 
 ## 核对
 
