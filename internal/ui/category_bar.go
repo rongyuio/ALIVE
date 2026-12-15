@@ -505,7 +505,7 @@ func (a *App) categorySearchItem(i int, h categoryHit) {
 func (a *App) secondaryRow() {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
+	winW := c.Size().Get().Width
 	// 这一行真实能给 chips 的宽度：从第一枚 chip 的左沿，到订阅按钮左沿，再让开行间距。
 	//   bodyPadX          正文左右内边距（1240 以下 10，常态 14）——c.Size() 是**窗口**
 	//                     宽度，不是面板的，所以这一份得自己扣
@@ -641,7 +641,7 @@ func caretAngle(open bool) float32 {
 func (a *App) morePanelWidth() float32 {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
+	winW := c.Size().Get().Width
 	w := winW - 2*14 // 分区栏面板的左右 padding
 	if w > morePanelMaxW {
 		w = morePanelMaxW

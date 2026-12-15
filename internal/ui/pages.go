@@ -303,7 +303,7 @@ func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected, 
 	scale := tag.AnimateTo("sub-tag-scale-"+sub.PlatformID, target, subTagGrow())
 	// TODO(mygo 1.0): a transform's origin is an attribute in 1.0 (s.Origin(x, y), fractions of the box, its center when not set)
 	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	tag.Style(style.Scale(scale, scale)).TransformOrigin(0.5, 0.5)
+	tag.Style(s.ScaleX(scale), s.ScaleY(scale), s.Origin(0.5, 0.5))
 
 	tag.OnClick(func() {
 		a.activateSubChipPlatform(idx, chip, sub.PlatformID)

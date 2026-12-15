@@ -258,7 +258,7 @@ func (a *App) watchLiveDot(key string) {
 		p := ring.Loop(dotKey+"-pulse", 2*time.Second, ui.Linear)
 		scale, alpha := livePulse(p)
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ring.Style(style.Scale(scale, scale))
+		ring.Style(s.ScaleX(scale), s.ScaleY(scale))
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 		ring.Style(ui.LiveOpacity(alpha))
 	}

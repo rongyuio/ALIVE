@@ -113,7 +113,7 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 			scale := art.AnimateTo("cover", target, theme.Reveal())
 			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			art.Style(style.Scale(scale, scale))
+			art.Style(s.ScaleX(scale), s.ScaleY(scale))
 			art.Children(func() {
 				// 真封面优先；还没下载完就先用静止的占位撑住版式，加载完成后
 				// 图片缓存会触发一次 Update，下一帧从这里换成真图。

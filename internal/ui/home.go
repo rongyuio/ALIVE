@@ -319,6 +319,10 @@ type App struct {
 	FollowsGrid ui.GridState
 	scrollKey   string
 
+	// toastExpanded 是通知堆叠是否展开：指针进入或焦点落在其中任一条上时
+	// 展开，离开收起。1.0 里它必须是信号——堆叠的偏移由它算。
+	toastExpanded *ui.Signal[bool]
+
 	// gridPrefetchKey 是上一次预取时的网格身份（平台/列数/可见行/长度）：
 	// 只有它变了才再把下面两行的图下到磁盘。
 	gridPrefetchKey string
@@ -655,7 +659,7 @@ func (a *App) Shell() {
 	// 根元素先建出来：主题切换的进度挂在它身上，0→1 的 AnimateTo 会
 	// 替我们请求帧。颜色在 applyTheme 里按进度混合，再给根和内容用。
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-	a.applyTheme(c, root)
+	a.applyTheme(root)
 	c.SetTheme(theme.Theme())
 
 	// 进入关注页那一帧的边沿：从别处过来才刷一次，不是每帧问。
@@ -706,9 +710,9 @@ func (a *App) Shell() {
 			a.Router.View(c, func(r *ui.Route) {
 				switch {
 				case r.Match(routeFollows):
-					a.FollowsPage(c)
+					a.FollowsPage()
 				case r.Match(routePlayer):
-					a.PlayerPage(c)
+					a.PlayerPage()
 				default:
 					a.Home()
 				}
@@ -739,11 +743,11 @@ func (a *App) Shell() {
 		// 灵动岛浮在内容之上。两种全屏下整块不画：画面上只留返回钮和控制条，
 		// 岛连同它那圈流光和投影压在满屏画面上纯属干扰。
 		if !fullscreen {
-			a.Island(c)
+			a.Island()
 		}
 		// Toast 永远在最上层（数据同步面板是模态，压在它下面一次即可）
 		if a.SyncOpen {
-			a.syncOverlay(c)
+			a.syncOverlay()
 		}
 		// 后台写盘失败：旗标只置位，这里取一次变成通知。取走即清，
 		// 一次会话只提醒一次——持续失败反复弹会盖住别的通知。
@@ -760,7 +764,7 @@ func (a *App) Shell() {
 		})
 		// 播放页的快捷键说明
 		if a.ShortcutsOpen {
-			a.shortcutsOverlay(c)
+			a.shortcutsOverlay()
 		}
 	})
 	// 全局键盘放在整棵视图构建完之后：PopoverBase 的 Esc 是在构建浮层时
@@ -803,7 +807,7 @@ func (a *App) Home() {
 		if a.LiveMode && len(a.Groups) == 0 && a.ListLoading {
 			a.categoryBarSkeleton()
 		} else {
-			a.categoryBar(c)
+			a.categoryBar()
 		}
 		if a.ErrText != "" {
 			a.errorBar(a.ErrText, a.retryLive)
@@ -828,7 +832,7 @@ func (a *App) categoryBarSkeleton() {
 // bodyPadX 是正文左右 padding：常态 14，1240 以下收到 10。
 func (a *App) bodyPadX() float32 {
 	c := ui.Current()
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	if w <= 1240 {
 		return 10
 	}
@@ -870,16 +874,19 @@ func (a *App) errorBar(text string, onRetry func()) {
 		Children(func() {
 			ui.Text(text).Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextPrimary)).Style(s.Grow(1))
 			t := c.Theme()
-			retry := ui.Row().Style(s.Height(30)).Style(s.Padding(0, 14, 0, 14)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label("重试").Style(s.BorderWidth(1), s.BorderColor(t.Border))
-			rbg := s.Color{}
-			if retry.Pressed() {
-				rbg = t.SurfacePressed
-			} else if retry.Hovered() {
-				rbg = t.SurfaceHover
-			}
-			retry.Style(s.Background(rbg))
-			if retry.Clicked() && onRetry != nil {
-				onRetry()
+			// 底色的三态交给样式层：常态透明，指针经过是 SurfaceHover，
+			// 按下是 SurfacePressed，不再每帧问元素"现在什么样"。
+			retry := ui.Row().
+				Style(s.Height(30), s.Padding(0, 14, 0, 14), s.Gap(6), s.Radius(theme.RadiusFull),
+					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					s.BorderWidth(1), s.BorderColor(t.Border)).
+				Style(s.Background(s.Transparent),
+					s.Hover(s.Background(t.SurfaceHover)),
+					s.Pressed(s.Background(t.SurfacePressed)),
+					inkFade()).
+				Label("重试")
+			if onRetry != nil {
+				retry.OnClick(onRetry)
 			}
 			retry.Children(func() {
 				ui.Icon(iconSync).Style(s.FontSize(12)).Style(s.TextColor(theme.DangerInk))
@@ -960,7 +967,7 @@ func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gr
 	if len(views) > 0 {
 		view = views[0]
 	}
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	// 正文的左右 padding，再减掉常驻滚动条占的 10px：
 	// 列宽按可用宽度算，滚动条也不会压在最后一列上。
 	avail := w - 2*a.bodyPadX() - theme.ScrollbarW
@@ -1010,7 +1017,7 @@ func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gr
 			for i := r * cols; i < min(len(list), (r+1)*cols); i++ {
 				i := i
 				st := list[i]
-				Card(c, st, cardW, a.isFollowed(st), func() {
+				Card(st, cardW, a.isFollowed(st), func() {
 					a.openRoom(st)
 				}, func() {
 					a.toggleFollow(st)
@@ -1091,36 +1098,34 @@ func (a *App) emptyGrid(view gridView) {
 				// Background(hoverSurface(...)) 会把常态抹成透明，
 				// 这颗主按钮就只剩一行深色字浮在背景上。
 				t := c.Theme()
-				clear := ui.Row().Style(s.Height(34)).Style(s.Padding(0, 16, 0, 16)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).
+				clear := ui.Row().
+					Style(s.Height(34), s.Padding(0, 16, 0, 16), s.Gap(6), s.Radius(theme.RadiusFull),
+						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+						s.BorderWidth(1)).
+					Style(s.Background(t.Accent), s.BorderColor(t.Accent),
+						s.Hover(s.Background(t.AccentHover), s.BorderColor(t.AccentHover)),
+						s.Pressed(s.Background(t.AccentPressed), s.BorderColor(t.AccentPressed)),
+						inkFade()).
 					Label("查看全部分区")
-				cbg := t.Accent
-				if clear.Pressed() {
-					cbg = t.AccentPressed
-				} else if clear.Hovered() {
-					cbg = t.AccentHover
-				}
-				clear.Style(s.Background(cbg)).Style(s.BorderWidth(1), s.BorderColor(cbg))
-				if clear.Clicked() {
-					// 换到「全部」是换了一份列表：必须重新取。
-					a.reloadRooms()
-				}
+				// 换到「全部」是换了一份列表：必须重新取。
+				clear.OnClick(a.reloadRooms)
 				clear.Children(func() {
 					ui.Text("查看全部分区").Style(s.FontSize(theme.TextSM)).Style(s.FontWeight(600)).Style(s.TextColor(theme.AccentText))
 				})
 			}
 
 			rt := c.Theme()
-			retry := ui.Row().Style(s.Height(34)).Style(s.Padding(0, 16, 0, 16)).Style(s.Gap(6)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).
-				Label("重试").Style(s.BorderWidth(1), s.BorderColor(rt.Border))
-			sbg := rt.Background.Mix(rt.Text, .08)
-			if retry.Pressed() {
-				sbg = rt.Background.Mix(rt.Text, .18)
-			} else if retry.Hovered() {
-				sbg = rt.Background.Mix(rt.Text, .12)
-			}
-			retry.Style(s.Background(sbg))
-			if retry.Clicked() && view.retry != nil {
-				view.retry()
+			retry := ui.Row().
+				Style(s.Height(34), s.Padding(0, 16, 0, 16), s.Gap(6), s.Radius(theme.RadiusFull),
+					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					s.BorderWidth(1), s.BorderColor(rt.Border)).
+				Style(s.Background(rt.Background.Mix(rt.Text, .08)),
+					s.Hover(s.Background(rt.Background.Mix(rt.Text, .12))),
+					s.Pressed(s.Background(rt.Background.Mix(rt.Text, .18))),
+					inkFade()).
+				Label("重试")
+			if view.retry != nil {
+				retry.OnClick(view.retry)
 			}
 			retry.Children(func() {
 				ui.Text("重新加载").Style(s.FontSize(theme.TextSM)).Style(s.FontWeight(600)).Style(s.TextColor(theme.TextSecondary))
@@ -1138,7 +1143,7 @@ func (a *App) gridFooter(avail float32, n int, view gridView) {
 			switch {
 			case view.loadingMore:
 				ui.Row().Style(s.Gap(8)).Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					spinner(c, 14)
+					spinner(14)
 					ui.Text("正在加载更多…").Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextSecondary))
 				})
 			case view.hasMore:
@@ -1210,7 +1215,7 @@ func (m navbarMetrics) rightReserve(tools int) float32 {
 // Navbar 是顶栏。
 func (a *App) Navbar() {
 	c := ui.Current()
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	m := navbarMetricsFor(w)
 	bar := ui.Row().Style(s.Height(theme.NavbarHeight)).Style(s.Padding(0, m.pad, 0, m.pad)).Style(s.Gap(m.gap)).Style(s.Align(s.Center)).Style(s.Background(theme.BgPrimary))
 	// frameless 窗口靠这里拖动；双击空白处最大化
@@ -1227,14 +1232,14 @@ func (a *App) Navbar() {
 			// 它自带页内搜索，那里不摆搜索按钮。
 			ui.Row().Style(s.Gap(4)).Style(s.Padding(3, 3, 3, 3)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.SurfaceChrome)).Children(func() {
 				if a.searchAvailable() {
-					a.searchButton(c)
+					a.searchButton()
 				} else {
 					// 按钮不在屏幕上时把浮层一起收掉：不然从搜索浮层跳去
 					// 「关注」，回来时浮层会自己弹出来。
 					a.SearchOpen = false
 				}
 				a.iconButton(iconMonitorSmartphone, "数据同步", a.openSyncPanel)
-				a.paletteButton(c)
+				a.paletteButton()
 				// 登录头像和上面三颗在同一个胶囊里：顶栏右侧本来就是一组
 				// 工具，单独拎出去会多出一层视觉噪音。
 				//
@@ -1244,7 +1249,7 @@ func (a *App) Navbar() {
 				// 还会看到另一家的二维码，前后对不上。登录入口回到对应平台
 				// 的 tab 再点。
 				if a.authAvailable() {
-					a.authButton(c)
+					a.authButton()
 				} else {
 					a.closeAuthPanel()
 				}
@@ -1340,7 +1345,15 @@ func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
 		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
 	viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(s.End))
 	stack := ui.Box().Key("alive.toasts").Style(s.Width(min(max(0, width-2*margin), t.Space(90))))
-	expanded := stack.Hovered() || stack.FocusWithin()
+	// 展开与否是 toast 自己的一张状态：指针经过或焦点进来就展开，收起来
+	// 时后面的堆叠成一张牌。1.0 里它得先是信号，堆叠的偏移才跟得上。
+	if a.toastExpanded == nil {
+		a.toastExpanded = ui.NewSignal(false)
+	}
+	stack.OnHover(func(in bool) { a.toastExpanded.Set(in) })
+	stack.OnFocus(func() { a.toastExpanded.Set(true) })
+	stack.OnFocusLeave(func() { a.toastExpanded.Set(false) })
+	expanded := a.toastExpanded.Peek()
 	n := len(toasts)
 	roots := make([]ui.Element, n)
 	heights := make([]float32, n)
@@ -1358,7 +1371,7 @@ func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
 				content := ui.Row().Style(s.Shrink(0)).Style(s.Align(s.Center)).Style(s.Gap(t.Space(3))).
 					AnimatePose(ui.Pose{Fade: fade}, spring)
 				content.Children(func() {
-					ui.Icon(toastIcon(toast.Type)).Size(t.Rem(1.125), t.Rem(1.125)).Style(s.Shrink(0)).Style(s.TextColor(toastIconColor(toast.Type))).Role(ui.RoleNone)
+					ui.Icon(toastIcon(toast.Type)).Style(s.Width(t.Rem(1.125)), s.Height(t.Rem(1.125))).Style(s.Shrink(0)).Style(s.TextColor(toastIconColor(toast.Type))).Role(ui.RoleNone)
 					ui.Text(toast.Title).Style(s.FontWeight(500)).Style(s.Grow(1)).Style(s.SingleLine(true))
 					if toast.Action != "" {
 						act := ui.ButtonBase().Style(s.Padding(t.Space(1.5), t.Space(3.5))).Style(s.Radius(t.Radius)).Style(s.Background(t.Background.Mix(t.Text, .08))).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Label(toast.Action).Style(s.Shrink(0))
@@ -1553,7 +1566,7 @@ func (a *App) platformTabs() {
 	// tab 宽走 navbarMetrics：岛在算自己的宽度上限时用的是同一个数，
 	// 两份抄写迟早会走散。高度跟另外两组托盘一样，否则顶栏里三个托盘
 	// 高低不齐。
-	winW, _ := c.Size()
+	winW := c.Size().Get().Width
 	tabW := navbarMetricsFor(winW).tabW
 	tabH := chromeH
 	// 滑块跟着当前页面（关注 / 订阅 / 平台）走。
@@ -1594,9 +1607,7 @@ func (a *App) platformTabs() {
 					// 每个 tab 都要有可读的名字：自绘 Box 不进无障碍树，
 					// 没有 Label 的话自动化（和读屏）看到的只是一串无名元素。
 					tab.Label(tabName(t.id))
-					if tab.Clicked() {
-						a.switchTab(t.id)
-					}
+					tab.OnClick(func() { a.switchTab(t.id) })
 					// 平台 tab 可拖拽重排（关注与订阅不参与）。
 					// 经过的目标描一圈 accent 35% 的内阴影；拖起来的那枚自己带底，
 					// 见下面 Background 之后那一段。
@@ -1673,22 +1684,14 @@ func (a *App) platformTabs() {
 func (a *App) iconButton(ico *ui.SVG, label string, on func()) {
 	c := ui.Current()
 	size := chromeH
-	btn := ui.Box().Size(size, size).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label(label)
-	hovered := btn.Hovered()
-	bg := s.Transparent
-	if hovered {
-		bg = theme.FillTertiary
-	}
-	btn.Style(s.Background(btn.AnimateColor("icon-btn-bg", bg, theme.HoverInk())))
-	if btn.Clicked() {
-		on()
-	}
+	btn := ui.Box().
+		Style(s.Width(size), s.Height(size), s.Radius(theme.RadiusFull),
+			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(hoverFill(theme.FillTertiary)).
+		Label(label)
+	btn.OnClick(on)
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if hovered {
-			col = theme.TextPrimary
-		}
-		ui.Icon(ico).Style(s.FontSize(18)).Style(s.TextColor(col))
+		ui.Icon(ico).Style(s.FontSize(18)).Style(hoverInk(theme.TextSecondary, theme.TextPrimary))
 	})
 }
 
@@ -1721,7 +1724,7 @@ func (a *App) windowControls() {
 // caption 是一枚窗口按钮。
 func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
 	c := ui.Current()
-	winW, _ := c.Size()
+	winW := c.Size().Get().Width
 	w, h := navbarMetricsFor(winW).captionW, chromeH
 	btn := ui.Box().Size(w, h).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer)).Label(label)
 	hovered := btn.Hovered()
@@ -1746,6 +1749,6 @@ func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
 			}
 		}
 		ui.Icon(ico).Style(s.FontSize(16)).Style(s.TextColor(col))
-		pressDim(c, down, theme.RadiusFull)
+		pressDim(down, theme.RadiusFull)
 	})
 }

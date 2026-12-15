@@ -103,7 +103,7 @@ func danmuColorView(value *style.Color) (ui.Element, *bool) {
 		// TODO(mygo 1.0): .TopPercent is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .LeftPercent is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-		knob.Size(diameter, diameter).LeftPercent(float32(x.s) * 100).
+		knob.Style(s.Width(diameter), s.Height(diameter)).LeftPercent(float32(x.s) * 100).
 			TopPercent(float32(1-x.v) * 100).Style(style.Margin(-diameter/2, 0, 0, -diameter/2))
 		plane.Range(0, 100, x.s*100).Step(1).
 			Value(fmt.Sprintf("%.0f%% 饱和度, %.0f%% 明度", x.s*100, x.v*100))

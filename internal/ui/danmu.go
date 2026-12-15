@@ -510,7 +510,8 @@ func (a *App) danmuLayer() {
 	// 推进，弹幕就是 30Hz，配 60fps 的画面看起来像掉帧。
 	a.advanceDanmuClock()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, h := c.Size()
+	sz := c.Size().Get()
+	w, h := sz.Width, sz.Height
 	// 画面矩形 = 窗口 − 顶栏（全屏时没有顶栏）− 左右 padding（全屏时没有）
 	// − 右侧弹幕面板。面板在系统全屏下不画（见 PlayerPage），宽度也就不能扣。
 	stageW, stageH := w, h

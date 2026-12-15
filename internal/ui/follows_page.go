@@ -491,7 +491,7 @@ func (a *App) followsGrid(list []Streamer) {
 			empty = "还没有关注的主播"
 		}
 		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		w, _ := c.Size()
+		w := c.Size().Get().Width
 		// TODO(mygo 1.0): .Width(w - 2*a.bodyPadX() - theme.ScrollbarW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(w-2*a.bodyPadX()-theme.ScrollbarW), style.Padding(64, 20, 64, 20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			ui.Text(empty).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
@@ -585,7 +585,7 @@ func (a *App) followsRow(key string, s Streamer) {
 					p := ring.Loop("live-pulse", 2*time.Second, ui.Linear)
 					scale, alpha := livePulse(p)
 					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-					ring.Style(style.Scale(scale, scale))
+					ring.Style(s.ScaleX(scale), s.ScaleY(scale))
 					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 					ring.Style(ui.LiveOpacity(alpha))
 				}
