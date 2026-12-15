@@ -54,11 +54,13 @@ func (a *App) syncOverlay() {
 	c := ui.Current()
 	// TODO(mygo 1.0): .Padding(c.Theme().Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	bg := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, .18)), s.Align(s.Center), s.Padding(c.Theme().Space(5))).Modal().Label("关闭数据同步")
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if bg.Clicked() || bg.OverlayShortcut(0, ui.KeyEscape) {
+	// 点遮罩与 Esc 都只是「关掉」，挂成回调而不是每帧问一次。
+	closeSync := func() {
 		a.syncFlag().Set(false)
 		a.SyncPlan = nil
 	}
+	bg.OnClick(closeSync)
+	bg.OverlayShortcut(0, ui.KeyEscape, closeSync)
 
 	bg.Children(func() {
 		ui.Box().Style(s.Grow(1))

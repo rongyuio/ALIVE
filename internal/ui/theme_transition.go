@@ -15,12 +15,12 @@ const (
 
 // applyTheme 按目标调色板写包级令牌；换目标时在 themeSwitchDur 内混合。
 //
-// 进度用根元素的 AnimateTo 驱动，key 每次换目标 +1，新 key 从 0 开始。
-// 切换途中再换目标时，themeFrom 取当前显示（可能已经混合）的调色板，
-// 所以颜色从当前位置继续，不会跳回上一套的起点。
+// 进度是 App 上的一条动画（themeMix），换目标时从当前位置重新起跑。
+// 1.0 的元素没有 AnimateTo 了：动画值自己就是状态，读它的地方跟它走。
+// 混合色每帧写进包级令牌，重画由这条动画自己唤醒的那一帧带动。
 //
 // 首帧和高对比开关变化直切：前者没有 from，后者是辅助功能设置。
-func (a *App) applyTheme(root ui.Element) {
+func (a *App) applyTheme() {
 	c := ui.Current()
 	target := theme.Find(a.PaletteID)
 	if target == nil {
@@ -47,25 +47,35 @@ func (a *App) applyTheme(root ui.Element) {
 		a.themeFrom = theme.Current()
 		a.themeTargetID = target.ID
 		a.themeActive = true
-		// AnimateTo 的新 key 首帧等于目标；先把同一个 key 钉到 0，
-		// 再从 0 走到 1。换目标时 from 已经是当前混合色，所以复位不可见。
-		// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
-		root.Jump(themeMixKey, 0)
 	}
 	if !a.themeActive {
 		theme.Show(target)
 		return
 	}
 
-	anim := theme.EaseOut(themeSwitchDur)
-	// 颜色交叉淡入不产生位移；reduced motion 下仍然做，不做硬切。
-	anim.NonMotion = true
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	t := root.AnimateTo(themeMixKey, 1, anim)
+	t := a.themeMix()
 	if t >= 1 {
 		theme.Show(target)
 		a.themeActive = false
 		return
 	}
 	theme.Show(theme.Blend(a.themeFrom, target, t))
+}
+
+// themeMix 是从 0 走到 1 的切换进度：换一次目标重起一次，全程 themeSwitchDur。
+//
+// 颜色交叉淡入不产生位移；reduced motion 下仍然做，不做硬切。
+func (a *App) themeMix() float32 {
+	if a.themeMixAnim == nil {
+		anim := theme.EaseOut(themeSwitchDur)
+		anim.NonMotion = true
+		a.themeMixAnim = ui.NewAnimated(0, anim)
+		return 0
+	}
+	// 换目标那一帧从 0 重跑；走到 1 之后停在 1，直到下一套配色进来。
+	if a.themeActive && a.themeMixAnim.Peek() >= 1 {
+		a.themeMixAnim.Jump(0)
+	}
+	a.themeMixAnim.Animate(1, theme.EaseOut(themeSwitchDur))
+	return a.themeMixAnim.Get()
 }

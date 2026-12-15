@@ -450,7 +450,7 @@ func (a *App) subscribeFeed() {
 		if a.SubErr != "" {
 			a.errorBar(a.SubErr, a.retrySubFeed)
 		}
-		a.grid(a.SubRooms, &a.SubList, a.loadMoreSubRooms, gridView{
+		a.grid(func() []Streamer { return a.SubRooms }, a.loadMoreSubRooms, gridView{
 			loading:     a.SubLoading,
 			loadingMore: a.SubLoadingMore,
 			hasMore:     a.SubHasMore,
@@ -459,7 +459,7 @@ func (a *App) subscribeFeed() {
 		})
 		return
 	}
-	a.grid(a.feedFor(a.activeSub(chips[a.SubIndex])), &a.SubList, nil)
+	a.grid(func() []Streamer { return a.feedFor(a.activeSub(chips[a.SubIndex])) }, nil)
 }
 
 // followsGrid 是主播行列表。

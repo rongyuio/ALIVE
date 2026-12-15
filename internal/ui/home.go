@@ -229,7 +229,8 @@ type App struct {
 	PaletteOpen bool
 	ThemeMode   string
 	// 主题切换的中间状态：themeFrom 是当前显示（可能是混合后）的调色板；
-	// themeMixKey 每换一次目标 +1，根元素的 AnimateTo 用这个 key 从 0 走到 1。
+	// themeMixAnim 是配色切换的进度：换目标时从 0 重新走到 1。
+	themeMixAnim  *ui.Animated
 	themeFrom     *theme.Palette
 	themeTargetID string
 	themeHC       bool
@@ -662,7 +663,7 @@ func (a *App) Shell() {
 	// 根元素先建出来：主题切换的进度挂在它身上，0→1 的 AnimateTo 会
 	// 替我们请求帧。颜色在 applyTheme 里按进度混合，再给根和内容用。
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-	a.applyTheme(root)
+	a.applyTheme()
 	c.SetTheme(theme.Theme())
 
 	// 1.0 的视图只建一次，所以要「每帧看一次」的东西得自己挂一个帧循环。

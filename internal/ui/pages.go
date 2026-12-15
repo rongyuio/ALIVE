@@ -213,10 +213,7 @@ func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
 	// TODO(mygo 1.0): this handler changes a.SubList, a.SubIndex, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	el.OnClick(func() {
 		if idx != a.SubIndex {
-			// 换 chip 后列表回到顶部。换的是另一套行，
-			// 整份状态重置（只挪偏移会先用旧位置铺新数据，闪一下）。
-			// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-			a.SubList = ui.ListState{}
+			// 换 chip 后列表回到顶部：换一套行就是换 key，列表按身份自己对齐。
 			a.navFlip(&a.followsSeq)
 		}
 		a.SubIndex = idx
@@ -225,20 +222,13 @@ func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
 	el.Children(func() {
 		// 分区名是主体，比平台大一档
 		nameColor := theme.TextPrimary
+		weight := style.Weight(500)
 		if selected {
-			nameColor = theme.AccentText
+			nameColor, weight = theme.AccentText, 600
 		}
-		txt := ui.Text(chip.Name).Style(style.FontSize(theme.TextSM), style.SingleLine(true))
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-		txt.Style(style.TextColor(txt.AnimateColor("sub-name", nameColor, theme.Slide())))
-		if selected {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(600))
-		} else {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500))
-		}
+		ui.Text(chip.Name).
+			Style(style.FontSize(theme.TextSM), style.SingleLine(true)).
+			Style(style.TextColor(nameColor), style.FontWeight(weight), inkFade())
 
 		// 平台胶囊：当前看的那家实底，其余只留字
 		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
@@ -277,49 +267,36 @@ func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected, 
 	tag := ui.Box().Style(style.Height(20), style.Padding(0, 6, 0, 6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("平台:" + sub.Platform + " " + chip.Name)
 
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := tag.Hovered()
-	bg, fg := style.Transparent, theme.TextTertiary
+	// 常态与「指针下 / 当前平台」两档各给一层，由样式层切换；选中态压在最上。
 	// 指针下的胶囊取当前平台那套实底：放大只有字变大时，看起来像字号
 	// 变了而不是「这里是个按钮」；底色一起亮起来，放大才有块的分量。
-	if current || hovered {
-		bg, fg = theme.FillSecondary, theme.TextPrimary
-	}
+	restBg, restFg := style.Transparent, theme.TextTertiary
+	onBg, onFg := theme.FillSecondary, theme.TextPrimary
 	if selected {
-		fg = theme.AccentText
-		if current || hovered {
-			bg, fg = theme.AccentText, theme.Accent
-		}
+		restFg = theme.AccentText
+		onBg, onFg = theme.AccentText, theme.Accent
 	}
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-	tag.Style(style.Background(tag.AnimateColor("sub-tag-bg-"+sub.PlatformID, bg, theme.Slide())))
-
-	target := float32(1)
-	if hovered {
-		target = subTagHoverScale
+	tag.Style(style.Background(restBg), style.TextColor(restFg),
+		style.Hover(style.Background(onBg), style.TextColor(onFg)),
+		inkFade())
+	if current {
+		tag.Style(style.Background(onBg), style.TextColor(onFg))
 	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	scale := tag.AnimateTo("sub-tag-scale-"+sub.PlatformID, target, subTagGrow())
-	// TODO(mygo 1.0): a transform's origin is an attribute in 1.0 (s.Origin(x, y), fractions of the box, its center when not set)
-	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	tag.Style(s.ScaleX(scale), s.ScaleY(scale), s.Origin(0.5, 0.5))
+	// 放大走样式过渡：原点在中心，指针进来才变大。
+	tag.Style(style.Origin(0.5, 0.5),
+		style.Hover(style.ScaleX(subTagHoverScale), style.ScaleY(subTagHoverScale)),
+		ui.Animate(&ui.Transition{Animation: subTagGrow(), Pose: true, Colors: true}))
 
 	tag.OnClick(func() {
 		a.activateSubChipPlatform(idx, chip, sub.PlatformID)
 	})
 
 	tag.Children(func() {
-		txt := ui.Text(sub.Platform).Style(style.FontSize(10), style.LetterSpacing(0.02))
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		txt.Style(style.TextColor(txt.AnimateColor("sub-tag-"+sub.PlatformID, fg, theme.Slide())))
+		weight := style.Weight(500)
 		if current {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(600))
-		} else {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500))
+			weight = 600
 		}
+		ui.Text(sub.Platform).Style(style.FontSize(10), style.LetterSpacing(0.02), style.FontWeight(weight))
 	})
 }
 
@@ -333,8 +310,6 @@ func (a *App) activateSubChipPlatform(idx int, chip subChip, platformID string) 
 	}
 	a.subActive[key] = platformID
 	a.SubIndex = idx
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	a.SubList = ui.ListState{}
 	a.followsSeq++
 }
 
@@ -363,8 +338,6 @@ func (a *App) removeSubPlatform(chip subChip, platformID string) {
 		delete(a.subActive, key)
 	}
 	a.clampSubIndex()
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	a.SubList = ui.ListState{}
 	a.markDirty()
 	a.toastTone("已取消订阅"+chip.Name, toastSuccess)
 }
