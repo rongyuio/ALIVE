@@ -1,0 +1,39 @@
+package ui
+
+import "github.com/egoist/mygo/ui"
+
+// openFlag 是一枚「浮层开着吗」的字段 ↔ 信号门面。
+//
+// 1.0 的视图只建一次，而 PopoverBase 只吃 *ui.Signal[bool]：开关必须是信号
+// 才推得动面板。可这些开关另有大量不建视图的读者——切平台、进全屏、失焦
+// 收尾、Esc 收面板——它们只想要一个当前值，不该被卷进响应式里。
+//
+// 所以两边都留：普通字段是不建视图路径的真相，信号是界面跟的那一份，
+// 写口只有 Set / Toggle，一处写两个。字段直接赋值的写法在迁移时全部换成
+// 这两个方法，否则界面会停在旧值上。
+type openFlag struct {
+	field *bool
+	sig   *ui.Signal[bool]
+}
+
+// Signal 在视图里拿到这张信号，第一次调用时按普通字段初始化。
+func (f *openFlag) Signal() *ui.Signal[bool] {
+	if f.sig == nil {
+		f.sig = ui.NewSignal(*f.field)
+	}
+	return f.sig
+}
+
+// Set 是开关的唯一写入口：字段给逻辑读，信号给界面跟。
+func (f *openFlag) Set(open bool) {
+	*f.field = open
+	if f.sig != nil {
+		f.sig.Set(open)
+	}
+}
+
+// Toggle 翻转开关，比如再点一次触发键就把浮层收回去。
+func (f *openFlag) Toggle() { f.Set(!*f.field) }
+
+// Value 读当前值，不订阅。
+func (f *openFlag) Value() bool { return *f.field }

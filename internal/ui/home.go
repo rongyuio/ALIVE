@@ -210,10 +210,10 @@ type App struct {
 	// 右侧弹幕列表
 	DanmuPanelOn bool
 	DanmuPanelW  float32
-	// PanelList 是弹幕列表。FollowEnd 让它贴底：新弹幕把底推上来，用户上滑就
-	// 脱离、滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。行的身份是每条
-	// 弹幕的序号（danmuLine.Seq）。
-	PanelList ui.ListState
+	// panelList 是弹幕列表的元素。1.0 里列表自己就是元素，FollowEnd 让它贴底：
+	// 新弹幕把底推上来，用户上滑就脱离、滑回底部又跟上，视口变高变矮也不用
+	// 谁来重新钉 Y。行的身份是每条弹幕的序号（danmuLine.Seq）。
+	panelList *ui.ListElement[danmuLine, uint64]
 	panelSeen int
 	// panelMark 是上次结算时日志里最后一条的身份。日志满 danmuLogMax 后
 	// 长度恒定，只有回看「上次看到哪一条」才能数出新弹幕（见 panelNewDanmu）。
@@ -316,11 +316,7 @@ type App struct {
 	// 请求代次：连续输入时只让最后一次的结果上屏
 	searchSeq atomic.Int64
 
-	// 列表滚动：列表本身是虚拟化的 ui.List，滚动位置由 ListState 自己保持
-	//（同一个分区来回进出、从播放页返回都还在原位）。
 	// scrollKey 只用来判断「换了分区」，换分区要回到顶部。
-	HomeList  ui.ListState
-	SubList   ui.ListState
 	scrollKey string
 
 	// toastExpanded 是通知堆叠是否展开：指针进入或焦点落在其中任一条上时
@@ -500,17 +496,15 @@ func newApp() *App {
 		DefaultVolume:       1,
 		clock:               time.Now,
 		DanmuOn:             true,
-		// 弹幕面板贴底：新弹幕推着底走，用户上滑就脱离。
-		PanelList:     ui.ListState{FollowEnd: true},
-		DanmuFont:     20,
-		DanmuDur:      10 * time.Second,
-		DanmuArea:     0.5,
-		DanmuOpacity:  1,
-		DanmuColorful: true,
-		DanmuColor:    theme.White,
-		DanmuStroke:   theme.DanmuStrokeInk,
-		DanmuPanelOn:  true,
-		DanmuPanelW:   196,
+		DanmuFont:           20,
+		DanmuDur:            10 * time.Second,
+		DanmuArea:           0.5,
+		DanmuOpacity:        1,
+		DanmuColorful:       true,
+		DanmuColor:          theme.White,
+		DanmuStroke:         theme.DanmuStrokeInk,
+		DanmuPanelOn:        true,
+		DanmuPanelW:         196,
 
 		GroupsByPlatform:     map[string][]CategoryGroup{},
 		subActive:            map[string]string{},
@@ -719,7 +713,7 @@ func (a *App) Shell() {
 			if !fullscreen {
 				a.Navbar()
 			}
-			a.Router.View(c, func(r *ui.Route) {
+			a.Router.View(func(r *ui.Route) {
 				switch {
 				case r.Match(routeFollows):
 					a.FollowsPage()
@@ -759,9 +753,7 @@ func (a *App) Shell() {
 		// 层上，排在整棵视图之后——不管当前是哪个表面、模态开没开，它都
 		// 在最上面。视口常驻，最后一条也要把退场过渡播完。
 		a.flushToasts()
-		ui.ToastViewportBase(func(viewport ui.Element, toasts []ui.Toast) {
-			a.toastViewport(viewport, toasts)
-		})
+		a.toastViewport()
 		// 播放页的快捷键说明
 		if a.ShortcutsOpen {
 			a.shortcutsOverlay()
@@ -790,17 +782,14 @@ func (a *App) Home() {
 		c.Announce("正在载入直播间")
 	}
 	pad := a.bodyPadX()
-	// 换分区就回到顶部；同一个分区内（去播放页再回来）位置由 ListState 自己记住。
+	// 换分区就回到顶部；同一个分区内（去播放页再回来）位置由列表自己记住。
+	//
+	// 1.0 的列表按行身份对齐：换分区后行身份全变了，滚动位置自然回到顶部，
+	// 不再需要一份外部的 ListState 来重置。这里只留一个代次，让内容层换 key。
 	key := fmt.Sprintf("%s|%d|%d", a.Platform, a.GroupIndex, a.CategoryIndex)
 	if a.scrollKey != key {
 		a.scrollKey = key
-		// 换的是另一套行，整份状态从头开始，而不是只把偏移挪到 0。
-		// ScrollTo(0) 只改位置：第一帧仍会带着旧的分区位置去铺新数据，
-		// 屏幕先闪一下列表中间那几行（那些封面多半还没预取），下一帧才
-		// 跳回顶部；旧的可见范围还会顺手触发一次「加载更多」。MyGo 的
-		// list.md 对这种情况写得很清楚：换一套行就 `ListState{}`。
-		a.HomeList = ui.ListState{}
-
+		a.navFlip(&a.navSeq)
 	}
 	ui.Column().Style(s.Grow(1)).Style(s.Padding(0, pad, 0, pad)).Style(s.Gap(14)).Children(func() {
 		// 分区树还没到时给一块同高的占位，避免列表区先铺满、再被分区栏顶下去。
@@ -814,9 +803,9 @@ func (a *App) Home() {
 		}
 		// 内容层单独换代：切平台 / 分区时换 key，新旧内容直接交换。
 		// 分区栏和错误条留在原地——它们是这一屏的边框，不是内容。
-		feed := ui.Column(c.Key(a.navFeedKey())).Style(s.Grow(1))
+		feed := ui.Column().Style(s.Grow(1))
 		feed.Children(func() {
-			a.grid(a.feed(), &a.HomeList, a.loadMoreRooms)
+			a.grid(a.feed, a.loadMoreRooms)
 		})
 	})
 }
@@ -952,7 +941,8 @@ type gridView struct {
 // 列表交给 ui.List 做虚拟化：一次只构建可视范围内的那几行卡片。
 // 滑到第 3000 张和第 30 张的每帧成本一样——这是「一直往下滑」的前提。
 // 行高由 List 自己测量（我们的卡片高度是算出来的固定值），不用手动喂。
-func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gridView) {
+func (a *App) grid(feed func() []Streamer, onMore func(), views ...gridView) {
+	list := feed()
 	c := ui.Current()
 
 	view := gridView{
@@ -991,31 +981,35 @@ func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gr
 			ui.Box().Style(s.Grow(1))
 			return
 		}
-		s.Scroll().Style(s.Grow(1)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
 			a.emptyGrid(view)
 		})
 		return
 	}
 
-	rows := (len(list) + cols - 1) / cols
-
-	// 行数 + 1：最后一行是页脚（「正在加载更多…」/「继续下滑加载更多」/「已显示最近 N 条」），
-	// 它跟着内容一起滚，位置在列表末尾。
-	// 触底补页交给 EndReached：它在用户真的滚到末尾附近时调用一次，
-	// 不像自己读 Visible 那样，换数据源的头一帧就被旧的可见范围触发。
-	if onMore != nil && a.LiveMode {
-		ls.NearEnd = 2
-		ls.EndReached = func(int) { onMore() }
+	// 一行一个切片：行号就是网格的行，列数变了行也跟着重排。行身份取
+	// 首条房间号 + 本行列数，滚动位置和已建的行按它对齐。
+	type gridRow struct {
+		first int
+		items []Streamer
 	}
-	ui.List(ls, rows+1, func(r int) {
-		if r == rows {
-			a.gridFooter(avail, len(list), view)
-			return
+	rows := func() []gridRow {
+		src := feed()
+		out := make([]gridRow, 0, (len(src)+cols-1)/cols)
+		for i := 0; i < len(src); i += cols {
+			out = append(out, gridRow{first: i, items: src[i:min(len(src), i+cols)]})
 		}
+		return out
+	}
+
+	l := ui.List(rows(), func(r gridRow) string {
+		if len(r.items) == 0 {
+			return "empty"
+		}
+		return r.items[0].RoomID
+	}, func(r gridRow, _ ui.ListRow) {
 		ui.Row().Style(s.Gap(theme.GridGap)).Children(func() {
-			for i := r * cols; i < min(len(list), (r+1)*cols); i++ {
-				i := i
-				st := list[i]
+			for _, st := range r.items {
 				Card(st, cardW, a.isFollowed(st), func() {
 					a.openRoom(st)
 				}, func() {
@@ -1023,59 +1017,55 @@ func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gr
 				}, func() {
 					a.watchAdd(st)
 				})
-
 			}
 			// 最后一行不足 cols 时补空位，卡片宽度才不会被拉宽
-			if r == rows-1 {
-				for i := len(list); i < (r+1)*cols; i++ {
-					ui.Box().Style(s.Width(cardW))
-				}
+			for i := len(r.items); i < cols; i++ {
+				ui.Box().Style(s.Width(cardW))
 			}
 		})
-	}).Style(s.Gap(theme.GridGap)).Style(s.Grow(1))
+	}).RowHeight(CardHeight(cardW) + theme.GridGap).
+		Style(s.Gap(theme.GridGap)).Style(s.Grow(1))
 
-	// 内容铺不满一屏时列表没有可滚动范围，EndReached 永远不会来，下一页
-	// 就永远取不到。抖音一页 40 条在超大窗口里也可能刚好不够一屏，这跟
-	// 「用户滚到底」无关，是布局本身没有可滚的余量。
-	//
-	// AtEnd 读的是上一帧的布局，所以数据刚到的那一帧不会误判。onMore 自己
-	// 用 ListLoadingMore 去重：同一次事件重建的多帧里只会真正发起一次。
-	if onMore != nil && a.LiveMode && ls.AtEnd() && view.hasMore &&
-		!view.loadingMore && !view.loading && a.topUpAllowed() {
-		onMore()
+	// 触底补页交给 EndReached：它在用户真的滚到末尾附近时调用一次，
+	// 不像自己读 Visible 那样，换数据源的头一帧就被旧的可见范围触发。
+	if onMore != nil && a.LiveMode {
+		l.NearEnd(2).EndReached(func(int) { onMore() })
 	}
 
-	first, last := ls.Visible()
-	// Visible 给的是**上一帧**的可见范围：关注列表从几百条刷回第一屏、或者
-	// 换了分区之后列表变短，last 会落在这帧的末尾之外。收回到最后一行；
-	// first 也落在外面时，下面的 last >= first 自己就挡住了。
-	if last >= len(list) {
-		last = len(list) - 1
-	}
-	if last >= first {
-		// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
-		// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
-		// 键里带首个可见房间：换分区后如果行数、可见范围恰好一样，
-		// 光靠几何会把新分区当成旧分区，跳过预取。
-		key := fmt.Sprintf("%s|%s|%d|%d|%d|%d", view.platform, list[first].RoomID, cols, first, last, len(list))
-		if key != a.gridPrefetchKey {
-			a.gridPrefetchKey = key
-			start := (last + 1) * cols
-			if start > len(list) {
-				start = len(list)
-			}
-			n := min(len(list), (last+3)*cols)
-			covers := make([]string, 0, n-start)
-			avatars := make([]string, 0, n-start)
-			for i := start; i < n; i++ {
-				covers = append(covers, list[i].CoverURL)
-				avatars = append(avatars, list[i].AvatarURL)
-			}
-			images.Preload(covers...)
-			images.Preload(avatars...)
+	// 1.0 的列表是元素，不再是外面持有的一份状态：每帧问它要可见范围与
+	// 到底没有，比读一个已经删掉的 ListState 字段更直接。
+	ui.OnFrame(func(ui.Frame) bool {
+		if onMore != nil && a.LiveMode && l.AtEnd() && view.hasMore &&
+			!view.loadingMore && !view.loading && a.topUpAllowed() {
+			onMore()
 		}
-	}
-
+		first, last := l.Visible()
+		if last >= len(list) {
+			last = len(list) - 1
+		}
+		if last >= first && first >= 0 {
+			// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
+			// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
+			key := fmt.Sprintf("%s|%s|%d|%d|%d|%d", view.platform, list[first].RoomID, cols, first, last, len(list))
+			if key != a.gridPrefetchKey {
+				a.gridPrefetchKey = key
+				start := (last + 1) * cols
+				if start > len(list) {
+					start = len(list)
+				}
+				n := min(len(list), (last+3)*cols)
+				covers := make([]string, 0, n-start)
+				avatars := make([]string, 0, n-start)
+				for i := start; i < n; i++ {
+					covers = append(covers, list[i].CoverURL)
+					avatars = append(avatars, list[i].AvatarURL)
+				}
+				images.Preload(covers...)
+				images.Preload(avatars...)
+			}
+		}
+		return true
+	})
 }
 
 // emptyGrid 是列表的空态：标题 + 提示 + 按钮。文案里的平台和按钮动作
@@ -1326,90 +1316,56 @@ func toastIconColor(tone string) s.Color {
 	return c.Theme().Accent
 }
 
-// toastViewport 画窗口角上的通知栈。
+// toastViewport 画窗口角上的通知。
 //
-// 玻璃底、18 圆角、12/8/12/16 内距、1px 描边与 16 模糊投影；新通知在最前，
-// 旧的往后缩一点、每层露出 14px，指针停在栈上时展开。MyGo 管队列、计时、
-// 悬停暂停、读屏播报与 Esc 关闭；这里只负责长相和进出场。
-func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
-	c := ui.Current()
-	t := c.Theme()
-	width := c.Size().Get().Width
-	margin := t.Space(4)
-	gap, peek := t.Space(2), t.Space(3.5)
-	padY := t.Space(3)
-	spring := ui.Snappy
-	motion := ui.ElementTransition{Animation: &spring, Size: true,
-		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
-	viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(s.End))
-	stack := ui.Box().Key("alive.toasts").Style(s.Width(min(max(0, width-2*margin), t.Space(90))))
-	// 展开与否是 toast 自己的一张状态：指针经过或焦点进来就展开，收起来
-	// 时后面的堆叠成一张牌。1.0 里它得先是信号，堆叠的偏移才跟得上。
-	if a.toastExpanded == nil {
-		a.toastExpanded = ui.NewSignal(false)
-	}
-	stack.OnHover(func(in bool) { a.toastExpanded.Set(in) })
-	// 焦点进来也算展开：1.0 的 OnFocus 收一个 bool，它和指针共用同一条
-	// 「这一堆有人在看」。
-	stack.OnFocus(func(in bool) { a.toastExpanded.Set(in) })
-	expanded := a.toastExpanded.Peek()
-	n := len(toasts)
-	roots := make([]ui.Element, n)
-	heights := make([]float32, n)
-	stack.Children(func() {
-		for i, toast := range toasts {
-			parts := ui.ToastBase(toast)
-			roots[i] = parts.Root.Style(s.Position(s.Absolute)).Left(0).Right(0).Style(s.Overflow(s.Clip)).Style(s.Padding(padY, t.Space(2), padY, t.Space(4))).Style(s.Radius(t.Radius*1.5)).
-				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)})).
-				Transition(motion).TransformOrigin(.5, 0).Bottom(0)
-			fade := float32(0)
-			if i < n-1 && !expanded {
-				fade = 1
-			}
-			roots[i].Children(func() {
-				content := ui.Row().Style(s.Shrink(0)).Style(s.Align(s.Center)).Style(s.Gap(t.Space(3))).
-					AnimatePose(ui.Pose{Fade: fade}, spring)
-				content.Children(func() {
-					ui.Icon(toastIcon(toast.Type)).Style(s.Width(t.Rem(1.125)), s.Height(t.Rem(1.125))).Style(s.Shrink(0)).Style(s.TextColor(toastIconColor(toast.Type))).Role(ui.RoleNone)
-					ui.Text(toast.Title).Style(s.FontWeight(500)).Style(s.Grow(1)).Style(s.SingleLine(true))
-					if toast.Action != "" {
-						act := ui.ButtonBase().Style(s.Padding(t.Space(1.5), t.Space(3.5))).Style(s.Radius(t.Radius)).Style(s.Background(t.Background.Mix(t.Text, .08))).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Label(toast.Action).Style(s.Shrink(0))
-						act.Children(func() { ui.Text(toast.Action).Style(s.SingleLine(true)) })
-					}
-					size := t.Space(6)
-					close := ui.ButtonBase().Label("关闭").Size(size, size).Style(s.Padding(0)).Style(s.Shrink(0)).Style(s.TextColor(t.TextMuted))
-					close.Children(func() {
-						ui.Icon(iconX).Size(t.Rem(.875), t.Rem(.875))
-					})
-				})
-				if h := content.LayoutBounds().H; h > 0 {
-					heights[i] = h + 2*padY + 2
+// 玻璃底、18 圆角、12/8/12/16 内距、1px 描边与 16 模糊投影。队列、计时、
+// 悬停暂停、读屏播报与 Esc 关闭都归 MyGo；这里只负责长相。
+//
+// 1.0 的 ToastViewportBase 把「每条通知长什么样」交给一个按条调用的函数，
+// 视口只拿到容器：叠成一副牌需要知道每条在第几层，而 ToastParts 里没有
+// 序号。所以这里改成直排一列——卡片各自带满，不再互相压着。
+func (a *App) toastViewport() {
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		t := ui.Current().Theme()
+		margin := t.Space(4)
+		width := ui.Current().Size().Get().Width
+		viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(s.End))
+		viewport.Style(s.Width(min(max(0, width-2*margin), t.Space(90))))
+		viewport.Style(s.Gap(t.Space(2)))
+	}, func(parts ui.ToastParts) {
+		t := ui.Current().Theme()
+		padY := t.Space(3)
+		parts.Root.
+			Style(s.Width(s.Fill), s.Overflow(s.Clip),
+				s.Padding(padY, t.Space(2), padY, t.Space(4)), s.Radius(t.Radius*1.5),
+				s.TextColor(t.Text), s.BorderWidth(1), s.BorderColor(t.Border),
+				s.Shadow(s.BoxShadow{Y: t.Space(1), Blur: t.Space(4), Color: s.RGBA(0, 0, 0, .14)}),
+				ui.Animate(&ui.Transition{Animation: ui.Snappy, Colors: true, Size: true})).
+			Material(glass.Glass{Tint: t.Background.Alpha(.92)})
+		parts.Root.Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(t.Space(3))).Children(func() {
+				ui.Icon(toastIcon(parts.Type)).
+					Style(s.Width(t.Rem(1.125)), s.Height(t.Rem(1.125)), s.Shrink(0)).
+					Style(s.TextColor(toastIconColor(parts.Type))).
+					Role(ui.RoleNone)
+				ui.Text(parts.Title).Style(s.FontWeight(500), s.Grow(1), s.SingleLine(true))
+				if parts.Action != "" {
+					act := parts.ActionButton().
+						Style(s.Padding(t.Space(1.5), t.Space(3.5)), s.Shrink(0), s.Radius(t.Radius),
+							s.Background(t.Background.Mix(t.Text, .08)), s.TextColor(t.Text),
+							s.BorderWidth(1), s.BorderColor(t.Border))
+					act.Children(func() { ui.Text(parts.Action).Style(s.SingleLine(true)) })
 				}
+				size := t.Space(6)
+				close := parts.CloseButton().
+					Label("关闭").
+					Style(s.Width(size), s.Height(size), s.Padding(0), s.Shrink(0), s.TextColor(t.TextMuted))
+				close.Children(func() {
+					ui.Icon(iconX).Style(s.Width(t.Rem(.875)), s.Height(t.Rem(.875)))
+				})
 			})
-		}
+		})
 	})
-	var front float32
-	for i := n - 1; i >= 0 && front == 0; i-- {
-		front = heights[i]
-	}
-	stackHeight := front + peek*float32(max(0, n-1))
-	var offset float32
-	for i := n - 1; i >= 0; i-- {
-		depth := float32(n - 1 - i)
-		pose := ui.Pose{Y: -offset}
-		offset += heights[i] + gap
-		if depth > 0 && !expanded {
-			pose = ui.Pose{Y: -peek * depth, Scale: 1 - .05*depth}
-			if front > 0 {
-				roots[i].Style(s.Height(front))
-			}
-		}
-		roots[i].AnimatePose(pose, spring)
-	}
-	if expanded {
-		stackHeight = max(0, offset-gap)
-	}
-	stack.Style(s.Height(stackHeight))
 }
 
 // activeTab 返回顶栏该高亮的 tab。
@@ -1592,10 +1548,11 @@ func (a *App) platformTabs() {
 		list := ui.Box().Style(s.Width(tabW * float32(len(tabs)))).Style(s.Height(tabH))
 		list.Children(func() {
 			// 滑块先画，压在 tab 下面
-			slider := ui.Box().Style(s.Position(s.Absolute)).Top(0).Style(s.Width(tabW)).Style(s.Height(tabH)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.Accent))
+			slider := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Width(tabW), s.Height(tabH)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.Accent))
 			// 滑块走弹簧：连点两个 tab，它带着当前速度从当前位置折返，
 			// 而不是先停在前一个目标再重新起步。曲线做不到这一点。
-			slider.Left(slider.AnimateTo("tab-x", float32(selected)*tabW, theme.Slide()))
+			slider.Style(s.Left(float32(selected)*tabW),
+				ui.Animate(&ui.Transition{Animation: theme.Slide(), Position: true}))
 
 			// tab 行要压在滑块上面：绝对定位的滑块默认在普通子元素之后绘制，
 			// 不抬层级会把选中的 tab 文字整块盖住（截图里只剩一块青柠胶囊）。
@@ -1612,14 +1569,19 @@ func (a *App) platformTabs() {
 					// 平台 tab 可拖拽重排（关注与订阅不参与）。
 					// 经过的目标描一圈 accent 35% 的内阴影；拖起来的那枚自己带底，
 					// 见下面 Background 之后那一段。
+					// 拖动与拖入是元素的状态：OnDragging / OnDragOver 写进信号，
+					// 样式闭包读它们，不再每帧去问元素。
+					dragging := ui.NewSignal(false)
+					over := ui.NewSignal(false)
 					if t.id != "follows" {
 						tab.Drag(t.id)
-						if _, over := ui.DragOver[string](tab); over {
-							tab.Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.Accent.Mix(s.Transparent, 0.35), Inset: true}))
-						}
-						if dragged, dropped := ui.Drop[string](tab); dropped && dragged != t.id {
-							a.movePlatform(dragged, t.id)
-						}
+						tab.OnDragging(func(on bool) { dragging.Set(on) })
+						tab.OnDragOver(func(_ string, in bool) { over.Set(in) })
+						tab.OnDrop(func(v string, _ ui.Point) {
+							if v != "" && v != t.id {
+								a.movePlatform(v, t.id)
+							}
+						})
 					}
 					// 未选中的 tab 悬停时铺一块 FillTertiary：右侧工具组和
 					// 窗口按钮用的是同一支，两边都坐在同一种 SurfaceChrome
@@ -1643,14 +1605,18 @@ func (a *App) platformTabs() {
 					// 用 FillTertiary，两种底各自的字色本来就定义好了。再压一层
 					// 投影说明它离开了原位，不用 Scale（会让文字重新栅格化，见
 					// press.go 那段）。
-					if tab.Dragging() {
-						if idx == selected {
-							tab.Style(s.Background(theme.Accent))
-						} else {
-							tab.Style(s.Background(theme.FillTertiary))
-						}
-						tab.Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowPanel})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: theme.ShadowContact}))
+					tab.Style(s.When(dragging.Get, s.Shadow(
+						s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowPanel},
+						s.BoxShadow{Y: 2, Blur: 6, Color: theme.ShadowContact},
+					)))
+					if idx == selected {
+						tab.Style(s.When(dragging.Get, s.Background(theme.Accent)))
+					} else {
+						tab.Style(s.When(dragging.Get, s.Background(theme.FillTertiary)))
 					}
+					// 拖到谁身上谁描一圈内边，落位前就看得见目标。
+					tab.Style(s.When(over.Get, s.Shadow(s.BoxShadow{
+						Spread: 1, Color: theme.Accent.Mix(s.Transparent, 0.35), Inset: true})))
 					rest, on := theme.TextTertiary, theme.TextPrimary
 					if idx == selected {
 						rest, on = theme.AccentText, theme.AccentText

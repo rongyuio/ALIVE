@@ -185,7 +185,7 @@ func (a *App) danmuPanelList() {
 	// 滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。这里只负责在脱离时累计
 	// 「N 条新弹幕」。
 	n := a.panelNewDanmu()
-	if a.PanelList.AtEnd() {
+	if a.panelList == nil || a.panelList.AtEnd() {
 		a.panelPending = 0
 	} else if n > 0 {
 		a.panelPending += n
@@ -197,26 +197,18 @@ func (a *App) danmuPanelList() {
 	if len(list) > danmuPanelMaxLines {
 		list = list[len(list)-danmuPanelMaxLines:]
 	}
-	// Key 不捕获这一帧的局部 list。它被存进长期 ListState：面板收起后
-	// danmuPanelList 不再执行，闭包一直是旧快照；任何在别的路径上对这个
-	// ListState 调 Key 的地方（ScrollToEnd 一族）都会拿到过期切片并越界。
-	a.PanelList.Key = func(i int) any {
-		log := a.DanmuLog
-		if len(log) > danmuPanelMaxLines {
-			log = log[len(log)-danmuPanelMaxLines:]
-		}
-		if i < 0 || i >= len(log) {
-			return i
-		}
-		return log[i].Seq
-	}
-
+	// 行的身份是 Seq，不是位置：日志被截断、前面的行挤掉时，剩下每行的
+	// 身份不会跟着漂。列表自己按身份对齐，滚动位置也由它保持。
+	//
 	// 空列表不画占位文案：连接状态在后台，界面根本拿不到「正在连接」
 	// 这个事实——连上了只是没人在说话，也会一直挂着那行字。
-	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-	ui.List(&a.PanelList, len(list), func(i int) {
-		a.danmuPanelItem(list[i])
-	}).Style(style.Grow(1), style.Padding(12, 10, 16, 10), style.Gap(danmuPanelListGap))
+	a.panelList = ui.List(list, func(d danmuLine) uint64 { return d.Seq }, func(d danmuLine, _ ui.ListRow) {
+		a.danmuPanelItem(d)
+	}).
+		// 贴底：新弹幕把底推上来，用户上滑就脱离、滑回底部又跟上，
+		// 视口变高变矮也不用谁来重新钉 Y。
+		FollowEnd().
+		Style(style.Grow(1), style.Padding(12, 10, 16, 10), style.Gap(danmuPanelListGap))
 
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.panelPending > 0 {
@@ -226,7 +218,9 @@ func (a *App) danmuPanelList() {
 
 		// TODO(mygo 1.0): this handler changes a.panelPending, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		pill.OnClick(func() {
-			a.PanelList.ScrollToEnd()
+			if a.panelList != nil {
+				a.panelList.ScrollToEnd()
+			}
 			a.panelPending = 0
 		})
 		pill.Children(func() {
