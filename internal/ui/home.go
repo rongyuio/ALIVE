@@ -1756,6 +1756,11 @@ func (a *App) tickShell() {
 	a.tickSurface()
 	a.applyPresent()
 	a.tickPlatformSwitch()
+	// 播放页原本在构建里顺手看一眼播放器：1.0 的视图只建一次，那边不会
+	// 再跑，所以把这些观察搬到这里——仍是每帧一次，仍是同一个时机。
+	if a.focusPlaying() && a.media.eng() != nil && a.media.eng().Err() == nil {
+		a.trackFirstFrame()
+	}
 	// 墙不在了只是标记；真正离开墙（去首页 / 别的分区）才停掉墙上的
 	// 预览。播放页不算离开：从墙上点进某一间，背后还是这面墙，退出
 	// 就回来了，其余格子继续播。

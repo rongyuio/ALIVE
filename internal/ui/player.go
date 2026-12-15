@@ -44,20 +44,6 @@ func (a *App) PlayerPage() {
 	a.syncPlayer()
 	// 首帧可用时刻是起播耗时的最后一段。
 	a.trackFirstFrame()
-	// MyGo 0.9.0 的原生播放器在 Loading 阶段不定时请求帧，不能依赖灵动岛
-	// 或弹幕恰好在动画；首帧预算和健康检查都靠这一帧续上。
-	//
-	// 首帧后按 250ms 看一眼：播放器停帧不会主动报错，只靠用户操作触发帧会
-	// 漏掉故障。
-	if a.focusPlaying() && a.media.eng() != nil && a.media.eng().Err() == nil {
-		if !a.media.firstFrame() {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(firstFramePollInterval)
-		} else {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(playbackHealthPollInterval)
-		}
-	}
 	// 左右 14（窄屏 10）、底部不留：整块一直铺到窗口下沿。
 	// 两种全屏下四边都不留（shellFull 是 inset:0）。
 	//
