@@ -217,7 +217,7 @@ func (a *App) followsSectionRow() {
 			slider("follows-section-slide", box, selected,
 				groupTabH, theme.RadiusMD, theme.AccentSoft)
 			for _, id := range order {
-				a.followsSectionTab(id)
+				a.followsSectionTab(id, followsSectionOf(id) == a.FollowsSection)
 			}
 		})
 
@@ -231,10 +231,6 @@ func (a *App) followsSectionRow() {
 	})
 }
 
-// followsSectionTab 是一级分区的一枚 tab。选中态的底色由滑块画。
-//
-// 拖动重排和顶栏平台 tab 同一套语言：拖起来的那枚降到 0.35，
-// 指针经过的目标描一圈 accent 内阴影；松手时一次落位。
 // followDotKey 是关注页上「在线点 + 脉冲环」的元素身份。
 //
 // 必须带房间号：脉冲环的 Keyframes 绑在元素身份上，身份重合时两个主播共用
@@ -244,71 +240,51 @@ func followDotKey(s Streamer) string {
 	return "live-" + s.Platform + "|" + s.RoomID + "|" + s.Name + "|" + s.Category
 }
 
-func (a *App) followsSectionTab(id string) {
+// followsSectionTab 是一级分区的一枚 tab。选中态的底色由滑块画。
+//
+// 拖动重排和顶栏平台 tab 同一套语言：拖起来的那枚带着自己的底色走，
+// 指针经过的目标描一圈 accent 内阴影，松手时一次落位。三种状态都是
+// 1.0 的元素状态——悬停交给 s.Hover，拖动与拖入由回调写进两枚信号。
+func (a *App) followsSectionTab(id string, selected bool) {
 	section := followsSectionOf(id)
 	name := followsSectionNames[section]
-	selected := section == a.FollowsSection
-	tab := ui.Box().Style(style.Height(groupTabH), style.Padding(0, groupTabPadH, 0, groupTabPadH), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+	dragging := ui.NewSignal(false)
+	over := ui.NewSignal(false)
+
+	tab := ui.Box().
+		Style(style.Height(groupTabH), style.Padding(0, groupTabPadH, 0, groupTabPadH), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+		// 选中项的底由滑块画，指针经过才铺一层：hoverFillOn 在选中期间整层
+		// 悬停样式不挂，免得上一次悬停的颜色淡出一块灰。
+		Style(hoverFillOn(!selected, theme.FillQuaternary)).
+		// 拖动中的那一格必须带着自己的底色走：选中态平时由兄弟节点上的滑块
+		// 画，文字一旦离开它，AccentInk 就落在面板底上，夜间那几套会黑叠黑。
+		Style(style.When(dragging.Get, style.Shadow(
+			style.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowPanel},
+			style.BoxShadow{Y: 2, Blur: 6, Color: theme.ShadowContact},
+		), style.Background(theme.FillQuaternary))).
+		Style(style.When(dragging.Get, style.When(selected, style.Background(theme.AccentSoft)))).
+		// 拖到谁身上谁描一圈内边，落位前就看得见目标。
+		Style(style.When(over.Get, style.Shadow(style.BoxShadow{Spread: 1, Color: theme.Accent.Mix(style.Transparent, .35), Inset: true}))).
 		Label(name)
-	// 选中项的底由滑块画，点下去的那一帧也不铺：这一帧滑块还在上一格，
-	// 留着这块底就是两层颜色一起在场（见 hoverSurfaceOn）。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	tab.Style(hoverFillOn(!selected, theme.FillQuaternary))
-	// 用 OnClick 推迟：selectFollowsSection 改的是 a.FollowsSection，而这一帧
-	// 后面的内容区正是按它建的。内联改会让滑块（上面按旧值算的选中位）和内容
-	// 错开一帧：点一下，滑块在新位置、列表还是旧的。
+	// 用 OnClick 推迟：selectFollowsSection 改的是分区，而这一帧后面的内容区
+	// 正是按它建的。内联改会让滑块（按旧值算的选中位）和内容错开一帧。
 	tab.OnClick(func() { a.selectFollowsSection(section) })
 	tab.Drag(id)
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if _, over := ui.DragOver[string](tab); over {
-		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		tab.Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.Accent.Mix(style.Transparent, 0.35), Inset: true}))
-	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if dragged, dropped := ui.Drop[string](tab); dropped && dragged != id {
-		a.moveFollowsSection(dragged, id)
-	}
-	// 拖动中的那一格必须带着自己的底色走。
-	//
-	// 选中态平时由下面那枚滑块画（AccentSoft），滑块是兄弟节点、不跟着指针
-	// 走。文字一旦离开它，AccentInk 就落在面板底上——它是软强调底上的对比色，
-	// 夜间那几套是深的，压上去就是黑叠黑。顶栏平台 tab 是同一条（home.go 那段）。
-	//
-	// 原来这里是把整格降到 0.35，那只会让它更看不见。
-	// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-	if tab.Dragging() {
-		if selected {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			tab.Style(style.Background(theme.AccentSoft))
-		} else {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			tab.Style(style.Background(theme.FillQuaternary))
+	tab.OnDragging(func(on bool) { dragging.Set(on) })
+	tab.OnDragOver(func(_ string, in bool) { over.Set(in) })
+	tab.OnDrop(func(v string, _ ui.Point) {
+		if v != "" && v != id {
+			a.moveFollowsSection(v, id)
 		}
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		tab.Style(style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowPanel})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: theme.ShadowContact}))
-	}
+	})
 	tab.Children(func() {
-		txt := ui.Text(name).Style(style.FontSize(groupFont))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		switch {
-		case selected:
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-			txt.Style(style.FontWeight(600)).Style(style.TextColor(txt.AnimateColor("follows-section-ink", theme.AccentInk, theme.Slide())))
-		case tab.Hovered():
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500)).Style(style.TextColor(txt.AnimateColor("follows-section-ink", theme.TextPrimary, theme.Slide())))
-		default:
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500)).Style(style.TextColor(txt.AnimateColor("follows-section-ink", theme.TextSecondary, theme.Slide())))
-		}
+		// 选中压过悬停：TRUE 分支不带 Hover，否则两档状态同时生效，
+		// 谁在后谁赢，指针一进一出文字色就反了。
+		ui.Text(name).Style(style.FontSize(groupFont)).
+			Style(style.TextColor(theme.TextSecondary), style.FontWeight(500)).
+			Style(style.When(!selected, style.Hover(style.TextColor(theme.TextPrimary)))).
+			Style(style.When(selected, style.TextColor(theme.AccentInk), style.FontWeight(600))).
+			Style(inkFade())
 	})
 }
 
@@ -366,48 +342,38 @@ func (a *App) followsPlatformRow() {
 }
 
 // followsActions 是「关注主播」上的页内搜索与刷新。
+//
+// 1.0 里搜索框的宽度、边框、清空键全都绑在信号上：输入框本身只吃
+// *ui.Signal[string]，展开开关与搜索词各一枚，宽度与边框在样式闭包里读它们。
 func (a *App) followsActions() {
 	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-		// 搜索框：34 高、图标在左，真输入框。动效跟分区搜索同一套：常态 176，聚焦或有输入时 240ms 展开到 220。
-		// 搜索框在 focus-within 时边框变 accent-ink，190ms。
-		search := ui.Row().Style(style.Height(34), style.Padding(0, 8, 0, 11), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText))
-		// 和分区搜索一样：静态不描边，聚焦才画
-		border := style.Transparent
-		if search.FocusWithin() {
-			border = theme.AccentInk
-		}
+		// 搜索框：34 高、图标在左，真输入框。动效跟分区搜索同一套：常态 176，
+		// 聚焦或有输入时 240ms 展开到 220。静态不描边，聚焦才画。
+		search := ui.Row().
+			Style(style.Height(34), style.Padding(0, 8, 0, 11), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText)).
+			Style(style.Width(func() float32 {
+				if a.followsSearchOpen || a.FollowsQuery != "" {
+					return catSearchWide
+				}
+				return catSearchW
+			})).
+			Style(style.BorderWidth(1))
+		// 边框的颜色闭包里要读自己有没有焦点，所以样式放在元素拿到名字之后。
+		search.Style(style.BorderColor(func() style.Color {
+			if search.FocusWithin() {
+				return theme.AccentInk
+			}
+			return style.Transparent
+		})).
+			Style(ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true, Colors: true}))
 		// 展开由聚焦边沿触发一次，Esc 之后不再按 FocusWithin 每帧翻回来。
-		// CancelFocus 只清待处理请求，放不掉已生效焦点，所以不能靠它收起。
-		//
-		// 收起同样走边沿：焦点离开的那一帧把开关关掉。分区搜索那边是点外部时
-		// 由浮层的 Dismissed 顺手收的（category_bar.go:353），这里没有浮层，
-		// 不自己按失焦边沿做，开关就再也不会变回 false——焦点走了、词也空了，
-		// 框还杵在 220。
-		sfocused := search.FocusWithin()
-		switch {
-		case sfocused && !a.followsSearchFocused:
-			a.followsSearchOpen = true
-		case !sfocused && a.followsSearchFocused:
-			a.followsSearchOpen = false
-		}
-		a.followsSearchFocused = sfocused
-		width := catSearchW
-		if a.followsSearchOpen || a.FollowsQuery != "" {
-			width = catSearchWide
-		}
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		search.Style(style.Width(search.AnimateTo("follows-search-w", width,
-			theme.Reveal())))
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-		search.Style(style.BorderWidth(1), style.BorderColor(search.AnimateColor("follows-search-border", border,
-			theme.Chrome())))
+		// 收起同样走边沿：焦点离开的那一帧把开关关掉——没有浮层的
+		// Dismissed 可以借，就自己挂 OnFocusLeave。
+		search.OnFocus(func(in bool) { a.setFollowsSearchOpen(in) })
+		search.OnFocusLeave(func() { a.setFollowsSearchOpen(false) })
 		search.Children(func() {
 			ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.FollowsQuery in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-			ui.TextInputBase(&a.FollowsQuery).
+			ui.TextInputBase(a.ensureFollowsQuery()).
 				Placeholder("搜索主播").
 				OnTextKey(func(k ui.TextKey) bool {
 					// 和顶栏搜索、分区搜索一致：一次 Esc 清空并把搜索框收回去。
@@ -415,26 +381,26 @@ func (a *App) followsActions() {
 					if k.Key != ui.KeyEscape {
 						return false
 					}
-					a.FollowsQuery = ""
-					a.followsSearchOpen = false
+					a.setFollowsQuery("")
+					a.setFollowsSearchOpen(false)
 					return true
 				}).Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).Ref(&a.FollowsSearch).
 				Label("搜索已关注的主播")
 
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.FollowsQuery != "" {
-				clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空关注搜索")
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				clear.Style(hoverFill(theme.FillTertiary))
-				// TODO(mygo 1.0): this handler changes a.FollowsQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				clear.OnClick(func() {
-					a.FollowsQuery = ""
-				})
-				clear.Children(func() {
-					ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(theme.TextTertiary))
-				})
-			}
+			// 有词才有清空键：Show 在 1.0 里会跟着信号开关，关掉时那一格
+			// 整块离场，而不是被建一次就再也不动。
+			ui.Show(func() bool { return a.FollowsQuery != "" }, func() {
+				ui.Box().
+					Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Opacity(func() float32 {
+						return boolF(a.FollowsQuery != "")
+					})).
+					Style(hoverFill(theme.FillTertiary)).
+					OnClick(func() { a.setFollowsQuery("") }).
+					Label("清空关注搜索").
+					Children(func() {
+						ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(theme.TextTertiary))
+					})
+			}, func() { ui.Box() })
 		})
 
 		// 刷新：28×28 的一枚圆按钮，busy 时带进度环。
@@ -442,6 +408,30 @@ func (a *App) followsActions() {
 		a.followsAction(iconSync, a.followRefreshLabel(),
 			a.followsBusy, a.followRingProgress(), a.refreshFollowsManual)
 	})
+}
+
+// ensureFollowsQuery 在视图里拿到搜索词的信号，第一次按普通字段初始化。
+func (a *App) ensureFollowsQuery() *ui.Signal[string] {
+	if a.followsQuerySig == nil {
+		a.followsQuerySig = ui.NewSignal(a.FollowsQuery)
+	}
+	return a.followsQuerySig
+}
+
+// setFollowsQuery 是搜索词的唯一写入口：字段给筛选逻辑读，信号给界面跟。
+func (a *App) setFollowsQuery(q string) {
+	a.FollowsQuery = q
+	if a.followsQuerySig != nil {
+		a.followsQuerySig.Set(q)
+	}
+}
+
+// setFollowsSearchOpen 是搜索框展开开关的唯一写入口。
+func (a *App) setFollowsSearchOpen(open bool) {
+	a.followsSearchOpen = open
+	if a.followsSearchOpenSig != nil {
+		a.followsSearchOpenSig.Set(open)
+	}
 }
 
 // subscribeFeed 是「订阅分区」的内容层：当前选中订阅项的房间列表。
@@ -501,18 +491,25 @@ func (a *App) followsGrid(list []Streamer) {
 	// 行的身份跟主播走，不跟位置走。这份 list 会被搜索词过滤：用下标当 key 时
 	// 中间少一条，后面每一行的身份都左移一格，底色动画和右键菜单就会落到另一
 	// 行上。同名同房间的重复项（Mock / 老记录）用出现序号区分。
+	//
+	// 身份随条目一起交出去，不另存一份平行数组：1.0 的 GridView 按 key 认行，
+	// 列表换了内容它自己按身份对齐，滚动位置和已建的行都跟着走。
 	seen := make(map[string]int, len(list))
-	keys := make([]string, len(list))
+	rows := make([]followRow, len(list))
 	for i, s := range list {
 		id := followRowID(s)
-		keys[i] = followRowKey(id, seen[id])
+		rows[i] = followRow{key: followRowKey(id, seen[id]), streamer: s}
 		seen[id]++
 	}
-	a.FollowsGrid.Key = func(i int) any { return keys[i] }
-	// TODO(mygo 1.0): ui.GridView takes the items and a key in 1.0, not a *GridState: ui.GridView(items, key, func(it T, r ui.ListRow) { … }).CellSize(minWidth, height)
-	ui.GridView(&a.FollowsGrid, len(list), minW, rowH, func(i int) {
-		a.followsRow(keys[i], list[i])
-	}).Style(style.Grow(1), style.Gap(gap))
+	ui.GridView(rows, func(r followRow) string { return r.key }, func(r followRow, _ ui.ListRow) {
+		a.followsRow(r.key, r.streamer)
+	}).CellSize(minW, rowH).Style(style.Grow(1), style.Gap(gap))
+}
+
+// followRow 是关注网格的一格：身份和它画的主播。
+type followRow struct {
+	key      string
+	streamer Streamer
 }
 
 // followRowID 是关注行的稳定身份：平台 + 房间 + 昵称。
@@ -575,19 +572,17 @@ func (a *App) followsRow(key string, s Streamer) {
 				// 相位用 Loop 驱动：这版 MyGo 的 Keyframes + RepeatForever
 				// 播完一次就停在末值（环会扩满后透明，看起来只剩绿点）。
 				ring := ui.Box().Key(dotKey+"-ring").
-					Style(style.Position(style.Absolute), style.Right(-1), style.Bottom(-1), style.Width(15), style.Height(15), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline))
+					Style(style.Position(style.Absolute), style.Right(-1), style.Bottom(-1), style.Width(15), style.Height(15), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline), style.Origin(.5, .5))
 				if c.Preferences().ReduceMotion {
 					// reduced motion 下关掉脉冲，只留静态绿点
-					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-					ring.Style(s.Opacity(0))
+					ring.Style(style.Opacity(0))
 				} else {
-					// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-					p := ring.Loop("live-pulse", 2*time.Second, ui.Linear)
-					scale, alpha := livePulse(p)
-					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-					ring.Style(s.ScaleX(scale), s.ScaleY(scale))
-					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-					ring.Style(s.Opacity(alpha))
+					// 相位仍由 Loop 推进，但值在样式绑定里取：1.0 的变换是属性，
+					// 每帧的 scale/alpha 走闭包，元素自己跟上。
+					pulse := ui.Loop(2*time.Second, ui.Linear)
+					ring.Style(style.ScaleX(func() float32 { sc, _ := livePulse(pulse.Get()); return sc })).
+						Style(style.ScaleY(func() float32 { sc, _ := livePulse(pulse.Get()); return sc })).
+						Style(style.Opacity(func() float32 { _, a := livePulse(pulse.Get()); return a }))
 				}
 			}
 
@@ -624,57 +619,55 @@ func (a *App) followsRow(key string, s Streamer) {
 // progress ≥ 0 且 busy 时，图标外再套一圈进度环。
 func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float32, on func()) {
 	// 按钮有 aria-label / title，读屏和自动化都靠它认按钮
-	btn := ui.Box().Style(style.Width(28), style.Height(28), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center)).Label(label)
-	if busy {
-		// 禁用态：cursor: default; opacity: .72
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		btn.Style(ui.LiveOpacity(0.72)).Style(style.Cursor(style.CursorDefault))
-	} else {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		btn.Style(style.Cursor(style.CursorPointer))
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := !busy && btn.Hovered()
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	btn := ui.Box().
+		Style(style.Width(28), style.Height(28), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center)).
+		Label(label)
+	// 禁用态走样式层：降透明度、光标变回箭头、不再有悬停反馈。busy 是每帧
+	// 重算的值，1.0 里得给样式一个能跟着变的来源——这里用函数形态的
+	// s.Opacity / s.Cursor，元素自己跟。
+	btn.Style(style.Opacity(func() float32 {
+		if busy {
+			return .72
+		}
+		return 1
+	}))
+	btn.Style(style.Cursor(func() style.CursorShape {
+		if busy {
+			return style.CursorDefault
+		}
+		return style.CursorPointer
+	}))
 	btn.Style(hoverFillOn(!busy, theme.FillTertiary))
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if btn.Clicked() && !busy {
-		on()
-	}
+	btn.OnClick(func() {
+		if !busy {
+			on()
+		}
+	})
 
-	// 进度环：值走 AnimateTo，220ms 的 stroke-dashoffset 过渡；不显示时也要把
-	// 动画值拉回 0，否则下一轮会从上一次的满格倒着缩回来。
+	// 进度环：值走 AnimateTo（stroke-dashoffset 220ms），不显示时拉回 0，
+	// 否则下一轮会从上一次的满格倒着缩回来。
 	ringTarget := float32(0)
 	if busy && progress >= 0 {
 		ringTarget = progress
 	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	ring := btn.AnimateTo("action-ring", ringTarget, theme.EaseOut(followsRingDur))
+	ring := ui.AnimateTo(func() float32 { return ringTarget }, theme.EaseOut(followsRingDur))
 	if busy && progress >= 0 {
-		btn.Draw(func(p *ui.Painter, r ui.Rect) { refreshRing(p, r, ring) })
+		btn.Draw(func(p *ui.Painter, r ui.Rect) { refreshRing(p, r, ring.Get()) })
+		// 画的内容读的是动画值，值变了得让引擎重画这一块。
+		ui.Watch(ring.Get, func(_, _ float32) { btn.Repaint() })
 	}
 
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if hovered {
-			col = theme.TextPrimary
-		}
-		icon := ui.Icon(ico).Style(style.FontSize(16), style.TextColor(col))
+		icon := ui.Icon(ico).Style(style.FontSize(16), hoverInk(theme.TextSecondary, theme.TextPrimary))
 		if busy {
 			// 刷新中：0.9s 匀速转一圈，兼作进度提示
-			// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-			phase := btn.Loop("action-spin", theme.SpinPeriod, ui.Linear) * 360
-			// 停下的那一帧要从当前角度接着往回转，先把角度写进收尾动画
-			// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
-			btn.Jump("action-spin-stop", phase)
-			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			icon.Style(style.Rotate(phase))
+			spin := ui.Loop(theme.SpinPeriod, ui.Linear)
+			icon.Style(style.Rotate(func() float32 { return spin.Get() * 360 }))
 		} else {
-			// 图标的 transform 有 500ms 过渡，
-			// 转圈停下时图标滑回正位，而不是啪地跳回去。
-			icon.Style(style.Rotate(btn.AnimateTo("action-spin-stop", 0, followsSpinStop)))
+			// 图标的 transform 有 500ms 过渡，转圈停下时图标滑回正位，
+			// 而不是啪地跳回去。
+			icon.Style(style.Rotate(0))
+			icon.Style(ui.Animate(&ui.Transition{Animation: followsSpinStop, Pose: true}))
 		}
 	})
 }

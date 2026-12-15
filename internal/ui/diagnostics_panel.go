@@ -117,7 +117,7 @@ func (a *App) diagCard() {
 					if row.bad {
 						col = theme.DangerInk
 					}
-					ui.Text(row.value).Style(style.FontSize(theme.TextXS), col, style.Grow(1), style.TextAlign(style.End), style.SingleLine(true))
+					ui.Text(row.value).Style(style.FontSize(theme.TextXS), style.TextColor(col), style.Grow(1), style.TextAlign(style.End), style.SingleLine(true))
 				})
 			}
 		}

@@ -399,21 +399,23 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 		if primary {
 			col = theme.AccentText
 		}
+		ink := s.TextColor(col)
+		// 转圈的那一圈相位在视图里建一次，图标每帧读它。
+		spin := ui.Loop(theme.SpinPeriod, ui.Linear)
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch {
 			case stoppable:
 				// 方块停止图标：告诉用户这一下是按下去停，不是再转一圈。
-				ui.Icon(iconStop).Style(s.FontSize(13), col)
+				ui.Icon(iconStop).Style(s.FontSize(13), ink)
 			case mine:
 				// 跑着的时候图标转起来，兼作进度提示
 				// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 				// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-				ui.Icon(iconSync).Style(s.FontSize(14), col).Style(s.Rotate(btn.Loop("sync-btn-spin", theme.SpinPeriod, ui.Linear) * 360))
+				ui.Icon(iconSync).Style(s.FontSize(14), ink).Style(s.Rotate(func() float32 { return spin.Get() * 360 }))
 			default:
-				ui.Icon(ico).Style(s.FontSize(14), col)
+				ui.Icon(ico).Style(s.FontSize(14), ink)
 			}
-			ui.Text(text).Style(s.FontSize(theme.TextXS), s.FontWeight(600), col)
+			ui.Text(text).Style(s.FontSize(theme.TextXS), s.FontWeight(600), ink)
 		})
 	})
 }

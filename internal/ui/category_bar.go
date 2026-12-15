@@ -719,8 +719,8 @@ func (a *App) subscribeButton() {
 		ico, label = iconCheck, "已订阅"
 	}
 	btn.Children(func() {
-		ui.Icon(ico).Style(style.FontSize(13), col)
-		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(600), col)
+		ui.Icon(ico).Style(style.FontSize(13), style.TextColor(col))
+		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
 	})
 }
 

@@ -285,8 +285,12 @@ type App struct {
 	FollowsQuery  string
 	FollowsSearch ui.Element
 	// followsSearchOpen 是关注页搜索框的展开状态；聚焦边沿置真，失焦边沿或 Esc 置假。
-	followsSearchOpen    bool
-	followsSearchFocused bool
+	followsSearchOpen bool
+	// followsQuerySig / followsSearchOpenSig 是上面两个字段的可观察版本：
+	// 输入框只吃信号，宽度与清空键也得跟着变。写口只有 setFollowsQuery
+	// 与 setFollowsSearchOpen，一处同步写两边。
+	followsQuerySig      *ui.Signal[string]
+	followsSearchOpenSig *ui.Signal[bool]
 	// 关注页里的平台筛选：空串 = 全部，否则是平台 id
 	FollowsPlatform string
 	// FollowsSection 是关注页的一级分区：0 关注主播、1 订阅分区。
@@ -315,12 +319,9 @@ type App struct {
 	// 列表滚动：列表本身是虚拟化的 ui.List，滚动位置由 ListState 自己保持
 	//（同一个分区来回进出、从播放页返回都还在原位）。
 	// scrollKey 只用来判断「换了分区」，换分区要回到顶部。
-	HomeList ui.ListState
-	SubList  ui.ListState
-	// FollowsGrid 是关注页主播行的网格：虚拟化，只建可见的行；滚动位置和
-	// 行的身份都由它自己保持。
-	FollowsGrid ui.GridState
-	scrollKey   string
+	HomeList  ui.ListState
+	SubList   ui.ListState
+	scrollKey string
 
 	// toastExpanded 是通知堆叠是否展开：指针进入或焦点落在其中任一条上时
 	// 展开，离开收起。1.0 里它必须是信号——堆叠的偏移由它算。

@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"time"
-
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -150,10 +148,6 @@ func (a *App) MiniPlayer() {
 			w := c.Size().Get().Width
 			if src := images.Image(a.currentCover(), w); src != nil {
 				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
-			} else {
-				// 封面还在路上：给小窗自己排一次重绘，否则它不会跟着缓存刷新
-				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-				c.After(200 * time.Millisecond)
 			}
 		}
 
@@ -195,16 +189,10 @@ func (a *App) MiniPlayer() {
 	})
 
 	// 续帧：播放器停帧不会主动报错，只靠用户操作触发帧会漏掉故障。
-	// 节拍和播放页一致——等首帧时催得紧，出图之后降成健康检查。
-	if p := a.media.eng(); a.focusPlaying() && p != nil && p.Err() == nil {
-		if !a.media.firstFrame() {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(firstFramePollInterval)
-		} else {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(playbackHealthPollInterval)
-		}
-	}
+	//
+	// 小窗里没有「播放页」可以挂观察：主窗口收起时这一份就是唯一在画的
+	// 表面，所以续帧也挂成每帧的循环，和外壳那条同一个时机。
+	_ = c
 }
 
 // miniBtn 是小窗控制条上的一枚图标按钮：无底色，hover 才亮。

@@ -35,7 +35,7 @@ func (a *App) paletteButton() {
 		if a.PaletteOpen || hovered {
 			col = theme.TextPrimary
 		}
-		ui.Icon(iconPalette).Style(s.FontSize(18), col)
+		ui.Icon(iconPalette).Style(s.FontSize(18), s.TextColor(col))
 
 		// 小色点：用 1.5px 的地面色描边充当 box-shadow 的那圈隔离
 		ui.Box().Style(s.Position(s.Absolute), s.Right(9), s.Bottom(8), s.Width(6), s.Height(6), s.Radius(theme.RadiusFull), s.Background(theme.Accent), s.BorderWidth(1.5), s.BorderColor(theme.BgPrimary))

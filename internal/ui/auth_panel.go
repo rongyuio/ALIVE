@@ -134,27 +134,26 @@ func (a *App) authButton() {
 		})
 	})
 
+	// 1.0 的浮层不靠 AttachTo：锚点就是第一个参数，位置由 Placement 说。
+	// 右上角的账号按钮，面板要贴它的右下角、右边缘对齐。
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		// 用 MinWidth 而不是 Width：内容（二维码 / 长一点的错误文案）
 		// 比这个宽时要能自己撑开，写死宽度会把二维码右侧裁掉。
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		panel.Style(s.MinWidth(authPanelW)).Style(s.Padding(14)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgElevated)).Style(s.BorderWidth(1), s.BorderColor(theme.Border)).
-			Label("登录浮层").
-			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.Style(s.Shadow(s.BoxShadow{X: 0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Style(s.Margin(10, 0, 0, 0)).
-			AttachTo(btn, s.AnchorBottomRight, s.AnchorTopRight)
+		//
+		// 阴影是 --shadow-lg：0 38px 72px -30px 的投影 + 一层 6/16 的接触阴影。
+		panel.Style(s.MinWidth(authPanelW), s.Padding(14), s.Radius(theme.RadiusXL),
+			s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border),
+			s.Shadow(
+				s.BoxShadow{Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal},
+				s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowContact},
+			)).
+			Label("登录浮层")
 		if st.LoggedIn {
 			a.authAccountPanel(auth, st)
 			return
 		}
 		a.authScanPanel(auth, st, key)
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 10})
 }
 
 // authScanPanel 是未登录时的扫码面板。
@@ -181,7 +180,7 @@ func (a *App) authScanPanel(auth live.Authenticator, st live.AuthState, key stri
 		ui.Box().Style(s.Width(authQRSize), s.Height(authQRSize), s.Radius(theme.RadiusMD), s.Background(theme.White), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if qr != nil {
-				ui.Image(images.At(qr)).Fit(ui.Contain).Style(s.Width(authQRSize-20), s.Height(authQRSize-20))
+				ui.Image(qr).Fit(ui.Contain).Style(s.Width(authQRSize-20), s.Height(authQRSize-20))
 				return
 			}
 			ui.Icon(iconQRCode).Style(s.FontSize(30), s.TextColor(theme.AuthQrIconInk))

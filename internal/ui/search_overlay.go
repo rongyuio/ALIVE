@@ -95,7 +95,7 @@ func (a *App) searchButton() {
 		case hovered:
 			col = theme.TextPrimary
 		}
-		ui.Icon(iconSearch).Style(style.FontSize(18), col)
+		ui.Icon(iconSearch).Style(style.FontSize(18), style.TextColor(col))
 	})
 
 	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.SearchOpen in a *ui.Signal and pass it
