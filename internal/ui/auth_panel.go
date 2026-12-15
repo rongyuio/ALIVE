@@ -62,7 +62,24 @@ func (a *App) syncAuthAvatars() {
 // 入口从顶栏消失的页面（「全部关注」「订阅」）也要调一次——只把按钮不画，
 // 状态还留在 AuthOpen，等回到有账号入口的页面时浮层会自己弹回来。
 func (a *App) closeAuthPanel() {
-	a.AuthOpen = false
+	a.setAuthOpen(false)
+}
+
+// setAuthOpen 是登录浮层开关的唯一写入口：普通字段给不建视图的路径读
+// （切平台、全屏、失焦收尾），信号给界面跟。
+func (a *App) setAuthOpen(open bool) {
+	a.AuthOpen = open
+	if a.authOpen != nil {
+		a.authOpen.Set(open)
+	}
+}
+
+// ensureAuthOpen 在视图里拿到那张信号，第一次调用时按普通字段初始化。
+func (a *App) ensureAuthOpen() *ui.Signal[bool] {
+	if a.authOpen == nil {
+		a.authOpen = ui.NewSignal(a.AuthOpen)
+	}
+	return a.authOpen
 }
 
 // authButton 是顶栏右上角的登录入口。
@@ -88,22 +105,18 @@ func (a *App) authButton() {
 		btn.Label("登录")
 	}
 
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := btn.Hovered()
-	switch {
-	case a.AuthOpen:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Style(s.Background(theme.FillSecondary))
-	case hovered:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Style(s.Background(theme.FillTertiary))
-	}
+	// 浮层开着时按钮是实心一档，指针经过是浅一档；开着压过悬停。
+	open := a.ensureAuthOpen()
+	btn.Style(s.Background(s.Transparent),
+		s.Hover(s.Background(theme.FillTertiary)),
+		s.When(open, s.Background(theme.FillSecondary)),
+		inkFade())
 
-	// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
-		a.AuthOpen = !a.AuthOpen
+		next := !open.Peek()
+		a.setAuthOpen(next)
 		// 第一次打开就顺手要一张码：进去还要再点一下才出码太啰嗦。
-		if a.AuthOpen && !st.LoggedIn && len(st.QR) == 0 && st.Err == "" {
+		if next && !st.LoggedIn && len(st.QR) == 0 && st.Err == "" {
 			auth.BeginLogin()
 		}
 	})
@@ -117,16 +130,11 @@ func (a *App) authButton() {
 		}
 		// 未登录，或者头像还在路上：画占位人像。
 		ui.Box().Style(s.Width(dia), s.Height(dia), s.Radius(dia/2), s.Background(theme.FillTertiary), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			col := theme.TextSecondary
-			if a.AuthOpen || hovered {
-				col = theme.TextPrimary
-			}
-			ui.Icon(iconUser).Style(s.FontSize(dia*0.6), s.TextColor(col))
+			ui.Icon(iconUser).Style(s.FontSize(dia*0.6), hoverInk(theme.TextSecondary, theme.TextPrimary))
 		})
 	})
 
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.AuthOpen in a *ui.Signal and pass it
-	ui.PopoverBase(btn, &a.AuthOpen, func(panel ui.Element) {
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		// 用 MinWidth 而不是 Width：内容（二维码 / 长一点的错误文案）
 		// 比这个宽时要能自己撑开，写死宽度会把二维码右侧裁掉。
 		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
@@ -218,7 +226,7 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 		// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		logout.OnClick(func() {
 			auth.Logout()
-			a.AuthOpen = false
+			a.setAuthOpen(false)
 			a.markDirty()
 		})
 		logout.Children(func() {

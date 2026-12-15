@@ -243,6 +243,9 @@ type App struct {
 	// 账号按平台隔离——B 站的号拿不到斗鱼的清晰度，切平台就该换个人，
 	// 所以这里不存一个「全局登录态」，而是每次按当前平台去查。
 	AuthOpen bool
+	// authOpen 是 AuthOpen 的可观察版本：1.0 的视图只建一次，浮层的开关
+	// 与按钮的「开着」底色都得跟得上它。a.setAuthOpen 一处同步写两个。
+	authOpen *ui.Signal[bool]
 	// authLogged 记住各平台上一次看到的登录状态，用来判断「刚登录成功」。
 	authLogged map[string]bool
 	// pendingSwitch 是点了但还没真正切过去的平台。
