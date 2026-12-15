@@ -147,7 +147,7 @@ func (a *App) diagIconAction(ico *ui.SVG, label string, on func()) {
 	col := hoverInk(theme.AccentInk, theme.TextPrimary)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.hoverFill(theme.AccentSoft))
+	btn.Style(hoverFill(theme.AccentSoft))
 	btn.OnClick(func() {
 		on()
 	})

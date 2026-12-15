@@ -324,7 +324,7 @@ func (a *App) categorySearch() {
 			clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空分区搜索")
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			clear.Style(style.hoverFill(theme.FillTertiary))
+			clear.Style(hoverFill(theme.FillTertiary))
 			// TODO(mygo 1.0): this handler changes a.CategoryQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			clear.OnClick(func() {
 				// 清空后焦点还给输入框，保持展开
@@ -489,7 +489,7 @@ func (a *App) categorySearchItem(i int, h categoryHit) {
 	// 键盘 ↑↓ 刚改好的选中项覆盖掉。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	row.Style(style.hoverFillRestOn(!active, rest, theme.FillSecondary))
+	row.Style(hoverFillRestOn(!active, rest, theme.FillSecondary))
 	// TODO(mygo 1.0): this handler changes a.CategoryHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
 		a.CategoryHit = i
@@ -586,7 +586,7 @@ func (a *App) moreButton(row ui.Element) {
 	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(4), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("更多分区")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.hoverFill(theme.FillTertiary))
+	btn.Style(hoverFill(theme.FillTertiary))
 	if a.MoreOpen {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Style(style.Background(theme.AccentSoft))
@@ -682,7 +682,7 @@ func (a *App) morePanelItem(i int, name string) {
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		item.Style(style.hoverFill(theme.FillQuaternary))
+		item.Style(hoverFill(theme.FillQuaternary))
 	}
 	item.OnClick(func() {
 		a.selectCategory(i)
@@ -696,7 +696,7 @@ func (a *App) morePanelItem(i int, name string) {
 		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		txt.Style(style.FontWeight(500)).Style(style.hoverInk(rest, on))
+		txt.Style(style.FontWeight(500)).Style(hoverInk(rest, on))
 		if active {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.Style(style.FontWeight(600))
@@ -717,7 +717,7 @@ func (a *App) subscribeButton() {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(style.hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), style.hoverInk(theme.BorderFunctional, theme.AccentInk))
+		btn.Style(hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), hoverInk(theme.BorderFunctional, theme.AccentInk))
 	}
 	btn.OnClick(func() {
 		a.toggleSubscribe()

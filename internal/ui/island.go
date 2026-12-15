@@ -386,7 +386,7 @@ func (a *App) playerIsland(w float32) {
 		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hit.Style(style.hoverFill(theme.IslandHover))
+		hit.Style(hoverFill(theme.IslandHover))
 		hit.OnClick(func() {
 			a.islandTap()
 		})
@@ -403,10 +403,10 @@ func (a *App) playerIsland(w float32) {
 	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Style(style.hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
+	cancel.Style(hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
 	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Style(style.hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
+	cancel.Style(hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
@@ -436,7 +436,7 @@ func (a *App) playerIsland(w float32) {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(style.hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), style.hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
+		btn.Style(hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
 	}
 	btn.OnClick(func() {
 		a.toggleFollow(s)

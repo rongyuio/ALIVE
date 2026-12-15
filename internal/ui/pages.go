@@ -182,10 +182,10 @@ func (a *App) unsubscribeButton(chip subChip) {
 	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(theme.Border)).Label("取消订阅")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.hoverFill(theme.AccentSoft))
+	btn.Style(hoverFill(theme.AccentSoft))
 	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.hoverInk(theme.Border, theme.AccentInk))
+	btn.Style(hoverInk(theme.Border, theme.AccentInk))
 	btn.OnClick(func() {
 		a.removeSubPlatform(chip, active.PlatformID)
 	})
