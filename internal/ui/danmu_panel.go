@@ -55,7 +55,7 @@ func (a *App) danmuPanel() {
 	panel := ui.Column().Style(style.Width(w))
 	if open {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		panel.Background(theme.BgSecondary).Label("弹幕列表")
+		panel.Style(style.Background(theme.BgSecondary)).Label("弹幕列表")
 	}
 	panel.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -96,7 +96,7 @@ func (a *App) danmuResizer() {
 		// 不预乘插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见
 		// 的暗线；CSS 的 color-mix 预乘，只掉 alpha、颜色本身保持原样。
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		rz.Background(theme.Accent.Alpha(0.46))
+		rz.Style(style.Background(theme.Accent.Alpha(0.46)))
 	}
 
 	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
@@ -161,7 +161,7 @@ func (a *App) danmuPanelHandle(open bool) {
 			// border-radius: 10px 0 0 10px —— 只有靠面板外侧的两个角是圆的
 			tab := ui.Box().Style(style.Width(20), style.Height(64), style.Background(theme.Accent), style.Align(style.Center), style.Justify(style.Center), style.Radius(10, 0, 0, 10))
 			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-			tab.Shadow(0, 8, 20, -10, theme.MediaShadowStrong)
+			tab.Style(style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 20, Spread: -10, Color: theme.MediaShadowStrong}))
 			// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
 			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
@@ -308,7 +308,7 @@ func (a *App) danmuPanelItem(d danmuLine) {
 	item := ui.Column().Style(style.Gap(danmuPanelRowGap), style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Radius(theme.RadiusXS))
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	item.Background(hoverSurface(item, "danmu-item-bg", item.Hovered(), theme.FillQuaternary))
+	item.Style(style.Background(hoverSurface(item, "danmu-item-bg", item.Hovered(), theme.FillQuaternary)))
 
 	item.Children(func() {
 		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
@@ -383,11 +383,11 @@ func (a *App) danmuChip(text string, bg, bgEnd style.Color) {
 			chip.Gradient(bg, bgEnd, 45)
 		} else {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			chip.Background(bg)
+			chip.Style(style.Background(bg))
 		}
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		chip.Background(theme.FillTertiary)
+		chip.Style(style.Background(theme.FillTertiary))
 	}
 	chip.Children(func() {
 		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

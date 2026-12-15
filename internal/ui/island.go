@@ -143,7 +143,7 @@ func (a *App) Island() {
 	x := roundDIP((winW - w) / 2)
 	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-	island.Width(w).Left(x)
+	island.Style(style.Width(w)).Left(x)
 
 	// ---------- 投影：走主题的两级阶梯。
 	//
@@ -151,9 +151,7 @@ func (a *App) Island() {
 	// 环境光加一层贴着边的接触影。
 	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	island.Shadow(0, 24, 56, -28, theme.ShadowModal).
-		Shadow(0, 4, 14, 0, theme.ShadowContact).
-		InsetShadow(0, 1, 0, 0, theme.IslandTopLight)
+	island.Style(style.Shadow(style.BoxShadow{X: 0, Y: 24, Blur: 56, Spread: -28, Color: theme.ShadowModal})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: theme.ShadowContact})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.IslandTopLight, Inset: true}))
 
 	island.Children(func() {
 		// 光面必须**每一帧都画**：它就是岛的墨底本身。不画的话岛就只剩
@@ -388,7 +386,7 @@ func (a *App) playerIsland(w float32) {
 		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hit.Background(hoverSurface(hit, "island-hit-bg", hit.Hovered(), theme.IslandHover))
+		hit.Style(style.Background(hoverSurface(hit, "island-hit-bg", hit.Hovered(), theme.IslandHover)))
 		hit.OnClick(func() {
 			a.islandTap()
 		})
@@ -405,12 +403,11 @@ func (a *App) playerIsland(w float32) {
 	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Background(hoverSurfaceRest(cancel, "island-cancel-bg", cancel.Hovered(),
-		theme.MediaRow, theme.MediaHair)).
-		Border(1, theme.MediaRowLine)
+	cancel.Style(style.Background(hoverSurfaceRest(cancel, "island-cancel-bg", cancel.Hovered(),
+		theme.MediaRow, theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
 	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.BorderColor(hoverInk(cancel, "island-cancel-border", cancel.Hovered(), theme.MediaRowLine, theme.MediaHairStrong))
+	cancel.Style(style.BorderColor(hoverInk(cancel, "island-cancel-border", cancel.Hovered(), theme.MediaRowLine, theme.MediaHairStrong)))
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
@@ -433,16 +430,14 @@ func (a *App) playerIsland(w float32) {
 	if followed {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.StatusOnline.Alpha(0.16)).
-			Border(1, theme.StatusOnline.Alpha(0.34))
+		btn.Style(style.Background(theme.StatusOnline.Alpha(0.16))).Style(style.BorderWidth(1), style.BorderColor(theme.StatusOnline.Alpha(0.34)))
 	} else {
 		// 岛是墨底，不能用相对地面推导的 Fill/Border：浅色主题里那是近白的
 		// 填充，白星压上去就没了。用「压在图上的墨」那一族。
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Background(hoverSurface(btn, "island-follow-bg", btn.Hovered(), theme.MediaHair)).
-			Border(1, hoverInk(btn, "island-follow-border", btn.Hovered(), theme.MediaRowLine, theme.MediaHairStrong))
+		btn.Style(style.Background(hoverSurface(btn, "island-follow-bg", btn.Hovered(), theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(hoverInk(btn, "island-follow-border", btn.Hovered(), theme.MediaRowLine, theme.MediaHairStrong)))
 	}
 	btn.OnClick(func() {
 		a.toggleFollow(s)
@@ -513,7 +508,7 @@ func (a *App) islandAvatar(s Streamer, size float32) {
 		p := ring.Loop(ringKey+"-pulse", 2*time.Second, ui.Linear)
 		scale, alpha := livePulse(p)
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ring.Scale(scale, scale)
+		ring.Style(style.Scale(scale, scale))
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 		ring.Style(ui.LiveOpacity(alpha))
 	}

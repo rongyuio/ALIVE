@@ -60,10 +60,7 @@ func (a *App) danmuSettingsButton() {
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(danmuPanelW).Padding(14, 16, 14, 16).Radius(16).
-			Border(1, theme.MediaHair).
-			Shadow(0, 18, 40, 0, theme.MediaShadow).
-			Margin(0, 0, 10, 0).
+		panel.Style(s.Width(danmuPanelW)).Style(s.Padding(14, 16, 14, 16)).Style(s.Radius(16)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaHair)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 40, Spread: 0, Color: theme.MediaShadow})).Style(s.Margin(0, 0, 10, 0)).
 			AttachTo(btn, s.AnchorTopRight, s.AnchorBottomRight)
 		panel = mediaPanel(panel)
 		panel.Children(func() {
@@ -148,12 +145,8 @@ func (a *App) danmuColorWell(label string, color *s.Color, open *bool) {
 		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
-		panel.Column().Padding(t.Space(4)).Gap(t.Space(3)).Margin(t.Space(1), 0, 0, 0).
-			Radius(t.Radius*1.5).
-			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)}).
-			TextColor(s.Palette.Text).Border(1, s.Palette.Border).
-			Shadow(0, t.Space(1), t.Space(4), 0, s.RGBA(0, 0, 0, .14)).
-			Padding(t.Space(3)).MaxWidthPercent(100)
+		panel.Column().Style(s.Padding(t.Space(4))).Style(s.Gap(t.Space(3))).Style(s.Margin(t.Space(1), 0, 0, 0)).Style(s.Radius(t.Radius*1.5)).
+			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)}).Style(s.TextColor(s.Palette.Text)).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)})).Style(s.Padding(t.Space(3))).Style(s.MaxWidth(s.Percent(100)))
 		_, changed := danmuColorView(color)
 		if *changed {
 			a.markDirty()
@@ -220,7 +213,7 @@ func (a *App) danmuSwitchRow(label string, on *bool) {
 			ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseInOut})
 		off := t.Border.Mix(t.Text, 0.15)
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		sw.Background(off.Mix(t.Accent, pos))
+		sw.Style(s.Background(off.Mix(t.Accent, pos)))
 		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		_, _, held := sw.Dragged()
 		// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled

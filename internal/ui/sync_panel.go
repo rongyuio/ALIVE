@@ -102,7 +102,7 @@ func (a *App) syncHeader() {
 		close := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.FillQuaternary), s.Cursor(s.CursorPointer)).Label("关闭")
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		close.Background(hoverSurface(close, "sync-close-bg", close.Hovered(), theme.FillTertiary))
+		close.Style(s.Background(hoverSurface(close, "sync-close-bg", close.Hovered(), theme.FillTertiary)))
 		// TODO(mygo 1.0): this handler changes a.SyncOpen, a.SyncPlan, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		close.OnClick(func() {
 			a.SyncOpen = false
@@ -204,10 +204,10 @@ func (a *App) syncTab(t syncTabItem, w float32, active bool) {
 			txt := ui.Text(t.label).Style(s.FontSize(theme.TextXS), s.TextColor(col))
 			if active {
 				// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-				txt.FontWeight(600)
+				txt.Style(s.FontWeight(600))
 			} else {
 				// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-				txt.FontWeight(500)
+				txt.Style(s.FontWeight(500))
 			}
 		})
 	})
@@ -358,19 +358,19 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 	}
 	if a.SyncBusy && !stoppable {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(restBg)
+		btn.Style(s.Background(restBg))
 		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		btn.Style(ui.LiveOpacity(0.5)).Cursor(s.CursorDefault)
+		btn.Style(ui.LiveOpacity(0.5)).Style(s.Cursor(s.CursorDefault))
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Background(hoverSurfaceRest(btn, "sync-btn-bg", btn.Hovered(), restBg, hoverBg))
+		btn.Style(s.Background(hoverSurfaceRest(btn, "sync-btn-bg", btn.Hovered(), restBg, hoverBg)))
 		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		btn.Cursor(s.CursorPointer)
+		btn.Style(s.Cursor(s.CursorPointer))
 		if !primary {
 			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			btn.Border(1, theme.Border)
+			btn.Style(s.BorderWidth(1), s.BorderColor(theme.Border))
 		}
 		switch {
 		case stoppable:

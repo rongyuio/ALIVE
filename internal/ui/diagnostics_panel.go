@@ -147,7 +147,7 @@ func (a *App) diagIconAction(ico *ui.SVG, label string, on func()) {
 	col := hoverInk(btn, "diag-act-ink", btn.Hovered(), theme.AccentInk, theme.TextPrimary)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurface(btn, "diag-act-bg", btn.Hovered(), theme.AccentSoft))
+	btn.Style(style.Background(hoverSurface(btn, "diag-act-bg", btn.Hovered(), theme.AccentSoft)))
 	btn.OnClick(func() {
 		on()
 	})
@@ -175,13 +175,12 @@ func (a *App) diagResult() {
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		row.Height(28).Padding(0, 10, 0, 6).Radius(theme.RadiusMD).
-			Background(theme.AccentSofter).Border(1, theme.AccentSoft)
+		row.Style(style.Height(28)).Style(style.Padding(0, 10, 0, 6)).Style(style.Radius(theme.RadiusMD)).Style(style.Background(theme.AccentSofter)).Style(style.BorderWidth(1), style.BorderColor(theme.AccentSoft))
 	} else {
 		// 空 / 进行中 / 错误也占住这 28：只有「已写出」那条换的是底色，
 		// 高度四个状态一样，居中的模态才不动。
 		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		row.Height(28)
+		row.Style(style.Height(28))
 	}
 	row.Children(func() {
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

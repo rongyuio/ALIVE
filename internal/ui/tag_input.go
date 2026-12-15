@@ -59,8 +59,7 @@ func danmuTagInput(tags *[]string, label, placeholder string) (ui.Element, *bool
 	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-	e.Background(style.Palette.Surface.Alpha(0.5)).
-		Border(1, e.AnimateColor("border", border, ui.Animation{Duration: 160 * time.Millisecond}))
+	e.Style(style.Background(style.Palette.Surface.Alpha(0.5))).Style(style.BorderWidth(1), style.BorderColor(e.AnimateColor("border", border, ui.Animation{Duration: 160 * time.Millisecond})))
 	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 	e.Transition(ui.ElementTransition{Animation: &ui.Smooth, Size: true})
@@ -95,7 +94,7 @@ func danmuTagInput(tags *[]string, label, placeholder string) (ui.Element, *bool
 					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					if !del.IsDisabled() && (del.Hovered() || del.FocusVisible()) {
 						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						del.Background(style.Palette.Surface)
+						del.Style(style.Background(style.Palette.Surface))
 						color = style.Palette.Text
 					}
 					del.Children(func() {

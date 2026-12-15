@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -18,7 +19,7 @@ func mediaPanel(el ui.Element) ui.Element {
 	c := ui.Current()
 	if c.Preferences().ReduceTransparency {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		return el.Background(theme.MediaPanel)
+		return el.Style(s.Background(theme.MediaPanel))
 	}
 	return el.Material(glass.Glass{Style: glass.Regular, Tint: theme.MediaPanelTint})
 }

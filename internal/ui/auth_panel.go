@@ -93,10 +93,10 @@ func (a *App) authButton() {
 	switch {
 	case a.AuthOpen:
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.FillSecondary)
+		btn.Style(s.Background(theme.FillSecondary))
 	case hovered:
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.FillTertiary)
+		btn.Style(s.Background(theme.FillTertiary))
 	}
 
 	// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
@@ -137,12 +137,9 @@ func (a *App) authButton() {
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		panel.MinWidth(authPanelW).Padding(14).Radius(theme.RadiusXL).
-			Background(theme.BgElevated).Border(1, theme.Border).
+		panel.Style(s.MinWidth(authPanelW)).Style(s.Padding(14)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgElevated)).Style(s.BorderWidth(1), s.BorderColor(theme.Border)).
 			Label("登录浮层").
-			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.85)
-			Shadow(0, 38, 72, -30, theme.ShadowModal).Shadow(0, 6, 16, 0, theme.ShadowContact).
-			Margin(10, 0, 0, 0).
+			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.Style(s.Shadow(s.BoxShadow{X: 0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Style(s.Margin(10, 0, 0, 0)).
 			AttachTo(btn, s.AnchorBottomRight, s.AnchorTopRight)
 		if st.LoggedIn {
 			a.authAccountPanel(auth, st)
@@ -217,8 +214,8 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 		logout := ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 10, 0, 10), s.Gap(6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("退出登录")
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		logout.Background(hoverSurfaceRest(logout, "logout-bg", logout.Hovered(),
-			theme.FillTertiary, theme.FillSecondary))
+		logout.Style(s.Background(hoverSurfaceRest(logout, "logout-bg", logout.Hovered(),
+			theme.FillTertiary, theme.FillSecondary)))
 		// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		logout.OnClick(func() {
 			auth.Logout()
@@ -237,7 +234,7 @@ func (a *App) authRetry(auth live.Authenticator) {
 	btn := ui.Row().Style(s.Height(30), s.Width(s.Fill), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("重新获取")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurface(btn, "retry-bg", btn.Hovered(), theme.FillSecondary))
+	btn.Style(s.Background(hoverSurface(btn, "retry-bg", btn.Hovered(), theme.FillSecondary)))
 	btn.OnClick(func() {
 		auth.RefreshQRCode()
 	})

@@ -38,10 +38,7 @@ func (a *App) danmuFilterButton() {
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(danmuPanelW).Padding(14, 16, 14, 16).Radius(16).
-			Border(1, theme.MediaHair).
-			Shadow(0, 18, 40, 0, theme.MediaShadow).
-			Margin(0, 0, 10, 0).
+		panel.Style(s.Width(danmuPanelW)).Style(s.Padding(14, 16, 14, 16)).Style(s.Radius(16)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaHair)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 40, Spread: 0, Color: theme.MediaShadow})).Style(s.Margin(0, 0, 10, 0)).
 			AttachTo(btn, s.AnchorTopRight, s.AnchorBottomRight)
 		panel = mediaPanel(panel)
 		panel.Children(func() {
@@ -52,7 +49,7 @@ func (a *App) danmuFilterButton() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(danmuFilterMaxH)).
 					TrackScroll(&a.danmuFilterScroll).Children(func() {
 					tag, changed := danmuTagInput(&a.DanmuFilters, "弹幕屏蔽词", "输入关键词，回车添加")
-					tag.Background(theme.MediaRow).Border(1, theme.MediaRowLine)
+					tag.Style(s.Background(theme.MediaRow)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaRowLine))
 					if *changed {
 						a.markDirty()
 					}

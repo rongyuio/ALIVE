@@ -211,7 +211,7 @@ func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurface(btn, "mini-btn-bg", btn.Hovered(), theme.MediaHair))
+	btn.Style(s.Background(hoverSurface(btn, "mini-btn-bg", btn.Hovered(), theme.MediaHair)))
 	btn.OnClick(func() {
 		on()
 	})
@@ -303,10 +303,10 @@ func (a *App) captionBtn(ico *ui.SVG, label string, close bool, on func()) {
 	switch {
 	case hovered && close:
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.MediaCaptionClose)
+		btn.Style(s.Background(theme.MediaCaptionClose))
 	case hovered:
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.MediaHair)
+		btn.Style(s.Background(theme.MediaHair))
 	}
 	btn.OnClick(func() {
 		on()

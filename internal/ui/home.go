@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -696,7 +697,7 @@ func (a *App) Shell(c *ui.Context) {
 
 	a.wasPlayerFullscreen = fullscreen
 
-	root.Background(theme.BgPrimary).Children(func() {
+	root.Style(s.Background(theme.BgPrimary)).Children(func() {
 		ui.Column(c).Fill().Children(func() {
 			if !fullscreen {
 				a.Navbar(c)
@@ -877,7 +878,7 @@ func (a *App) errorBar(c *ui.Context, text string, onRetry func()) {
 			} else if retry.Hovered() {
 				rbg = t.SurfaceHover
 			}
-			retry.Background(rbg)
+			retry.Style(s.Background(rbg))
 			if retry.Clicked() && onRetry != nil {
 				onRetry()
 			}
@@ -1101,7 +1102,7 @@ func (a *App) emptyGrid(c *ui.Context, view gridView) {
 				} else if clear.Hovered() {
 					cbg = t.AccentHover
 				}
-				clear.Background(cbg).Border(1, cbg)
+				clear.Style(s.Background(cbg)).Style(s.BorderWidth(1), s.BorderColor(cbg))
 				if clear.Clicked() {
 					// 换到「全部」是换了一份列表：必须重新取。
 					a.reloadRooms()
@@ -1122,7 +1123,7 @@ func (a *App) emptyGrid(c *ui.Context, view gridView) {
 			} else if retry.Hovered() {
 				sbg = rt.Background.Mix(rt.Text, .12)
 			}
-			retry.Background(sbg)
+			retry.Style(s.Background(sbg))
 			if retry.Clicked() && view.retry != nil {
 				view.retry()
 			}
@@ -1343,7 +1344,7 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 	spring := ui.Snappy
 	motion := ui.ElementTransition{Animation: &spring, Size: true,
 		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
-	viewport.Padding(margin, margin, margin+18, margin).AlignItems(ui.End)
+	viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(ui.End))
 	stack := ui.Box(c).Key("alive.toasts").Width(min(max(0, width-2*margin), t.Space(90)))
 	expanded := stack.Hovered() || stack.FocusWithin()
 	n := len(toasts)
@@ -1352,10 +1353,8 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 	stack.Children(func() {
 		for i, toast := range toasts {
 			parts := ui.ToastBase(c, toast)
-			roots[i] = parts.Root.Absolute().Left(0).Right(0).Clip().
-				Padding(padY, t.Space(2), padY, t.Space(4)).Radius(t.Radius*1.5).
-				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).TextColor(t.Text).
-				Border(1, t.Border).Shadow(0, t.Space(1), t.Space(4), 0, ui.RGBA(0, 0, 0, .14)).
+			roots[i] = parts.Root.Style(s.Position(s.Absolute)).Left(0).Right(0).Style(s.Overflow(s.Clip)).Style(s.Padding(padY, t.Space(2), padY, t.Space(4))).Style(s.Radius(t.Radius*1.5)).
+				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: ui.RGBA(0, 0, 0, .14)})).
 				Transition(motion).TransformOrigin(.5, 0).Bottom(0)
 			fade := float32(0)
 			if i < n-1 && !expanded {
@@ -1400,7 +1399,7 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 		if depth > 0 && !expanded {
 			pose = ui.Pose{Y: -peek * depth, Scale: 1 - .05*depth}
 			if front > 0 {
-				roots[i].Height(front)
+				roots[i].Style(s.Height(front))
 			}
 		}
 		roots[i].AnimatePose(pose, spring)
@@ -1408,7 +1407,7 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 	if expanded {
 		stackHeight = max(0, offset-gap)
 	}
-	stack.Height(stackHeight)
+	stack.Style(s.Height(stackHeight))
 }
 
 // activeTab 返回顶栏该高亮的 tab。
@@ -1614,7 +1613,7 @@ func (a *App) platformTabs(c *ui.Context) {
 					if t.id != "follows" {
 						tab.Drag(t.id)
 						if _, over := ui.DragOver[string](tab); over {
-							tab.InsetShadow(0, 0, 0, 1, theme.Accent.Mix(ui.Transparent, 0.35))
+							tab.Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.Accent.Mix(ui.Transparent, 0.35), Inset: true}))
 						}
 						if dragged, dropped := ui.Drop[string](tab); dropped && dragged != t.id {
 							a.movePlatform(dragged, t.id)
@@ -1631,7 +1630,7 @@ func (a *App) platformTabs(c *ui.Context) {
 					// 留着这块 hover 底，它会一边淡出、一边被滑过来的滑块盖住，
 					// 屏幕上就是「点中的目标和当前所处的各有一层颜色」。
 					hovering := tab.Hovered() && !tab.Clicked()
-					tab.Background(hoverSurfaceOn(tab, "nav-tab-bg", hovering, idx != selected, theme.FillTertiary))
+					tab.Style(s.Background(hoverSurfaceOn(tab, "nav-tab-bg", hovering, idx != selected, theme.FillTertiary)))
 					// 拖动中的那一格必须带着自己的底色走。
 					//
 					// 选中态平时由下面那枚 Accent 滑块画，滑块是兄弟节点、不跟着
@@ -1645,12 +1644,11 @@ func (a *App) platformTabs(c *ui.Context) {
 					// press.go 那段）。
 					if tab.Dragging() {
 						if idx == selected {
-							tab.Background(theme.Accent)
+							tab.Style(s.Background(theme.Accent))
 						} else {
-							tab.Background(theme.FillTertiary)
+							tab.Style(s.Background(theme.FillTertiary))
 						}
-						tab.Shadow(0, 6, 16, 0, theme.ShadowPanel).
-							Shadow(0, 2, 6, 0, theme.ShadowContact)
+						tab.Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowPanel})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: theme.ShadowContact}))
 					}
 					rest, on := theme.TextTertiary, theme.TextPrimary
 					if idx == selected {
@@ -1671,9 +1669,9 @@ func (a *App) platformTabs(c *ui.Context) {
 						}
 						txt := ui.Text(c, t.label).FontSize(theme.TextSM).TextColor(col)
 						if idx == selected {
-							txt.FontWeight(600)
+							txt.Style(s.FontWeight(600))
 						} else {
-							txt.FontWeight(500)
+							txt.Style(s.FontWeight(500))
 						}
 					})
 				}
@@ -1692,7 +1690,7 @@ func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
 	if hovered {
 		bg = theme.FillTertiary
 	}
-	btn.Background(btn.AnimateColor("icon-btn-bg", bg, theme.HoverInk()))
+	btn.Style(s.Background(btn.AnimateColor("icon-btn-bg", bg, theme.HoverInk())))
 	if btn.Clicked() {
 		on()
 	}
@@ -1740,9 +1738,9 @@ func (a *App) caption(c *ui.Context, ico *ui.SVG, label string, danger bool, on 
 	hovered := btn.Hovered()
 	if hovered {
 		if danger {
-			btn.Background(theme.MediaDangerInk)
+			btn.Style(s.Background(theme.MediaDangerInk))
 		} else {
-			btn.Background(theme.FillTertiary)
+			btn.Style(s.Background(theme.FillTertiary))
 		}
 	}
 	if btn.Clicked() {

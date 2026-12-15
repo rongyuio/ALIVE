@@ -34,10 +34,10 @@ func BenchmarkHoverInBuild(b *testing.B) {
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if row.Hovered() {
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(theme.FillTertiary)
+				row.Style(s.Background(theme.FillTertiary))
 			} else {
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(s.Transparent)
+				row.Style(s.Background(s.Transparent))
 			}
 			ui.Text(benchNames[i])
 		}).Style(s.Grow(1))

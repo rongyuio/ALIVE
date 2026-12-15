@@ -24,7 +24,7 @@ func (a *App) paletteButton() {
 	hovered := btn.Hovered()
 	if a.PaletteOpen || hovered {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.FillTertiary)
+		btn.Style(s.Background(theme.FillTertiary))
 	}
 	// TODO(mygo 1.0): this handler changes a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
@@ -51,12 +51,9 @@ func (a *App) paletteButton() {
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(palettePanelW).Padding(12).Radius(theme.RadiusXL).
-			Background(theme.BgElevated).Border(1, theme.Border).
+		panel.Style(s.Width(palettePanelW)).Style(s.Padding(12)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgElevated)).Style(s.BorderWidth(1), s.BorderColor(theme.Border)).
 			Label("配色浮层").
-			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.85)
-			Shadow(0, 38, 72, -30, theme.ShadowModal).Shadow(0, 6, 16, 0, theme.ShadowContact).
-			Margin(10, 0, 0, 0).
+			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.Style(s.Shadow(s.BoxShadow{X: 0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Style(s.Margin(10, 0, 0, 0)).
 			AttachTo(btn, s.AnchorBottomRight, s.AnchorTopRight)
 		a.palettePanel()
 	})
@@ -153,8 +150,8 @@ func (a *App) themeModeButton() {
 	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurfaceRest(btn, "palette-mode-bg", btn.Hovered(),
-		theme.FillQuaternary, theme.FillTertiary))
+	btn.Style(s.Background(hoverSurfaceRest(btn, "palette-mode-bg", btn.Hovered(),
+		theme.FillQuaternary, theme.FillTertiary)))
 	// TODO(mygo 1.0): this handler changes a.ThemeMode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
 		a.ThemeMode = themeModeNext(a.ThemeMode)
@@ -202,13 +199,13 @@ func (a *App) paletteItem(p *theme.Palette) {
 	if active {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		item.Border(1, theme.AccentLine).Background(theme.FillTertiary)
+		item.Style(s.BorderWidth(1), s.BorderColor(theme.AccentLine)).Style(s.Background(theme.FillTertiary))
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		item.BorderColor(theme.BorderStrong).Background(hoverSurfaceRest(item, "palette-item-bg",
-			item.Hovered(), theme.FillQuaternary, theme.FillTertiary))
+		item.Style(s.BorderColor(theme.BorderStrong)).Style(s.Background(hoverSurfaceRest(item, "palette-item-bg",
+			item.Hovered(), theme.FillQuaternary, theme.FillTertiary)))
 	}
 	// TODO(mygo 1.0): this handler changes a.PaletteID, a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	item.OnClick(func() {

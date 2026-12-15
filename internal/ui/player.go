@@ -82,7 +82,7 @@ func (a *App) PlayerPage() {
 		if !full {
 			// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-			shell.Radius(theme.RadiusXL).Clip()
+			shell.Style(s.Radius(theme.RadiusXL)).Style(s.Overflow(s.Clip))
 		}
 
 		shell.Children(func() {
@@ -101,7 +101,7 @@ func (a *App) PlayerPage() {
 				if chromeOff {
 					// 空闲态：控件让位之后连光标一起藏掉
 					// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-					stage.Cursor(s.CursorNone)
+					stage.Style(s.Cursor(s.CursorNone))
 				}
 				stage.Children(func() {
 					a.stageFrame(stage)
@@ -698,8 +698,8 @@ func (a *App) overlayButton(label string, on func()) {
 	btn := ui.Row().Style(s.Height(40), s.Padding(0, 24, 0, 24), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurfaceRest(btn, "overlay-btn-bg", btn.Hovered(),
-		theme.White, theme.MediaOverlayBtnHover))
+	btn.Style(s.Background(hoverSurfaceRest(btn, "overlay-btn-bg", btn.Hovered(),
+		theme.White, theme.MediaOverlayBtnHover)))
 	btn.OnClick(func() {
 		on()
 	})
@@ -783,7 +783,7 @@ func (a *App) playerTopbar() {
 	row := ui.Row().Key("player-topbar").Style(s.Position(s.Absolute), s.Top(14), s.Left(14), s.Right(14), s.Gap(10)).PassThrough(true)
 	// 淡出的同时整条往上让 10px，和控制条往下让 10px 对称。
 	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	row.Translate(0, -(1-a.chromeFade(row))*10)
+	row.Style(s.Translate(0, -(1-a.chromeFade(row))*10))
 	row.Children(func() {
 		// ------------------------------ 收起：44 圆钮
 		//
@@ -794,9 +794,8 @@ func (a *App) playerTopbar() {
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		back.Background(hoverSurfaceRest(back, "back-bg", back.Hovered(),
-			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).
-			BorderColor(hoverInk(back, "back-border", back.Hovered(), theme.MediaTrack, theme.MediaHairStrong))
+		back.Style(s.Background(hoverSurfaceRest(back, "back-bg", back.Hovered(),
+			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))).Style(s.BorderColor(hoverInk(back, "back-border", back.Hovered(), theme.MediaTrack, theme.MediaHairStrong)))
 		back.OnClick(func() {
 			a.collapsePlayer()
 		})
@@ -820,21 +819,20 @@ func (a *App) playerControls() {
 	dock := ui.Box().Key("player-dock").Style(s.Position(s.Absolute), s.Left(14), s.Right(14), s.Bottom(12))
 	// 淡出的同时整个控制条往下让 10px
 	// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-	dock.Translate(0, (1-a.chromeFade(dock))*10)
+	dock.Style(s.Translate(0, (1-a.chromeFade(dock))*10))
 	dock.Children(func() {
 		bar := ui.Row().Style(s.Height(44), s.Padding(7, 14, 7, 14), s.Radius(16), s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(playerBarBorder), s.Align(s.Center))
 		// 整条控制条下面是真的画面，用真玻璃让它透上来。
 		// 系统要求减少透明时退回原来的实色——这不是建议。
 		if c.Preferences().ReduceTransparency {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			bar.Background(playerBarBg)
+			bar.Style(s.Background(playerBarBg))
 		} else {
 			bar.Material(glass.Glass{Style: glass.Regular, Tint: playerBarBg})
 		}
 		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		bar.Shadow(0, 18, 44, -20, theme.MediaShadowStrong).
-			InsetShadow(0, 0, 0, 1, theme.TopLight)
+		bar.Style(s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.TopLight, Inset: true}))
 
 		bar.Children(func() {
 			// ------------------------------ 左：播放 / 刷新 / 音量
@@ -1079,7 +1077,7 @@ func (a *App) volumeControlFor(m controlMetrics, name string) {
 			if active {
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				track.Height(6).Background(theme.MediaTrackFill)
+				track.Style(s.Height(6)).Style(s.Background(theme.MediaTrackFill))
 			}
 			track.Children(func() {
 				// 填充用强调色，而且必须是**墨面那一支**（AccentOnInk）。
@@ -1206,10 +1204,7 @@ func (a *App) playerDropdown(label string, options []string, value string, open 
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		panel.MinWidth(130).Padding(10, 12, 10, 12).Radius(14).
-			Border(1, theme.MediaHair).
-			Shadow(0, 18, 36, 0, theme.MediaShadow).
-			Margin(0, 0, 8, 0).
+		panel.Style(s.MinWidth(130)).Style(s.Padding(10, 12, 10, 12)).Style(s.Radius(14)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaHair)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 36, Spread: 0, Color: theme.MediaShadow})).Style(s.Margin(0, 0, 8, 0)).
 			AttachTo(btn, s.AnchorTopRight, s.AnchorBottomRight)
 		panel = mediaPanel(panel)
 		// 指针从按钮滑进面板时要取消关闭计时（面板自己也有
@@ -1237,11 +1232,11 @@ func (a *App) playerDropdownItem(opt string, value string, open *bool, onPick fu
 	// 选中和悬停用同一块底，但都要过渡：瞬间跳会和面板的淡入不同步。
 	if active {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(strong)
+		row.Style(s.Background(strong))
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		row.Background(hoverSurface(row, "dd-row-bg", row.Hovered(), strong))
+		row.Style(s.Background(hoverSurface(row, "dd-row-bg", row.Hovered(), strong)))
 	}
 	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {

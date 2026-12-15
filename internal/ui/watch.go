@@ -110,7 +110,7 @@ func (a *App) watchTile(room Streamer, r watch.Rect) (dragging, dropOver bool) {
 		Role(ui.RoleListItem).AccessSelected(active).
 		Label(watchTileLabel(room))
 	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	tile.InsetShadow(0, 1, 0, 0, theme.TopLight)
+	tile.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight, Inset: true}))
 	// 这一格是"同一间房"在墙上的那一份：播放页的外壳凭同一个身份飞过来，
 	// 画面从这块矩形长到整屏，而不是硬切（见 surface_motion.go）。
 	//
@@ -221,7 +221,7 @@ func (a *App) watchDropZone(r watch.Rect, n int, over bool) {
 		Label(fmt.Sprintf("第 %d 格", n)).
 		IgnoreInput(true)
 	// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
-	zone.Center().Children(func() {
+	zone.Style(style.Align(s.Center), style.Justify(s.Center)).Children(func() {
 		// 序号本身就是名字，别让读屏把数字再读一遍。
 		ui.Text(strconv.Itoa(n)).
 			Style(style.FontSize(theme.Text2XL), style.FontWeight(700), style.TextColor(theme.MediaText), ui.TextShadow(0, 2, 8, theme.MediaShadowStrong)).
@@ -258,7 +258,7 @@ func (a *App) watchLiveDot(key string) {
 		p := ring.Loop(dotKey+"-pulse", 2*time.Second, ui.Linear)
 		scale, alpha := livePulse(p)
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ring.Scale(scale, scale)
+		ring.Style(style.Scale(scale, scale))
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 		ring.Style(ui.LiveOpacity(alpha))
 	}
@@ -334,14 +334,13 @@ func (a *App) watchControlBar(room Streamer, active bool, w float32) {
 	bar := ui.Row().Style(style.Height(s.rowH), style.Padding(s.padY, s.padX, s.padY, s.padX), style.Radius(s.radius), style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(playerBarBorder), style.Align(style.Center))
 	if c.Preferences().ReduceTransparency {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		bar.Background(playerBarBg)
+		bar.Style(style.Background(playerBarBg))
 	} else {
 		bar.Material(glass.Glass{Style: glass.Regular, Tint: playerBarBg})
 	}
 	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	bar.Shadow(0, 18, 44, -20, theme.MediaShadowStrong).
-		InsetShadow(0, 0, 0, 1, theme.TopLight)
+	bar.Style(style.Shadow(style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.TopLight, Inset: true}))
 
 	bar.Children(func() {
 		// 左：播放 / 重新加载 / 音量（音量带滑条和百分比）。
@@ -628,8 +627,8 @@ func (a *App) watchEmptyBtn(label string, on func()) {
 	btn := ui.Box().Style(style.Height(32), style.Padding(0, 14, 0, 14), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurfaceRest(btn, "watch-empty-bg", btn.Hovered(),
-		theme.FillTertiary, theme.FillQuaternary))
+	btn.Style(style.Background(hoverSurfaceRest(btn, "watch-empty-bg", btn.Hovered(),
+		theme.FillTertiary, theme.FillQuaternary)))
 	btn.OnClick(func() {
 		on()
 	})

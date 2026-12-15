@@ -109,7 +109,7 @@ func slider(key string, box rowBox, index int, h, radius float32, bg s.Color) ui
 	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	el.Left(el.AnimateTo(key+"-x", x, slideFor(box)))
 	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-	el.Width(el.AnimateTo(key+"-w", w, slideFor(box)))
+	el.Style(s.Width(el.AnimateTo(key+"-w", w, slideFor(box))))
 	// 索引越界（换了一组选项、还没选中任何一个）时收起来，别停在上一组的位置。
 	opacity := float32(1)
 	if w == 0 {

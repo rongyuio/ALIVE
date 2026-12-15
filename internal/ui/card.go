@@ -67,12 +67,12 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 	card := ui.Column().Style(style.Width(w), style.Radius(theme.RadiusMD))
 	// inset 0 1px 0 rgba(255,255,255,.04)：顶部受光边，让平涂表面有厚度
 	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	card.InsetShadow(0, 1, 0, 0, theme.TopLight)
+	card.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight, Inset: true}))
 
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := card.Hovered()
 	// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-	card.Cursor(style.CursorPointer)
+	card.Style(style.Cursor(style.CursorPointer))
 	// 卡片整块可点：无障碍树里要能读到是哪位主播。
 	card.Label("直播间:" + s.Name)
 	cardBg := theme.BgSecondary
@@ -83,7 +83,7 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 	// 悬停底色和昵称着色同一族动效：底色瞬间跳、文字在弹是两种反馈。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-	card.Background(card.AnimateColor("card-bg", cardBg, theme.HoverInk()))
+	card.Style(style.Background(card.AnimateColor("card-bg", cardBg, theme.HoverInk())))
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if onOpen != nil && card.Clicked() {
 		onOpen()
@@ -113,7 +113,7 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 			scale := art.AnimateTo("cover", target, theme.Reveal())
 			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			art.Scale(scale, scale)
+			art.Style(style.Scale(scale, scale))
 			art.Children(func() {
 				// 真封面优先；还没下载完就先用静止的占位撑住版式，加载完成后
 				// 图片缓存会触发一次 Update，下一帧从这里换成真图。
@@ -168,14 +168,13 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 				if followed {
 					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					follow.Background(theme.Accent).Border(1, style.Transparent)
+					follow.Style(style.Background(theme.Accent)).Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
 				} else {
 					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					follow.Background(hoverSurface(follow, "card-follow-bg",
-						follow.Hovered(), theme.OverlayInkStrong)).
-						Border(1, theme.White12)
+					follow.Style(style.Background(hoverSurface(follow, "card-follow-bg",
+						follow.Hovered(), theme.OverlayInkStrong))).Style(style.BorderWidth(1), style.BorderColor(theme.White12))
 				}
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if follow.Clicked() && onToggleFollow != nil {
@@ -212,12 +211,12 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 
 			texts := ui.Column().Style(style.Grow(1), style.Gap(3))
 			// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-			texts.Clip()
+			texts.Style(style.Overflow(s.Clip))
 			texts.Children(func() {
 				name := ui.Text(s.Name).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true), style.TextColor(theme.TextPrimary))
 				if hovered {
 					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-					name.TextColor(theme.AccentInk)
+					name.Style(style.TextColor(theme.AccentInk))
 				}
 				ui.Text(s.Title).Style(style.FontSize(theme.TextXS), style.SingleLine(true), style.TextColor(theme.TextTertiary))
 			})

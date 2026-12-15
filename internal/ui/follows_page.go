@@ -176,7 +176,7 @@ func (a *App) moveFollowsSection(dragID, targetID string) {
 func (a *App) followsPanel() {
 	panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
 	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	panel.Shadow(0, 1, 0, 0, theme.TopLight)
+	panel.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight}))
 
 	panel.Children(func() {
 		a.followsSectionRow()
@@ -255,7 +255,7 @@ func (a *App) followsSectionTab(id string) {
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	tab.Background(hoverSurfaceOn(tab, "follows-tab-bg", tab.Hovered() && !tab.Clicked(), !selected, theme.FillQuaternary))
+	tab.Style(style.Background(hoverSurfaceOn(tab, "follows-tab-bg", tab.Hovered() && !tab.Clicked(), !selected, theme.FillQuaternary)))
 	// 用 OnClick 推迟：selectFollowsSection 改的是 a.FollowsSection，而这一帧
 	// 后面的内容区正是按它建的。内联改会让滑块（上面按旧值算的选中位）和内容
 	// 错开一帧：点一下，滑块在新位置、列表还是旧的。
@@ -265,7 +265,7 @@ func (a *App) followsSectionTab(id string) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if _, over := ui.DragOver[string](tab); over {
 		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		tab.InsetShadow(0, 0, 0, 1, theme.Accent.Mix(style.Transparent, 0.35))
+		tab.Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.Accent.Mix(style.Transparent, 0.35), Inset: true}))
 	}
 	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -283,14 +283,13 @@ func (a *App) followsSectionTab(id string) {
 	if tab.Dragging() {
 		if selected {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			tab.Background(theme.AccentSoft)
+			tab.Style(style.Background(theme.AccentSoft))
 		} else {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			tab.Background(theme.FillQuaternary)
+			tab.Style(style.Background(theme.FillQuaternary))
 		}
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		tab.Shadow(0, 6, 16, 0, theme.ShadowPanel).
-			Shadow(0, 2, 6, 0, theme.ShadowContact)
+		tab.Style(style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowPanel})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 6, Spread: 0, Color: theme.ShadowContact}))
 	}
 	tab.Children(func() {
 		txt := ui.Text(name).Style(style.FontSize(groupFont))
@@ -300,18 +299,15 @@ func (a *App) followsSectionTab(id string) {
 			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-			txt.FontWeight(600).
-				TextColor(txt.AnimateColor("follows-section-ink", theme.AccentInk, theme.Slide()))
+			txt.Style(style.FontWeight(600)).Style(style.TextColor(txt.AnimateColor("follows-section-ink", theme.AccentInk, theme.Slide())))
 		case tab.Hovered():
 			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.FontWeight(500).
-				TextColor(txt.AnimateColor("follows-section-ink", theme.TextPrimary, theme.Slide()))
+			txt.Style(style.FontWeight(500)).Style(style.TextColor(txt.AnimateColor("follows-section-ink", theme.TextPrimary, theme.Slide())))
 		default:
 			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.FontWeight(500).
-				TextColor(txt.AnimateColor("follows-section-ink", theme.TextSecondary, theme.Slide()))
+			txt.Style(style.FontWeight(500)).Style(style.TextColor(txt.AnimateColor("follows-section-ink", theme.TextSecondary, theme.Slide())))
 		}
 	})
 }
@@ -401,12 +397,12 @@ func (a *App) followsActions() {
 		}
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		search.Width(search.AnimateTo("follows-search-w", width,
-			theme.Reveal()))
+		search.Style(style.Width(search.AnimateTo("follows-search-w", width,
+			theme.Reveal())))
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-		search.Border(1, search.AnimateColor("follows-search-border", border,
-			theme.Chrome()))
+		search.Style(style.BorderWidth(1), style.BorderColor(search.AnimateColor("follows-search-border", border,
+			theme.Chrome())))
 		search.Children(func() {
 			ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
 			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.FollowsQuery in a *ui.Signal and pass it
@@ -430,7 +426,7 @@ func (a *App) followsActions() {
 				clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空关注搜索")
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				clear.Background(hoverSurface(clear, "follows-clear-bg", clear.Hovered(), theme.FillTertiary))
+				clear.Style(style.Background(hoverSurface(clear, "follows-clear-bg", clear.Hovered(), theme.FillTertiary)))
 				// TODO(mygo 1.0): this handler changes a.FollowsQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				clear.OnClick(func() {
 					a.FollowsQuery = ""
@@ -543,7 +539,7 @@ func (a *App) followsRow(key string, s Streamer) {
 	// 行底色的过渡是 background-color 190ms ease-out，
 	// 鼠标扫过列表是整片渐亮，不是一格一格地闪。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	row.Background(hoverSurface(row, "follows-row-bg-"+key, hovered, theme.FillQuaternary))
+	row.Style(style.Background(hoverSurface(row, "follows-row-bg-"+key, hovered, theme.FillQuaternary)))
 	row.OnClick(func() {
 		a.openRoom(s)
 	})
@@ -593,7 +589,7 @@ func (a *App) followsRow(key string, s Streamer) {
 					p := ring.Loop("live-pulse", 2*time.Second, ui.Linear)
 					scale, alpha := livePulse(p)
 					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-					ring.Scale(scale, scale)
+					ring.Style(style.Scale(scale, scale))
 					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 					ring.Style(ui.LiveOpacity(alpha))
 				}
@@ -603,10 +599,10 @@ func (a *App) followsRow(key string, s Streamer) {
 				Style(style.Position(style.Absolute), style.Right(0), style.Bottom(0), style.Width(13), style.Height(13), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.BgSecondary))
 			if s.Live {
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				dot.Background(theme.StatusOnline)
+				dot.Style(style.Background(theme.StatusOnline))
 			} else {
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				dot.Background(theme.StatusOffline)
+				dot.Style(style.Background(theme.StatusOffline))
 			}
 		})
 
@@ -619,8 +615,8 @@ func (a *App) followsRow(key string, s Streamer) {
 			name := ui.Text(s.Name).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true))
 			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-			name.TextColor(name.AnimateColor("follows-row-name-"+key, nameCol,
-				theme.EaseOut(followsDur2)))
+			name.Style(style.TextColor(name.AnimateColor("follows-row-name-"+key, nameCol,
+				theme.EaseOut(followsDur2))))
 
 			title := s.Title
 			if title == "" {
@@ -643,16 +639,16 @@ func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float
 		// 禁用态：cursor: default; opacity: .72
 		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		btn.Style(ui.LiveOpacity(0.72)).Cursor(style.CursorDefault)
+		btn.Style(ui.LiveOpacity(0.72)).Style(style.Cursor(style.CursorDefault))
 	} else {
 		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		btn.Cursor(style.CursorPointer)
+		btn.Style(style.Cursor(style.CursorPointer))
 	}
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := !busy && btn.Hovered()
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Background(hoverSurfaceOn(btn, "follows-act-bg", btn.Hovered(), !busy, theme.FillTertiary))
+	btn.Style(style.Background(hoverSurfaceOn(btn, "follows-act-bg", btn.Hovered(), !busy, theme.FillTertiary)))
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if btn.Clicked() && !busy {
 		on()
@@ -684,11 +680,11 @@ func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float
 			// TODO(mygo 1.0): animations keyed on an element are gone: Jump, Velocity and Settled are methods of the *ui.Animated made once (see docs/ui/migration.md#animation)
 			btn.Jump("action-spin-stop", phase)
 			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			icon.Rotate(phase)
+			icon.Style(style.Rotate(phase))
 		} else {
 			// 图标的 transform 有 500ms 过渡，
 			// 转圈停下时图标滑回正位，而不是啪地跳回去。
-			icon.Rotate(btn.AnimateTo("action-spin-stop", 0, followsSpinStop))
+			icon.Style(style.Rotate(btn.AnimateTo("action-spin-stop", 0, followsSpinStop)))
 		}
 	})
 }
@@ -761,7 +757,7 @@ func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	chip.Background(hoverSurfaceOn(chip, "follows-chip-bg", chip.Hovered() && !chip.Clicked(), !active, theme.FillTertiary))
+	chip.Style(style.Background(hoverSurfaceOn(chip, "follows-chip-bg", chip.Hovered() && !chip.Clicked(), !active, theme.FillTertiary)))
 	// TODO(mygo 1.0): this handler changes a.FollowsPlatform, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	chip.OnClick(func() {
 		a.navFlip(&a.followsSeq)
@@ -776,13 +772,13 @@ func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 		txt := ui.Text(label).Style(style.FontSize(theme.TextSM))
 		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		txt.TextColor(hoverInk(chip, "chip-fg-"+id, chip.Hovered(), rest, on))
+		txt.Style(style.TextColor(hoverInk(chip, "chip-fg-"+id, chip.Hovered(), rest, on)))
 		if active {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.FontWeight(600)
+			txt.Style(style.FontWeight(600))
 		} else {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.FontWeight(500)
+			txt.Style(style.FontWeight(500))
 		}
 	})
 }

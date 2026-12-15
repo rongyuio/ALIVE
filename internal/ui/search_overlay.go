@@ -76,10 +76,10 @@ func (a *App) searchButton() {
 	switch {
 	case a.SearchOpen:
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.FillSecondary)
+		btn.Style(style.Background(theme.FillSecondary))
 	case hovered:
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(theme.FillTertiary)
+		btn.Style(style.Background(theme.FillTertiary))
 	}
 
 	// TODO(mygo 1.0): this handler changes a.SearchOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
@@ -109,11 +109,7 @@ func (a *App) searchButton() {
 		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(a.searchPanelWidth()).Padding(8).Gap(6).
-			Radius(theme.RadiusMD).Background(theme.BgElevated).
-			Border(1, theme.Border).
-			Shadow(0, 22, 56, -22, theme.ShadowPanel).Shadow(0, 4, 12, 0, theme.ShadowContact).
-			Margin(10, 0, 0, 0).
+		panel.Style(style.Width(a.searchPanelWidth())).Style(style.Padding(8)).Style(style.Gap(6)).Style(style.Radius(theme.RadiusMD)).Style(style.Background(theme.BgElevated)).Style(style.BorderWidth(1), style.BorderColor(theme.Border)).Style(style.Shadow(style.BoxShadow{X: 0, Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: theme.ShadowContact})).Style(style.Margin(10, 0, 0, 0)).
 			AttachTo(btn, style.AnchorBottomRight, style.AnchorTopRight)
 		a.searchPopover()
 	})
@@ -144,7 +140,7 @@ func (a *App) searchPopover() {
 		border = theme.AccentInk
 	}
 	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	field.Border(1, border)
+	field.Style(style.BorderWidth(1), style.BorderColor(border))
 
 	field.Children(func() {
 		ui.Icon(iconSearch).Style(style.FontSize(15), style.TextColor(theme.TextTertiary))
@@ -164,7 +160,7 @@ func (a *App) searchPopover() {
 			clear := ui.Box().Style(style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空搜索")
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			clear.Background(hoverSurface(clear, "search-clear-bg", clear.Hovered(), theme.FillTertiary))
+			clear.Style(style.Background(hoverSurface(clear, "search-clear-bg", clear.Hovered(), theme.FillTertiary)))
 			// TODO(mygo 1.0): this handler changes a.SearchQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			clear.OnClick(func() {
 				a.SearchQuery = ""
@@ -248,7 +244,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	// ↑↓ 刚选中的项覆盖掉——用户看到的是「按 ↑↓ 没反应，挪开鼠标又好了」。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	row.Background(hoverSurfaceRestOn(row, "search-row-bg", row.Hovered(), !active, rest, theme.FillSecondary))
+	row.Style(style.Background(hoverSurfaceRestOn(row, "search-row-bg", row.Hovered(), !active, rest, theme.FillSecondary)))
 	// TODO(mygo 1.0): this handler changes a.SearchHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
 		a.SearchHit = i
@@ -265,9 +261,9 @@ func (a *App) searchItem(i int, hit searchHit) {
 		dot := ui.Box().Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(theme.StatusOffline))
 		if hit.S.Live {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			dot.Background(theme.StatusOnline)
+			dot.Style(style.Background(theme.StatusOnline))
 			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-			dot.Shadow(0, 0, 0, 2, theme.StatusOnline.Mix(style.Transparent, 0.82))
+			dot.Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: theme.StatusOnline.Mix(style.Transparent, 0.82)}))
 		}
 	})
 }
