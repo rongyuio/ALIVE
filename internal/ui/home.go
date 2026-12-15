@@ -734,18 +734,6 @@ func (a *App) Shell() {
 			// 进/出播放页的收尾不在这里逐条判断：fullSize() 的边沿由
 			// tickSurface 统一处理（Shell 开头），呈现尺寸也由它一处求值。
 			//
-			// 墙不在了只是标记；真正离开墙（去首页 / 别的分区）才停掉墙上的
-			// 预览。播放页不算离开：从墙上点进某一间，背后还是这面墙，退出
-			// 就回来了，其余格子继续播。
-			if !a.onWatchWall() {
-				a.watchHide()
-				if a.Router.Path() != routePlayer {
-					a.watchPark()
-				}
-			}
-			// 媒体层的心跳：后台收听时视频元素不在了，没有东西替它请求帧，
-			// 地址续期和断流重连会跟着一起停摆。
-			a.kickMediaTick()
 		})
 
 		// 灵动岛浮在内容之上。两种全屏下整块不画：画面上只留返回钮和控制条，
@@ -1768,6 +1756,18 @@ func (a *App) tickShell() {
 	a.tickSurface()
 	a.applyPresent()
 	a.tickPlatformSwitch()
+	// 墙不在了只是标记；真正离开墙（去首页 / 别的分区）才停掉墙上的
+	// 预览。播放页不算离开：从墙上点进某一间，背后还是这面墙，退出
+	// 就回来了，其余格子继续播。
+	if !a.onWatchWall() {
+		a.watchHide()
+		if a.Router.Path() != routePlayer {
+			a.watchPark()
+		}
+	}
+	// 媒体层的心跳：后台收听时视频元素不在了，没有东西替它请求帧，
+	// 地址续期和断流重连会跟着一起停摆。自己带去重，每帧调也只排一条。
+	a.kickMediaTick()
 	if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
 		a.stateSaveWarned = true
 		a.toastTone("设置没能保存，重启后可能丢失", toastError)
