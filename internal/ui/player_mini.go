@@ -149,7 +149,7 @@ func (a *App) MiniPlayer() {
 			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 			w, _ := c.Size()
 			if src := images.Image(a.currentCover(), w); src != nil {
-				ui.Image(src).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
+				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 			} else {
 				// 封面还在路上：给小窗自己排一次重绘，否则它不会跟着缓存刷新
 				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
@@ -211,7 +211,7 @@ func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.Background(hoverFill(theme.MediaHair)))
+	btn.Style(s.hoverFill(theme.MediaHair))
 	btn.OnClick(func() {
 		on()
 	})
@@ -219,7 +219,7 @@ func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	col := hoverInk(theme.MediaTextBody, theme.White)
 	btn.Children(func() {
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(ico).Style(s.FontSize(size), s.TextColor(col))
+		ui.Icon(ico).Style(s.FontSize(size), col)
 	})
 }
 
@@ -314,6 +314,6 @@ func (a *App) captionBtn(ico *ui.SVG, label string, close bool, on func()) {
 	col := hoverInk(btn, "caption-btn-ink", hovered, theme.MediaText, theme.White)
 	btn.Children(func() {
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(ico).Style(s.FontSize(10), s.TextColor(col))
+		ui.Icon(ico).Style(s.FontSize(10), col)
 	})
 }

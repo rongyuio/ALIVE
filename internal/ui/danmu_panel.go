@@ -308,7 +308,7 @@ func (a *App) danmuPanelItem(d danmuLine) {
 	item := ui.Column().Style(style.Gap(danmuPanelRowGap), style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Radius(theme.RadiusXS))
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	item.Style(style.Background(hoverFill(theme.FillQuaternary)))
+	item.Style(style.hoverFill(theme.FillQuaternary))
 
 	item.Children(func() {
 		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
@@ -334,7 +334,7 @@ func (a *App) danmuPanelItem(d danmuLine) {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if src := images.Image(d.Emotes[0].URL, w); src != nil {
 				// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(src).Style(style.Width(w), style.Height(h))
+				ui.Image(images.At(src)).Style(style.Width(w), style.Height(h))
 			} else {
 				// 图还在路上：留一块同尺寸的空位，别让这一行塌掉再回弹
 				// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

@@ -117,7 +117,7 @@ func (a *App) diagCard() {
 					if row.bad {
 						col = theme.DangerInk
 					}
-					ui.Text(row.value).Style(style.FontSize(theme.TextXS), style.TextColor(col), style.Grow(1), style.TextAlign(style.End), style.SingleLine(true))
+					ui.Text(row.value).Style(style.FontSize(theme.TextXS), col, style.Grow(1), style.TextAlign(style.End), style.SingleLine(true))
 				})
 			}
 		}
@@ -133,7 +133,7 @@ func (a *App) diagTextAction(label string, on func()) {
 	col := hoverInk(theme.TextMeta, theme.TextPrimary)
 	btn.Children(func() {
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(col))
+		ui.Text(label).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), col)
 	})
 	btn.OnClick(func() {
 		on()
@@ -147,13 +147,13 @@ func (a *App) diagIconAction(ico *ui.SVG, label string, on func()) {
 	col := hoverInk(theme.AccentInk, theme.TextPrimary)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverFill(theme.AccentSoft)))
+	btn.Style(style.hoverFill(theme.AccentSoft))
 	btn.OnClick(func() {
 		on()
 	})
 	btn.Children(func() {
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(ico).Style(style.FontSize(14), style.TextColor(col))
+		ui.Icon(ico).Style(style.FontSize(14), col)
 	})
 }
 

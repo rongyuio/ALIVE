@@ -250,7 +250,7 @@ func (a *App) watchLiveDot(key string) {
 	if c.Preferences().ReduceMotion {
 		// reduced motion 下不脉冲，只留静态绿点
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		ring.Style(ui.LiveOpacity(0))
+		ring.Style(s.Opacity(0))
 	} else {
 		// 相位用 Loop 驱动，理由同关注页：这版 MyGo 的 Keyframes +
 		// RepeatForever 播完一次就停在末值，环会扩满后透明。
@@ -260,7 +260,7 @@ func (a *App) watchLiveDot(key string) {
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 		ring.Style(s.ScaleX(scale), s.ScaleY(scale))
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		ring.Style(ui.LiveOpacity(alpha))
+		ring.Style(s.Opacity(alpha))
 	}
 
 	// 深色描边把绿点从亮画面上「抠」出来，和关注页那颗是同一套做法。
@@ -273,7 +273,7 @@ func (a *App) watchLiveDot(key string) {
 // 每层都绝对铺满整格：和视频井一样不能走流式 Fill，否则会被平分。
 func (a *App) watchCover(room Streamer, r watch.Rect, connecting bool) {
 	if src := images.Image(room.CoverURL, r.W); src != nil {
-		ui.Image(src).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+		ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 	} else {
 		// 和首页卡片同一套占位（coverArt）：中性底 + 中心柔光。
 		// 原来按房间色相画色块，冷启动缓存里还没有封面时整面墙先亮一片绿，
@@ -627,7 +627,7 @@ func (a *App) watchEmptyBtn(label string, on func()) {
 	btn := ui.Box().Style(style.Height(32), style.Padding(0, 14, 0, 14), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverFillRest(theme.FillTertiary, theme.FillQuaternary)))
+	btn.Style(style.hoverFillRest(theme.FillTertiary, theme.FillQuaternary))
 	btn.OnClick(func() {
 		on()
 	})

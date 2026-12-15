@@ -437,7 +437,7 @@ func (a *App) stageFrame(stage ui.Element) {
 		// 拿封面盖住，看起来是「正在起播」而不是「播坏了」。
 	}
 	if cover != nil {
-		ui.Image(cover).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
+		ui.Image(images.At(cover)).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 	}
 	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(theme.MediaScrimSoft))
 }
@@ -478,7 +478,7 @@ func backdropLayers(src ui.ImageSource) {
 	// 这是 H5 的 scale(1.2)：元素本身仍占舞台那么大，只是内容被放大了。
 	pad := theme.MediaBackdropOverscan
 	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).PassThrough(true).Children(func() {
-		ui.Image(src).
+		ui.Image(images.At(src)).
 			Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(-pad), s.Left(-pad), s.Right(-pad), s.Bottom(-pad))
 
 	}).Blur(theme.MediaBackdropBlur)
@@ -698,7 +698,7 @@ func (a *App) overlayButton(label string, on func()) {
 	btn := ui.Row().Style(s.Height(40), s.Padding(0, 24, 0, 24), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.Background(hoverFillRest(theme.White, theme.MediaOverlayBtnHover)))
+	btn.Style(s.hoverFillRest(theme.White, theme.MediaOverlayBtnHover))
 	btn.OnClick(func() {
 		on()
 	})
@@ -793,7 +793,7 @@ func (a *App) playerTopbar() {
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		back.Style(s.Background(hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))).Style(s.BorderColor(hoverInk(theme.MediaTrack, theme.MediaHairStrong)))
+		back.Style(s.hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).Style(s.hoverInk(theme.MediaTrack, theme.MediaHairStrong))
 		back.OnClick(func() {
 			a.collapsePlayer()
 		})
@@ -1234,7 +1234,7 @@ func (a *App) playerDropdownItem(opt string, value string, open *bool, onPick fu
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		row.Style(s.Background(hoverFill(strong)))
+		row.Style(s.hoverFill(strong))
 	}
 	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {

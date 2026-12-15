@@ -386,7 +386,7 @@ func (a *App) playerIsland(w float32) {
 		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hit.Style(style.Background(hoverFill(theme.IslandHover)))
+		hit.Style(style.hoverFill(theme.IslandHover))
 		hit.OnClick(func() {
 			a.islandTap()
 		})
@@ -403,10 +403,10 @@ func (a *App) playerIsland(w float32) {
 	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Style(style.Background(hoverFillRest(theme.MediaRow, theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
+	cancel.Style(style.hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
 	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Style(style.BorderColor(hoverInk(theme.MediaRowLine, theme.MediaHairStrong)))
+	cancel.Style(style.hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
@@ -436,7 +436,7 @@ func (a *App) playerIsland(w float32) {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(style.Background(hoverFill(theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(hoverInk(theme.MediaRowLine, theme.MediaHairStrong)))
+		btn.Style(style.hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), style.hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
 	}
 	btn.OnClick(func() {
 		a.toggleFollow(s)
@@ -465,7 +465,7 @@ func (a *App) playerIsland(w float32) {
 func (a *App) islandAvatar(s Streamer, size float32) {
 	c := ui.Current()
 	if src := images.Avatar(s.AvatarURL); src != nil {
-		ui.Image(src).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(size/2))
+		ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(size/2))
 	} else {
 		// TODO(mygo 1.0): .Background(style.Oklch(0.42, 0.10, s.Hue+180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(style.Oklch(0.42, 0.10, s.Hue+180)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -499,7 +499,7 @@ func (a *App) islandAvatar(s Streamer, size float32) {
 	if c.Preferences().ReduceMotion {
 		// reduced motion 下关掉脉冲，只留静态绿点
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		ring.Style(ui.LiveOpacity(0))
+		ring.Style(s.Opacity(0))
 	} else {
 		// 相位用 Loop 驱动：这版 MyGo 的 Keyframes + RepeatForever 播完一次
 		// 就停在末值，环会扩满后透明，看起来只剩一颗绿点。
@@ -509,7 +509,7 @@ func (a *App) islandAvatar(s Streamer, size float32) {
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 		ring.Style(s.ScaleX(scale), s.ScaleY(scale))
 		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		ring.Style(ui.LiveOpacity(alpha))
+		ring.Style(s.Opacity(alpha))
 	}
 	ui.Box().Style(style.Position(style.Absolute), style.Left(size-d+1), style.Top(size-d+1), style.Width(d), style.Height(d), style.Radius(d/2), style.Background(theme.StatusOnline), style.BorderWidth(2), style.BorderColor(theme.IslandInk))
 }

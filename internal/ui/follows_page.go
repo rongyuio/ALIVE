@@ -426,7 +426,7 @@ func (a *App) followsActions() {
 				clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空关注搜索")
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				clear.Style(style.Background(hoverFill(theme.FillTertiary)))
+				clear.Style(style.hoverFill(theme.FillTertiary))
 				// TODO(mygo 1.0): this handler changes a.FollowsQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				clear.OnClick(func() {
 					a.FollowsQuery = ""
@@ -554,7 +554,7 @@ func (a *App) followsRow(key string, s Streamer) {
 		wrap := ui.Box().Style(style.Width(40), style.Height(40))
 		wrap.Children(func() {
 			if src := images.Avatar(s.AvatarURL); src != nil {
-				ui.Image(src).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull))
+				ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull))
 			} else {
 				// TODO(mygo 1.0): .Background(style.Oklch(0.42, 0.10, s.Hue+180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull), style.Background(style.Oklch(0.42, 0.10, s.Hue+180)), style.Align(style.Center), style.Justify(style.Center)).
@@ -579,7 +579,7 @@ func (a *App) followsRow(key string, s Streamer) {
 				if c.Preferences().ReduceMotion {
 					// reduced motion 下关掉脉冲，只留静态绿点
 					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-					ring.Style(ui.LiveOpacity(0))
+					ring.Style(s.Opacity(0))
 				} else {
 					// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 					p := ring.Loop("live-pulse", 2*time.Second, ui.Linear)
@@ -587,7 +587,7 @@ func (a *App) followsRow(key string, s Streamer) {
 					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 					ring.Style(s.ScaleX(scale), s.ScaleY(scale))
 					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-					ring.Style(ui.LiveOpacity(alpha))
+					ring.Style(s.Opacity(alpha))
 				}
 			}
 
@@ -638,7 +638,7 @@ func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float
 	hovered := !busy && btn.Hovered()
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverFillOn(!busy, theme.FillTertiary)))
+	btn.Style(style.hoverFillOn(!busy, theme.FillTertiary))
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if btn.Clicked() && !busy {
 		on()
@@ -762,7 +762,7 @@ func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 		txt := ui.Text(label).Style(style.FontSize(theme.TextSM))
 		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		txt.Style(style.TextColor(hoverInk(rest, on)))
+		txt.Style(style.hoverInk(rest, on))
 		if active {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.Style(style.FontWeight(600))

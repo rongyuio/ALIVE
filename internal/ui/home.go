@@ -1654,7 +1654,7 @@ func (a *App) platformTabs() {
 					if idx == selected {
 						rest, on = theme.AccentText, theme.AccentText
 					}
-					col := hoverInk(rest, on)
+					ink := hoverInk(rest, on)
 					tab.Children(func() {
 
 						switch t.id {
@@ -1664,10 +1664,10 @@ func (a *App) platformTabs() {
 							if idx == selected {
 								ico = iconStarFilled
 							}
-							ui.Icon(ico).Style(s.FontSize(14)).Style(s.TextColor(col))
+							ui.Icon(ico).Style(s.FontSize(14)).Style(ink)
 							return
 						}
-						txt := ui.Text(t.label).Style(s.FontSize(theme.TextSM)).Style(s.TextColor(col))
+						txt := ui.Text(t.label).Style(s.FontSize(theme.TextSM)).Style(ink)
 						if idx == selected {
 							txt.Style(s.FontWeight(600))
 						} else {
@@ -1748,7 +1748,7 @@ func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
 				col = theme.TextPrimary
 			}
 		}
-		ui.Icon(ico).Style(s.FontSize(16)).Style(s.TextColor(col))
+		ui.Icon(ico).Style(s.FontSize(16)).Style(col)
 		pressDim(down, theme.RadiusFull)
 	})
 }

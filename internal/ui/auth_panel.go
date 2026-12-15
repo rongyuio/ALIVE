@@ -111,7 +111,7 @@ func (a *App) authButton() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if st.LoggedIn && st.Avatar != "" {
 			if src := images.Avatar(st.Avatar); src != nil {
-				ui.Image(src).Fit(ui.Cover).Style(s.Width(dia), s.Height(dia), s.Radius(dia/2))
+				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Width(dia), s.Height(dia), s.Radius(dia/2))
 				return
 			}
 		}
@@ -173,7 +173,7 @@ func (a *App) authScanPanel(auth live.Authenticator, st live.AuthState, key stri
 		ui.Box().Style(s.Width(authQRSize), s.Height(authQRSize), s.Radius(theme.RadiusMD), s.Background(theme.White), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if qr != nil {
-				ui.Image(qr).Fit(ui.Contain).Style(s.Width(authQRSize-20), s.Height(authQRSize-20))
+				ui.Image(images.At(qr)).Fit(ui.Contain).Style(s.Width(authQRSize-20), s.Height(authQRSize-20))
 				return
 			}
 			ui.Icon(iconQRCode).Style(s.FontSize(30), s.TextColor(theme.AuthQrIconInk))
@@ -198,7 +198,7 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 	ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			if src := images.Avatar(st.Avatar); src != nil {
-				ui.Image(src).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(18))
+				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(18))
 			} else {
 				ui.Box().Style(s.Width(36), s.Height(36), s.Radius(18), s.Background(theme.FillTertiary), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					ui.Icon(iconUser).Style(s.FontSize(20), s.TextColor(theme.TextSecondary))
@@ -214,7 +214,7 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 		logout := ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 10, 0, 10), s.Gap(6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("退出登录")
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		logout.Style(s.Background(hoverFillRest(theme.FillTertiary, theme.FillSecondary)))
+		logout.Style(s.hoverFillRest(theme.FillTertiary, theme.FillSecondary))
 		// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		logout.OnClick(func() {
 			auth.Logout()
@@ -233,7 +233,7 @@ func (a *App) authRetry(auth live.Authenticator) {
 	btn := ui.Row().Style(s.Height(30), s.Width(s.Fill), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("重新获取")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.Background(hoverFill(theme.FillSecondary)))
+	btn.Style(s.hoverFill(theme.FillSecondary))
 	btn.OnClick(func() {
 		auth.RefreshQRCode()
 	})

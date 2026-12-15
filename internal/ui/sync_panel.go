@@ -102,7 +102,7 @@ func (a *App) syncHeader() {
 		close := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.FillQuaternary), s.Cursor(s.CursorPointer)).Label("关闭")
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		close.Style(s.Background(hoverFill(theme.FillTertiary)))
+		close.Style(s.hoverFill(theme.FillTertiary))
 		// TODO(mygo 1.0): this handler changes a.SyncOpen, a.SyncPlan, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		close.OnClick(func() {
 			a.SyncOpen = false
@@ -112,7 +112,7 @@ func (a *App) syncHeader() {
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			col := hoverInk(theme.TextTertiary, theme.TextPrimary)
 			// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(iconX).Style(s.FontSize(16), s.TextColor(col))
+			ui.Icon(iconX).Style(s.FontSize(16), col)
 		})
 	})
 }
@@ -199,9 +199,9 @@ func (a *App) syncTab(t syncTabItem, w float32, active bool) {
 		col := hoverInk(rest, on)
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(t.ico).Style(s.FontSize(syncTabIcoW), s.TextColor(col))
+			ui.Icon(t.ico).Style(s.FontSize(syncTabIcoW), col)
 			// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			txt := ui.Text(t.label).Style(s.FontSize(theme.TextXS), s.TextColor(col))
+			txt := ui.Text(t.label).Style(s.FontSize(theme.TextXS), col)
 			if active {
 				// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 				txt.Style(s.FontWeight(600))
@@ -365,7 +365,7 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(s.Background(hoverFillRest(restBg, hoverBg)))
+		btn.Style(s.hoverFillRest(restBg, hoverBg))
 		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
 		btn.Style(s.Cursor(s.CursorPointer))
 		if !primary {
@@ -404,16 +404,16 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 			switch {
 			case stoppable:
 				// 方块停止图标：告诉用户这一下是按下去停，不是再转一圈。
-				ui.Icon(iconStop).Style(s.FontSize(13), s.TextColor(col))
+				ui.Icon(iconStop).Style(s.FontSize(13), col)
 			case mine:
 				// 跑着的时候图标转起来，兼作进度提示
 				// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 				// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-				ui.Icon(iconSync).Style(s.FontSize(14), s.TextColor(col)).Style(s.Rotate(btn.Loop("sync-btn-spin", theme.SpinPeriod, ui.Linear) * 360))
+				ui.Icon(iconSync).Style(s.FontSize(14), col).Style(s.Rotate(btn.Loop("sync-btn-spin", theme.SpinPeriod, ui.Linear) * 360))
 			default:
-				ui.Icon(ico).Style(s.FontSize(14), s.TextColor(col))
+				ui.Icon(ico).Style(s.FontSize(14), col)
 			}
-			ui.Text(text).Style(s.FontSize(theme.TextXS), s.FontWeight(600), s.TextColor(col))
+			ui.Text(text).Style(s.FontSize(theme.TextXS), s.FontWeight(600), col)
 		})
 	})
 }

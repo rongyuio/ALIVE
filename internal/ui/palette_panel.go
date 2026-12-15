@@ -35,7 +35,7 @@ func (a *App) paletteButton() {
 		if a.PaletteOpen || hovered {
 			col = theme.TextPrimary
 		}
-		ui.Icon(iconPalette).Style(s.FontSize(18), s.TextColor(col))
+		ui.Icon(iconPalette).Style(s.FontSize(18), col)
 
 		// 小色点：用 1.5px 的地面色描边充当 box-shadow 的那圈隔离
 		ui.Box().Style(s.Position(s.Absolute), s.Right(9), s.Bottom(8), s.Width(6), s.Height(6), s.Radius(theme.RadiusFull), s.Background(theme.Accent), s.BorderWidth(1.5), s.BorderColor(theme.BgPrimary))
@@ -150,7 +150,7 @@ func (a *App) themeModeButton() {
 	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.Background(hoverFillRest(theme.FillQuaternary, theme.FillTertiary)))
+	btn.Style(s.hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
 	// TODO(mygo 1.0): this handler changes a.ThemeMode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
 		a.ThemeMode = themeModeNext(a.ThemeMode)
@@ -162,7 +162,7 @@ func (a *App) themeModeButton() {
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		col := hoverInk(theme.TextSecondary, theme.TextPrimary)
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(icon).Style(s.FontSize(15), s.TextColor(col))
+		ui.Icon(icon).Style(s.FontSize(15), col)
 	})
 }
 
@@ -203,7 +203,7 @@ func (a *App) paletteItem(p *theme.Palette) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		item.Style(s.BorderColor(theme.BorderStrong)).Style(s.Background(hoverFillRest(theme.FillQuaternary, theme.FillTertiary)))
+		item.Style(s.BorderColor(theme.BorderStrong)).Style(s.hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
 	}
 	// TODO(mygo 1.0): this handler changes a.PaletteID, a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	item.OnClick(func() {

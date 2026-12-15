@@ -324,7 +324,7 @@ func (a *App) categorySearch() {
 			clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空分区搜索")
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			clear.Style(style.Background(hoverFill(theme.FillTertiary)))
+			clear.Style(style.hoverFill(theme.FillTertiary))
 			// TODO(mygo 1.0): this handler changes a.CategoryQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			clear.OnClick(func() {
 				// 清空后焦点还给输入框，保持展开
@@ -335,7 +335,7 @@ func (a *App) categorySearch() {
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				col := hoverInk(theme.TextTertiary, theme.TextPrimary)
 				// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(col))
+				ui.Icon(iconX).Style(style.FontSize(12), col)
 			})
 		}
 
@@ -489,7 +489,7 @@ func (a *App) categorySearchItem(i int, h categoryHit) {
 	// 键盘 ↑↓ 刚改好的选中项覆盖掉。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	row.Style(style.Background(hoverFillRestOn(!active, rest, theme.FillSecondary)))
+	row.Style(style.hoverFillRestOn(!active, rest, theme.FillSecondary))
 	// TODO(mygo 1.0): this handler changes a.CategoryHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
 		a.CategoryHit = i
@@ -586,7 +586,7 @@ func (a *App) moreButton(row ui.Element) {
 	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(4), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("更多分区")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverFill(theme.FillTertiary)))
+	btn.Style(style.hoverFill(theme.FillTertiary))
 	if a.MoreOpen {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Style(style.Background(theme.AccentSoft))
@@ -607,10 +607,10 @@ func (a *App) moreButton(row ui.Element) {
 
 	btn.Children(func() {
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("全部").Style(style.FontSize(theme.TextSM), style.FontWeight(500), style.TextColor(col))
+		ui.Text("全部").Style(style.FontSize(theme.TextSM), style.FontWeight(500), col)
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ui.Icon(iconChevron).Style(style.FontSize(12), style.TextColor(col)).Style(style.Rotate(angle))
+		ui.Icon(iconChevron).Style(style.FontSize(12), col).Style(style.Rotate(angle))
 	})
 
 	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.MoreOpen in a *ui.Signal and pass it
@@ -682,7 +682,7 @@ func (a *App) morePanelItem(i int, name string) {
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		item.Style(style.Background(hoverFill(theme.FillQuaternary)))
+		item.Style(style.hoverFill(theme.FillQuaternary))
 	}
 	item.OnClick(func() {
 		a.selectCategory(i)
@@ -696,7 +696,7 @@ func (a *App) morePanelItem(i int, name string) {
 		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		txt.Style(style.FontWeight(500)).Style(style.TextColor(hoverInk(rest, on)))
+		txt.Style(style.FontWeight(500)).Style(style.hoverInk(rest, on))
 		if active {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.Style(style.FontWeight(600))
@@ -717,7 +717,7 @@ func (a *App) subscribeButton() {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(style.Background(hoverFill(theme.AccentSoft))).Style(style.BorderWidth(1), style.BorderColor(hoverInk(theme.BorderFunctional, theme.AccentInk)))
+		btn.Style(style.hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), style.hoverInk(theme.BorderFunctional, theme.AccentInk))
 	}
 	btn.OnClick(func() {
 		a.toggleSubscribe()
@@ -732,8 +732,8 @@ func (a *App) subscribeButton() {
 		ico, label = iconCheck, "已订阅"
 	}
 	btn.Children(func() {
-		ui.Icon(ico).Style(style.FontSize(13), style.TextColor(col))
-		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
+		ui.Icon(ico).Style(style.FontSize(13), col)
+		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(600), col)
 	})
 }
 

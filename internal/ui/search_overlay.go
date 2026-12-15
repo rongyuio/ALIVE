@@ -95,7 +95,7 @@ func (a *App) searchButton() {
 		case hovered:
 			col = theme.TextPrimary
 		}
-		ui.Icon(iconSearch).Style(style.FontSize(18), style.TextColor(col))
+		ui.Icon(iconSearch).Style(style.FontSize(18), col)
 	})
 
 	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.SearchOpen in a *ui.Signal and pass it
@@ -160,7 +160,7 @@ func (a *App) searchPopover() {
 			clear := ui.Box().Style(style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空搜索")
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			clear.Style(style.Background(hoverFill(theme.FillTertiary)))
+			clear.Style(style.hoverFill(theme.FillTertiary))
 			// TODO(mygo 1.0): this handler changes a.SearchQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			clear.OnClick(func() {
 				a.SearchQuery = ""
@@ -169,7 +169,7 @@ func (a *App) searchPopover() {
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				col := hoverInk(theme.TextTertiary, theme.TextPrimary)
 				// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(col))
+				ui.Icon(iconX).Style(style.FontSize(12), col)
 			})
 		}
 	})
@@ -244,7 +244,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	// ↑↓ 刚选中的项覆盖掉——用户看到的是「按 ↑↓ 没反应，挪开鼠标又好了」。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	row.Style(style.Background(hoverFillRestOn(!active, rest, theme.FillSecondary)))
+	row.Style(style.hoverFillRestOn(!active, rest, theme.FillSecondary))
 	// TODO(mygo 1.0): this handler changes a.SearchHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
 		a.SearchHit = i
