@@ -8,6 +8,7 @@ package theme
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,40 +18,40 @@ import (
 // 这里不再写十六进制：一份颜色只能有一个来源，否则两套说法迟早对不上。
 var (
 	// 窗口地面 / 卡片、顶栏、浮层底 / 封面占位、更深一档 / 弹层
-	BgPrimary, BgSecondary, BgTertiary, BgElevated ui.Color
+	BgPrimary, BgSecondary, BgTertiary, BgElevated s.Color
 	// 顶栏里那类「装一排控件」的托盘：地和卡片的正中间，比地高、比卡片低。
-	SurfaceChrome ui.Color
+	SurfaceChrome s.Color
 	// 填充四档，从最浅到最深
-	FillQuaternary, FillTertiary, FillSecondary, HoverBg ui.Color
+	FillQuaternary, FillTertiary, FillSecondary, HoverBg s.Color
 
 	// 文字四档：正文 / 次级 / 三级 / 元数据
-	TextPrimary, TextSecondary, TextTertiary, TextMeta ui.Color
+	TextPrimary, TextSecondary, TextTertiary, TextMeta s.Color
 
 	// 强调色：填充、悬停、按下、上面的字、当字用、当线条用
-	Accent, AccentHover, AccentActive, AccentText ui.Color
-	AccentInk, AccentLine                         ui.Color
-	AccentSoft, AccentSofter, AccentGlow          ui.Color
+	Accent, AccentHover, AccentActive, AccentText s.Color
+	AccentInk, AccentLine                         s.Color
+	AccentSoft, AccentSofter, AccentGlow          s.Color
 	// AccentOnInk 是强调色压在灵动岛的墨底上那一版。
 	//
 	// 前两支都对 FillSecondary 推导：浅色主题里它们被压深去当字/当线，压到墨底上
 	// 就什么都不剩。环要像光，就得有一支只对墨底负责的颜色。
-	AccentOnInk ui.Color
+	AccentOnInk s.Color
 
 	// 描边与分隔。BorderFunctional 是可点控件的形状边界，对卡片 ≥3:1；
 	// 公共 Border 只管分隔和浮层，不承担"这里能点"。
-	Border, BorderStrong, BorderFunctional, Separator ui.Color
+	Border, BorderStrong, BorderFunctional, Separator s.Color
 )
 
 // 状态色三支：fill 用于点、底色和低透明度叠加；ink 用于文字和图标；
 // line 用于边框、指示器。成功 / 危险由 Apply 按当前配色写入——色相是语义，
 // 明度跟着日夜和配色推导。在线绿是固定值，日夜同一支。
 var (
-	StatusOnline, StatusOnlineInk, StatusOnlineLine ui.Color
-	Success, SuccessInk, SuccessLine                ui.Color
-	Danger, DangerInk, DangerLine                   ui.Color
+	StatusOnline, StatusOnlineInk, StatusOnlineLine s.Color
+	Success, SuccessInk, SuccessLine                s.Color
+	Danger, DangerInk, DangerLine                   s.Color
 
 	// 离线态的点：无彩色，明度跟着文字元数据走。
-	StatusOffline ui.Color
+	StatusOffline s.Color
 )
 
 func init() { Apply(Palettes[0].ID) }
@@ -60,53 +61,53 @@ func init() { Apply(Palettes[0].ID) }
 // 这几支不随配色变：白色是压在画面上的墨，岛底是恒定的暗面。
 var (
 	// 封面上的人数胶囊：rgba(8,9,11,.78)
-	OverlayInk = ui.RGBA(8, 9, 11, 0.78)
+	OverlayInk = s.RGBA(8, 9, 11, 0.78)
 	// OverlayInkStrong 是封面上关注键悬停时更深的一档：rgba(8,9,11,.90)。
-	OverlayInkStrong = ui.RGBA(8, 9, 11, 0.90)
+	OverlayInkStrong = s.RGBA(8, 9, 11, 0.90)
 	// IslandInk 是灵动岛的底：纯黑，不跟配色走。
 	//
 	// 参照物是手机的屏幕挖孔——它永远比界面暗，因为它是硬件，不是卡片。
 	// 岛一旦跟着配色变浅，浅色主题里它就只是一块白底上的白片，只能靠描边
 	// 和半透明的「流光」找存在感；那两种都试过，最后都读成脏边。
 	// 黑底一铺，问题消失：字是亮的、环是亮的、影子有地方落。
-	IslandInk = ui.RGB(6, 7, 9)
+	IslandInk = s.RGB(6, 7, 9)
 	// IslandTopLight 是墨岛顶部那 1px 受光边。岛不跟配色走，所以这条高光
 	// 也不能借 TopLight——浅色主题里那是一道极淡的墨线，压在黑底上看不见。
-	IslandTopLight = ui.RGBA(255, 255, 255, 0.06)
+	IslandTopLight = s.RGBA(255, 255, 255, 0.06)
 	// IslandHover 是岛上整块热区 hover 时的提亮层。岛是恒定黑底，不跟配色走；
 	// 值刚好和 IslandTopLight 一样，但语义是「指针经过」而不是「顶部受光」。
-	IslandHover = ui.RGBA(255, 255, 255, 0.06)
+	IslandHover = s.RGBA(255, 255, 255, 0.06)
 	// White / Black 是不跟配色走的纯色基座：白底控件、色块棋盘格、滑杆拇指、
 	// 视频舞台的黑底都取它们；要半透明就在调用点用 .Alpha() 叠一层。
-	White = ui.RGB(255, 255, 255)
-	Black = ui.RGB(0, 0, 0)
+	White = s.RGB(255, 255, 255)
+	Black = s.RGB(0, 0, 0)
 	// 白色文字描边 / 高光
-	White90 = ui.RGBA(255, 255, 255, 0.90)
-	White94 = ui.RGBA(255, 255, 255, 0.94)
-	White12 = ui.RGBA(255, 255, 255, 0.12)
+	White90 = s.RGBA(255, 255, 255, 0.90)
+	White94 = s.RGBA(255, 255, 255, 0.94)
+	White12 = s.RGBA(255, 255, 255, 0.12)
 	// DanmuStrokeInk 是新用户弹幕的默认描边色：#444，压在任意字色后面当一圈灰边。
-	DanmuStrokeInk = ui.RGB(68, 68, 68)
+	DanmuStrokeInk = s.RGB(68, 68, 68)
 	// AuthQrIconInk 是登录二维码占位图标的灰。#7a7e88 压在固定的白底卡片上。
-	AuthQrIconInk = ui.RGB(122, 126, 136)
+	AuthQrIconInk = s.RGB(122, 126, 136)
 	// ColorCardInk 是压在平台品牌色上的深字：#2d3138。
 	//
 	// 醒目留言的底色由平台下发，从 #EDF5FF 这种近白到高额档的红金都有，
 	// 字色只能按底色的对比度取（InkOn）。浅底这一档就落在这里——平台网页端
 	// 在这种浅色卡上写的也是 #333 一档的深墨，不是白字。
-	ColorCardInk = ui.RGB(45, 49, 56)
+	ColorCardInk = s.RGB(45, 49, 56)
 )
 
 // HexColor 把平台下发的 "#rrggbb" 解析成颜色。
 //
 // 弹幕字色、醒目留言底色、粉丝牌配色、配色面板的预览带都是运行时的字符串，
 // 做不成常量令牌；解析这一步住在 theme 里，internal/ui 就只剩「取令牌」。
-func HexColor(hex string) ui.Color { return ui.Hex(hex) }
+func HexColor(hex string) s.Color { return s.Hex(hex) }
 
 // InkOn 返回压在地色 bg 上的字色：在深墨和白之间取对比度高的那支。
 //
 // 醒目留言的底色是平台下发的，白字压近白底就是白底白字——上一版 SC 行
 // 看不清，就是因为字色写死了白。
-func InkOn(bg ui.Color) ui.Color {
+func InkOn(bg s.Color) s.Color {
 	if wcag(bg, White) >= wcag(bg, ColorCardInk) {
 		return White
 	}
@@ -117,7 +118,7 @@ func InkOn(bg ui.Color) ui.Color {
 //
 // 只收 CSS 字符串的接口（mygo.WindowOptions.BackgroundColor 就是这种）在这里
 // 取色，internal/ui 就不必自己拼十六进制、也不会重新写出一份颜色字面量。
-func HexOf(c ui.Color) string { return hexOf(c) }
+func HexOf(c s.Color) string { return hexOf(c) }
 
 // ---------------------------------------------------------------- 压在画面上的墨
 
@@ -126,35 +127,35 @@ func HexOf(c ui.Color) string { return hexOf(c) }
 // 和 Palette 无关，所以不参加对比度审计里那些随配色变的组合。
 var (
 	// 面板底：rgba(17,20,28,.88)，减少透明时的实色退路
-	MediaPanel = ui.RGBA(17, 20, 28, 0.88)
+	MediaPanel = s.RGBA(17, 20, 28, 0.88)
 	// 玻璃面板的 tint：比实色轻一档，模糊才看得见
-	MediaPanelTint = ui.RGBA(17, 20, 28, 0.76)
+	MediaPanelTint = s.RGBA(17, 20, 28, 0.76)
 	// 面板里的一行：0.05 底 + 0.08 描边
-	MediaRow     = ui.RGBA(255, 255, 255, 0.05)
-	MediaRowLine = ui.RGBA(255, 255, 255, 0.08)
+	MediaRow     = s.RGBA(255, 255, 255, 0.05)
+	MediaRowLine = s.RGBA(255, 255, 255, 0.08)
 	// 发丝线 / 分隔
-	MediaHair = ui.RGBA(255, 255, 255, 0.12)
+	MediaHair = s.RGBA(255, 255, 255, 0.12)
 	// 浮在画面上的阴影：小浮层 / 控制条。
 	// 之前 0.35 / 0.40 / 0.70 三个值混着用，还把一个"压暗"的令牌当阴影色。
-	MediaShadow       = ui.RGBA(0, 0, 0, 0.35)
-	MediaShadowStrong = ui.RGBA(0, 0, 0, 0.70)
+	MediaShadow       = s.RGBA(0, 0, 0, 0.35)
+	MediaShadowStrong = s.RGBA(0, 0, 0, 0.70)
 	// 滑杆轨道、未选中的滑块
-	MediaTrack = ui.RGBA(255, 255, 255, 0.15)
+	MediaTrack = s.RGBA(255, 255, 255, 0.15)
 	// 面板上的字：主 / 正文 / 次 / 极弱。
 	// 之前这里有 0.86、0.85、0.82、0.68、0.60、0.40、0.35 七个值，
 	// 相差不到 3% 的透明度分不出层级，只是各自的随手数。
-	MediaText       = ui.RGBA(255, 255, 255, 0.92)
-	MediaTextBody   = ui.RGBA(255, 255, 255, 0.85)
-	MediaTextDim    = ui.RGBA(255, 255, 255, 0.70)
-	MediaTextFaint  = ui.RGBA(255, 255, 255, 0.45)
-	MediaTrackFill  = ui.RGBA(255, 255, 255, 0.26)
-	MediaHairStrong = ui.RGBA(255, 255, 255, 0.24)
-	MediaScrimSoft  = ui.RGBA(0, 0, 0, 0.22)
+	MediaText       = s.RGBA(255, 255, 255, 0.92)
+	MediaTextBody   = s.RGBA(255, 255, 255, 0.85)
+	MediaTextDim    = s.RGBA(255, 255, 255, 0.70)
+	MediaTextFaint  = s.RGBA(255, 255, 255, 0.45)
+	MediaTrackFill  = s.RGBA(255, 255, 255, 0.26)
+	MediaHairStrong = s.RGBA(255, 255, 255, 0.24)
+	MediaScrimSoft  = s.RGBA(0, 0, 0, 0.22)
 	// 墨底上的状态色：SuccessInk / DangerInk 是对卡片底推导的，浅色主题
 	// 里被压深到接近黑，放到通知的深墨底上就没了对比。通知跨表面，图标
 	// 色取深色主题那两支，固定不跟配色走。
-	MediaSuccessInk = ui.RGB(0x61, 0xbd, 0x67)
-	MediaDangerInk  = ui.RGB(0xdd, 0x52, 0x30)
+	MediaSuccessInk = s.RGB(0x61, 0xbd, 0x67)
+	MediaDangerInk  = s.RGB(0xdd, 0x52, 0x30)
 
 	// 黑边区的模糊底。数值不是估的，是 2026-11-23 从 B 站播放器 bundle 里
 	// 读出来的（room-player.prod.min.js 的 capture-video-bg、H5 的
@@ -167,51 +168,51 @@ var (
 	// 35 是 CSS 像素的绝对值，不随窗口伸缩——B 站也没让它伸缩。
 	MediaBackdropBlur     float32 = 35
 	MediaBackdropOverscan float32 = 0.2 // 四周各外扩 20%，抵消模糊吸进来的透明边
-	MediaBackdropScrim            = ui.RGBA(0, 0, 0, 0.5)
+	MediaBackdropScrim            = s.RGBA(0, 0, 0, 0.5)
 	// MediaBackdropMinBar 是「值得画」的最小黑边：比它窄的多半是 16:9 在
 	// 非整像素窗口下的取整余量，为 1–2 DIP 开一层全屏模糊不值。
 	MediaBackdropMinBar float32 = 2
 	// MediaScrimTile 是观测墙格子底部信息条的压暗层：0.66 才压得住
 	// 亮场景的直播画面，同时不把整块画面盖死。
-	MediaScrimTile = ui.RGBA(6, 7, 9, 0.66)
+	MediaScrimTile = s.RGBA(6, 7, 9, 0.66)
 	// 控制条 / 小窗控制条的半透明底：rgba(9,10,12,.62)。
-	MediaBarBg = ui.RGBA(9, 10, 12, 0.62)
+	MediaBarBg = s.RGBA(9, 10, 12, 0.62)
 	// 播放器状态层（加载 / 出错 / 未开播）铺满舞台的压暗底：rgba(6,7,9,.82)。
-	MediaOverlayScrim = ui.RGBA(6, 7, 9, 0.82)
+	MediaOverlayScrim = s.RGBA(6, 7, 9, 0.82)
 	// 全屏顶栏返回圆钮的底色，悬停再深一档。
-	MediaCapsuleBg      = ui.RGBA(10, 10, 12, 0.62)
-	MediaCapsuleBgHover = ui.RGBA(10, 10, 12, 0.72)
+	MediaCapsuleBg      = s.RGBA(10, 10, 12, 0.62)
+	MediaCapsuleBgHover = s.RGBA(10, 10, 12, 0.72)
 	// 数据同步模态的遮罩底：rgba(4,5,7,.72)。
-	MediaModalScrim = ui.RGBA(4, 5, 7, 0.72)
+	MediaModalScrim = s.RGBA(4, 5, 7, 0.72)
 	// 状态层白色主按钮上的深色图标与文字：近墨的 #0b0c08。
-	MediaOverlayBtnInk = ui.RGB(0x0b, 0x0c, 0x08)
+	MediaOverlayBtnInk = s.RGB(0x0b, 0x0c, 0x08)
 	// 状态层白色主按钮悬停时的浅灰底：#f1f1f1。
-	MediaOverlayBtnHover = ui.RGB(0xf1, 0xf1, 0xf1)
+	MediaOverlayBtnHover = s.RGB(0xf1, 0xf1, 0xf1)
 	// 弹幕设置开关打开时、强调色底上的深色拇指：#1a1a1a。
 	// 全屏窗口按钮里的关闭键悬停红，取 Win11 自己的 #c42b1c。
-	MediaCaptionClose = ui.RGB(0xc4, 0x2b, 0x1c)
+	MediaCaptionClose = s.RGB(0xc4, 0x2b, 0x1c)
 	// 平台品牌色只用于观测墙的平台胶囊，不随主题变。胶囊上的字统一用
 	// IslandInk：四个品牌色配深色字的对比度都比白字高。
-	BrandBilibili = ui.RGB(0xFB, 0x72, 0x99)
-	BrandDouyu    = ui.RGB(0xFF, 0x6A, 0x00)
-	BrandHuya     = ui.RGB(0xFF, 0xB3, 0x00)
-	BrandDouyin   = ui.RGB(0xFE, 0x2C, 0x55)
+	BrandBilibili = s.RGB(0xFB, 0x72, 0x99)
+	BrandDouyu    = s.RGB(0xFF, 0x6A, 0x00)
+	BrandHuya     = s.RGB(0xFF, 0xB3, 0x00)
+	BrandDouyin   = s.RGB(0xFE, 0x2C, 0x55)
 )
 
 // ---------------------------------------------------------------- 半透明叠加
 
 var (
 	// 平涂表面顶部那 1px 受光边：切换配色时由 Apply 按明暗换成合适的值。
-	TopLight ui.Color
+	TopLight s.Color
 
 	// 阴影阶梯：两级一层——大而散的环境光 + 小而实的接触影。
 	//
 	// 单层阴影只能选"浮不起来"或"像贴纸"：0 22 56 -22 这样的散影在白底上
 	// 几乎看不见，压重了又没有接触感。Apple 的影子一直是两层。
 	// ShadowPanel 是下拉和气泡，ShadowModal 是面板、登录层和灵动岛。
-	ShadowPanel   ui.Color
-	ShadowModal   ui.Color
-	ShadowContact ui.Color
+	ShadowPanel   s.Color
+	ShadowModal   s.Color
+	ShadowContact s.Color
 )
 
 // ---------------------------------------------------------------- 尺度
