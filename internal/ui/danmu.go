@@ -575,7 +575,7 @@ func (a *App) danmuLayer() {
 				// 弹幕走到左边缘时尾巴还在画面里、整条先被丢掉。
 				rs.setWeight(danmuFlyWeight)
 				if rs.hasEmote {
-					tw = ui.ShapeRichText(rs.spans, style.Of(style.FontSize(a.DanmuFont)), 0).Width
+					tw = ui.ShapeRichText(rs.spans, s.Of(s.FontSize(a.DanmuFont)), 0).Width
 				} else {
 					tw = textWidth(d.Text, a.DanmuFont, danmuFlyWeight)
 				}

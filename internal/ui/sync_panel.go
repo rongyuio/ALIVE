@@ -175,8 +175,10 @@ func (a *App) syncTabs() {
 // 或旧预览跟着串页。
 func (a *App) syncTab(t syncTabItem, w float32, active bool) {
 	tab := ui.Box().Style(s.Width(w), s.Height(syncTabH), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(t.label)
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if tab.Clicked() && !active {
+	tab.OnClick(func() {
+		if t.id == a.SyncTab {
+			return
+		}
 		a.SyncTab = t.id
 		a.SyncNotice = ""
 		a.SyncError = ""
@@ -185,7 +187,7 @@ func (a *App) syncTab(t syncTabItem, w float32, active bool) {
 		if t.id == "diag" {
 			a.DiagGroups, a.DiagEmpty = diagnosticGroups()
 		}
-	}
+	})
 
 	tab.Children(func() {
 		rest, on := theme.TextTertiary, theme.TextPrimary

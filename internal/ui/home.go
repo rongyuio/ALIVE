@@ -214,7 +214,10 @@ type App struct {
 	// 新弹幕把底推上来，用户上滑就脱离、滑回底部又跟上，视口变高变矮也不用
 	// 谁来重新钉 Y。行的身份是每条弹幕的序号（danmuLine.Seq）。
 	panelList *ui.ListElement[danmuLine, uint64]
-	panelSeen int
+	// panelOpenSig / panelWidthSig 是弹幕面板开关与宽度的可观察版本，见 danmu_panel.go。
+	panelOpenSig  *ui.Signal[bool]
+	panelWidthSig *ui.Signal[float32]
+	panelSeen     int
 	// panelMark 是上次结算时日志里最后一条的身份。日志满 danmuLogMax 后
 	// 长度恒定，只有回看「上次看到哪一条」才能数出新弹幕（见 panelNewDanmu）。
 	panelMark    panelLineMark
@@ -324,6 +327,8 @@ type App struct {
 	flags appFlags
 	// catQuerySig 是 CategoryQuery 的可观察版本，见 openflag.go。
 	catQuerySig *ui.Signal[string]
+	// searchQuerySig 是 SearchQuery 的可观察版本，见 openflag.go。
+	searchQuerySig *ui.Signal[string]
 
 	// toastExpanded 是通知堆叠是否展开：指针进入或焦点落在其中任一条上时
 	// 展开，离开收起。1.0 里它必须是信号——堆叠的偏移由它算。

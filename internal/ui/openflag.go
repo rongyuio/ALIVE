@@ -82,3 +82,19 @@ func (a *App) setCategoryQuery(q string) {
 		a.catQuerySig.Set(q)
 	}
 }
+
+// searchQuery 是顶栏搜索词的门面：字段给请求与判定读，信号给输入框和
+// 「有词才给清空键」这一类界面跟随。写口只有 setSearchQuery。
+func (a *App) ensureSearchQuery() *ui.Signal[string] {
+	if a.searchQuerySig == nil {
+		a.searchQuerySig = ui.NewSignal(a.SearchQuery)
+	}
+	return a.searchQuerySig
+}
+
+func (a *App) setSearchQuery(q string) {
+	a.SearchQuery = q
+	if a.searchQuerySig != nil {
+		a.searchQuerySig.Set(q)
+	}
+}

@@ -17,7 +17,7 @@ func TestColorPlaneKeepsHSVAtZeroValue(t *testing.T) {
 	want := rgbToHSV(value).h
 
 	// 元素不必挂到树上：控件在构造时就建好了子树，tester 找得到。
-	view := func() { danmuColorView(&value) }
+	view := func() { danmuColorView(&value, func() {}) }
 	tt := ui.NewTesterWith(view, 420, 620,
 		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 

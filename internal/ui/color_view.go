@@ -15,118 +15,149 @@ import (
 
 // danmuColorView 是弹幕设置里的取色面板：饱和度/明度平面、色相条、
 // 不透明度条、RGBA/HSBA/HSLA 切换、复制菜单，以及 R/G/B（或 H/S/B、H/S/L）、
-// 十六进制、A 五格输入。返回元素和本帧的变更标记。
-func danmuColorView(value *style.Color) (ui.Element, *bool) {
+// 十六进制、A 五格输入。
+//
+// 1.0 的视图只建一次，所以拖动、格式、每个输入格的草稿全都活在信号里：
+// 平面用 OnPointer 收按下/移动/抬起，画的部分读信号；输入格改完调 onChange
+// 让调用方标脏落盘。
+//
+// HSV 才是拖动期间的权威，RGB 只是它的投影：平面拖到底边（v=0）或左上角
+// （s=0）时 8 位 RGB 里既没有色相也没有饱和度，每次 set 都反推一遍会把它们
+// 抹成 0，拖回来就变成红色、色相条跟着跳。见 TestColorPlaneKeepsHSVAtZeroValue。
+func danmuColorView(value *style.Color, onChange func()) ui.Element {
 	c := ui.Current()
-	changed := new(bool)
 	t := c.Theme()
-	// TODO(mygo 1.0): .Width(t.Space(64)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	out := ui.Column().Style(style.Width(t.Space(64)), style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.Gap(t.Space(2))).Role(ui.RoleGroup)
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	st := ui.Local(out, "danmu-color-view", func() colorViewState {
-		return colorViewState{hsv: rgbToHSV(*value), last: *value}
-	})
-	if st.last != *value {
-		st.hsv = rgbToHSV(*value)
-		st.last = *value
+
+	hsv := ui.NewSignal(rgbToHSV(*value))
+	format := ui.NewSignal(0)
+
+	out := ui.Column().
+		Style(style.Width(t.Space(64)), style.MaxWidth(style.Percent(100)),
+			style.MinWidth(0), style.Gap(t.Space(2))).
+		Role(ui.RoleGroup)
+
+	// 五格输入各一枚草稿：聚焦期间草稿归用户，失焦后回到颜色本身。
+	var drafts [5]*ui.Signal[string]
+	for i := range drafts {
+		drafts[i] = ui.NewSignal("")
 	}
-	// set 只写颜色，不回头重算 HSV：平面拖到底边（v=0）或左上角（s=0）时
-	// 8 位 RGB 里既没有色相也没有饱和度，重算会把它们抹成 0，拖回来就变成
-	// 红色、色相条跟着跳回红色。拖动期间 HSV 才是权威，RGB 只是它的投影。
-	// 颜色从外面变（输入格、父级状态）时由下面两处重新喂：
-	//   - st.last != *value：外部改的值，构建开头重算；
-	//   - 输入格自己调 set：那是 RGB/HEX 说了算，见下面的 field。
+	syncDrafts := func() {
+		f := format.Peek()
+		for i := range drafts {
+			drafts[i].Set(colorFieldText(*value, f, i))
+		}
+	}
+	syncDrafts()
+
 	set := func(next style.Color) {
 		if next != *value {
 			*value = next
-			*changed = true
+			onChange()
 		}
-		st.last = *value
+		syncDrafts()
 	}
 
 	out.Children(func() {
-		// 饱和度 / 明度平面。
-		// TODO(mygo 1.0): .Height(t.Space(40)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		plane := ui.Box().Style(style.Width(style.Fill), style.Height(t.Space(40)), style.Radius(t.Radius), style.Cursor(style.CursorCrosshair)).Focusable().FocusRing(false).Role(ui.RoleSlider).Label("饱和度与明度")
+		// ---- 饱和度 / 明度平面 ----
+		plane := ui.Box().
+			Style(style.Width(style.Fill), style.Height(t.Space(40)), style.Radius(t.Radius),
+				style.Cursor(style.CursorCrosshair), style.Overflow(style.Clip)).
+			Focusable().FocusRing(false).Role(ui.RoleSlider).Label("饱和度与明度")
 
-		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-		_, _, held := plane.Dragged()
-		var knob ui.Element
-		plane.Children(func() {
-			knob = ui.Box().Key("thumb").Style(style.Position(style.Absolute))
-			_, _, knobHeld := knob.Dragged()
-			held = held || knobHeld
-		})
-		target := float32(0)
-		// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
-		if held && !plane.IsDisabled() {
-			target = 1
+		held := ui.NewSignal(false)
+		// 按下即定位，移动即跟随；X/Y 是元素自己盒子里的坐标，不用再问布局。
+		apply := func(ev ui.PointerEvent) {
+			box := plane.LayoutBounds()
+			if box.W <= 0 || box.H <= 0 {
+				return
+			}
+			x := hsv.Peek()
+			x.s = max(0, min(1, float64(ev.X/box.W)))
+			x.v = max(0, min(1, 1-float64(ev.Y/box.H)))
+			if x == hsv.Peek() {
+				return
+			}
+			hsv.Set(x)
+			set(x.color(value.A))
 		}
-		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		press := plane.Animate(0, target, 150*time.Millisecond)
-		diameter := t.Space(4.5) * (1 + .15*press)
-		x := st.hsv
-		if !plane.IsDisabled() {
-			if held {
-				// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-				px, py, _ := plane.PointerPosition()
-				r := plane.LayoutBounds()
-				if r.W > 0 && r.H > 0 {
-					x.s = float64(px / r.W)
-					x.v = 1 - float64(py/r.H)
-					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-					plane.Focus()
+		plane.OnPointer(func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				held.Set(true)
+				plane.Focus()
+				apply(ev)
+			case ui.PointerMove:
+				if held.Peek() && ev.Button == 0 {
+					apply(ev)
 				}
+			case ui.PointerRelease, ui.PointerCancel:
+				held.Set(false)
 			}
-			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-			if plane.Shortcut(0, ui.KeyRight) {
-				x.s += .01
-			}
-			if plane.Shortcut(0, ui.KeyLeft) {
-				x.s -= .01
-			}
-			if plane.Shortcut(0, ui.KeyUp) {
-				x.v += .01
-			}
-			if plane.Shortcut(0, ui.KeyDown) {
-				x.v -= .01
-			}
-			x.s = max(0, min(1, x.s))
-			x.v = max(0, min(1, x.v))
-			if x != st.hsv {
-				st.hsv = x
+		})
+		// 方向键微调：0.01 一格，按住 Shift 不变（和原来一致）。
+		nudge := func(ds, dv float64) func() {
+			return func() {
+				x := hsv.Peek()
+				x.s = max(0, min(1, x.s+ds))
+				x.v = max(0, min(1, x.v+dv))
+				hsv.Set(x)
 				set(x.color(value.A))
 			}
 		}
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .TopPercent is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .LeftPercent is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-		knob.Style(s.Width(diameter), s.Height(diameter)).LeftPercent(float32(x.s) * 100).
-			TopPercent(float32(1-x.v) * 100).Style(style.Margin(-diameter/2, 0, 0, -diameter/2))
-		plane.Range(0, 100, x.s*100).Step(1).
-			Value(fmt.Sprintf("%.0f%% 饱和度, %.0f%% 明度", x.s*100, x.v*100))
-		focus := plane.FocusVisible()
+		plane.OnShortcut(0, ui.KeyRight, nudge(.01, 0))
+		plane.OnShortcut(0, ui.KeyLeft, nudge(-.01, 0))
+		plane.OnShortcut(0, ui.KeyUp, nudge(0, .01))
+		plane.OnShortcut(0, ui.KeyDown, nudge(0, -.01))
+
+		// 按下的那一下光圈放大 15%：从 0 走到 1，150ms。
+		press := ui.AnimateTo(func() float32 {
+			if held.Get() {
+				return 1
+			}
+			return 0
+		}, ui.Animation{Duration: 150 * time.Millisecond})
+
+		plane.Range(0, 100, func() float64 { return hsv.Get().s * 100 }).Step(1).
+			Value(func() string {
+				x := hsv.Get()
+				return fmt.Sprintf("%.0f%% 饱和度, %.0f%% 明度", x.s*100, x.v*100)
+			})
 		plane.Draw(func(p *ui.Painter, r ui.Rect) {
-			hue := hsvColor{h: st.hsv.h, s: 1, v: 1}.color(255)
+			x := hsv.Peek()
+			g := press.Peek()
+			diameter := t.Space(4.5) * (1 + .15*g)
+			hue := hsvColor{h: x.h, s: 1, v: 1}.color(255)
 			p.FillGradient(r, ui.LinearGradient{From: style.RGB(255, 255, 255), To: hue, Angle: 90}, t.Radius)
 			p.FillGradient(r, ui.LinearGradient{From: style.RGBA(0, 0, 0, 0), To: style.RGB(0, 0, 0), Angle: 180}, t.Radius)
-			cx := r.X + r.W*float32(st.hsv.s)
-			cy := r.Y + r.H*float32(1-st.hsv.v)
+			cx := r.X + r.W*float32(x.s)
+			cy := r.Y + r.H*float32(1-x.v)
 			k := ui.Rect{X: cx - diameter/2, Y: cy - diameter/2, W: diameter, H: diameter}
 			rad := k.H / 2
-			p.Border(k, style.RGBA(0, 0, 0, .4), 3-press, rad)
-			p.Border(k, style.RGBA(255, 255, 255, 1-.15*press), 2-press, rad)
-			if focus {
-				// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{t.Radius, t.Radius, t.Radius, t.Radius})
-				p.FocusRing(r, [4]float32{t.Radius, t.Radius, t.Radius, t.Radius})
+			p.Border(k, style.RGBA(0, 0, 0, .4), 3-g, rad)
+			p.Border(k, style.RGBA(255, 255, 255, 1-.15*g), 2-g, rad)
+		})
+		// 画的内容读的是信号与焦点，变了得让引擎重画这一块。
+		ui.Effect(func() {
+			hsv.Get()
+			press.Get()
+			if plane.FocusVisible() {
+				plane.DrawOver(func(p *ui.Painter, r ui.Rect) { p.FocusRing(r, t.Radius) })
 			}
+			plane.Repaint()
 		})
 
-		// 色相条。
-		h := st.hsv.h
-		hs := colorChannel(&h, 360, "色相", func(p *ui.Painter, r ui.Rect) {
+		// ---- 色相条 ----
+		h := ui.NewSignal(hsv.Peek().h)
+		ui.Watch(h.Get, func(v, _ float64) {
+			x := hsv.Peek()
+			if x.h == v {
+				return
+			}
+			x.h = v
+			hsv.Set(x)
+			set(x.color(value.A))
+		})
+		colorChannel(h, 360, "色相", func(p *ui.Painter, r ui.Rect) {
 			for i := 0; i < 6; i++ {
 				a := hsvColor{h: float64(i) * 60, s: 1, v: 1}.color(255)
 				b := hsvColor{h: float64(i+1) * 60, s: 1, v: 1}.color(255)
@@ -134,192 +165,173 @@ func danmuColorView(value *style.Color) (ui.Element, *bool) {
 					ui.LinearGradient{From: a, To: b, Angle: 90}, 0)
 			}
 		})
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if hs.Changed() {
-			st.hsv.h = h
-			set(st.hsv.color(value.A))
-		}
-		// 不透明度条。
-		a := float64(value.A) / 255
-		as := colorChannel(&a, 1, "不透明度", func(p *ui.Painter, r ui.Rect) {
+
+		// ---- 不透明度条 ----
+		alpha := ui.NewSignal(float64(value.A) / 255)
+		ui.Watch(alpha.Get, func(v, _ float64) {
+			next := *value
+			next.A = uint8(math.Round(max(0, min(1, v)) * 255))
+			set(next)
+		})
+		colorChannel(alpha, 1, "不透明度", func(p *ui.Painter, r ui.Rect) {
 			paintChecks(p, r, t.Space(1.5))
 			p.FillGradient(r, ui.LinearGradient{From: value.Alpha(0), To: value.Alpha(1), Angle: 90}, 0)
 		})
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if as.Changed() {
-			next := *value
-			next.A = uint8(math.Round(a * 255))
-			set(next)
-		}
 
-		// 格式与复制。
+		// ---- 格式与复制 ----
 		labels := [...]string{"RGBA", "HSBA", "HSLA"}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
-			format := ui.ButtonBase().Style(style.Padding(0)).Label("颜色格式")
-			format.Menu(func(m *ui.Menu) {
+			fbtn := ui.ButtonBase().Style(style.Padding(0)).Label("颜色格式")
+			fbtn.Menu(func(m *ui.Menu) {
 				for i, label := range labels {
-					// TODO(mygo 1.0): this handler changes st.format, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					m.Item(label).Checked(st.format == i).OnClick(func() {
-						st.format = i
+					i := i
+					m.Item(label).Checked(format.Peek() == i).OnClick(func() {
+						format.Set(i)
+						syncDrafts()
 					})
 				}
 			})
-			format.Children(func() {
-				ui.Text(labels[st.format]).Style(style.SingleLine(true))
-				// TODO(mygo 1.0): .Size(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(iconChevron).Style(style.Width(t.Space(3)), style.Height(t.Space(3)), style.TextColor(style.Palette.TextMuted))
+			fbtn.Children(func() {
+				ui.Text(func() string { return labels[format.Get()] }).Style(style.SingleLine(true))
+				ui.Icon(iconChevron).
+					Style(style.Width(t.Space(3)), style.Height(t.Space(3)), style.TextColor(style.Palette.TextMuted))
 			})
 			ui.Box().Style(style.Grow(1))
-			// TODO(mygo 1.0): .Size(t.Space(6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			copyBtn := ui.ButtonBase().Label("复制颜色").Style(style.Width(t.Space(6)), style.Height(t.Space(6)), style.Padding(t.Space(1.5)))
+			copyBtn := ui.ButtonBase().Label("复制颜色").
+				Style(style.Width(t.Space(6)), style.Height(t.Space(6)), style.Padding(t.Space(1.5)))
 			copyBtn.Children(func() {
-				// TODO(mygo 1.0): .Size(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(iconCopy).Style(style.Width(t.Space(3)), style.Height(t.Space(3)), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconCopy).
+					Style(style.Width(t.Space(3)), style.Height(t.Space(3)), style.TextColor(style.Palette.TextMuted))
 			})
 			copyBtn.Menu(func(m *ui.Menu) {
 				for _, f := range []string{"RGBA", "HSBA", "HSLA", "HEX"} {
-					m.Item(f).OnClick(func() {
-						c.WriteClipboard(colorCopyText(*value, f))
-					})
+					f := f
+					m.Item(f).OnClick(func() { c.WriteClipboard(colorCopyText(*value, f)) })
 				}
 			})
 		})
 
-		// 输入格。这里给的颜色是外部输入（RGB / HEX / HSV 都先落成 RGB），
-		// HSV 得跟着它走，否则平面和色相条停在旧色上。
+		// ---- 五格输入 ----
 		field := func(i int, label string) {
-			colorField(st, value, i, label, func(next style.Color) {
-				if next == *value {
+			colorField(drafts[i], label, func(text string) {
+				next, ok := parseColorField(text, *value, format.Peek(), i)
+				if !ok {
 					return
 				}
 				set(next)
-				st.hsv = rgbToHSV(next)
+				// 输入格说了算：HSV 跟着 RGB 走，否则平面和色相条停在旧色上。
+				hsv.Set(rgbToHSV(next))
+				h.Set(hsv.Peek().h)
+				alpha.Set(float64(next.A) / 255)
 			})
 		}
-		var names [3]string
-		switch st.format {
-		case 1:
-			names = [3]string{"H", "S", "B"}
-		case 2:
-			names = [3]string{"H", "S", "L"}
-		default:
-			names = [3]string{"R", "G", "B"}
-		}
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(2))).Children(func() {
+			names := [3]string{"R", "G", "B"}
+			switch format.Peek() {
+			case 1:
+				names = [3]string{"H", "S", "B"}
+			case 2:
+				names = [3]string{"H", "S", "L"}
+			}
 			for i, label := range names {
 				field(i, label)
 			}
 		})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(2))).Children(func() {
 			field(3, "#")
 			field(4, "A")
 		})
 	})
-	return out, changed
+	return out
 }
 
-// colorChannel 是一条 20 高的色带滑杆。
-func colorChannel(value *float64, hi float64, label string, paint func(*ui.Painter, ui.Rect)) ui.Element {
+// colorChannel 是一条 20 高的色带滑杆。值放在信号里，滑杆自己收发。
+func colorChannel(value *ui.Signal[float64], hi float64, label string, paint func(*ui.Painter, ui.Rect)) ui.Element {
 	c := ui.Current()
 	t := c.Theme()
 	d := t.Space(5)
+
 	var e ui.Element
-	// TODO(mygo 1.0): .Height(d) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Width(style.Fill), style.Height(d)).Children(func() {
-		// TODO(mygo 1.0): .Left(-d / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Right(-d / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(d) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .PaddingX(d / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		e = ui.SliderBase(value, 0, hi).Style(style.Position(style.Absolute), style.Left(-d/2), style.Right(-d/2), style.Height(d), style.Padding(0, d/2, 0, d/2)).Label(label).FocusRing(false)
+		e = ui.SliderBase(value, 0, hi).
+			Style(style.Position(style.Absolute), style.Left(-d/2), style.Right(-d/2),
+				style.Height(d), style.Padding(0, d/2, 0, d/2)).
+			Label(label).FocusRing(false)
 	})
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	e.Changed()
-	fraction := float32(*value / hi)
-	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-	_, _, held := e.Dragged()
-	target := float32(0)
-	// TODO(mygo 1.0): IsDisabled is gone: a drawing reads p.Disabled(), true while the element or one it is inside is disabled
-	if held && !e.IsDisabled() {
-		target = 1
-	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	grow := e.Animate(0, target, 150*time.Millisecond)
-	focus := e.FocusVisible()
+
+	held := ui.NewSignal(false)
+	e.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			held.Set(true)
+		case ui.PointerRelease, ui.PointerCancel:
+			held.Set(false)
+		}
+	})
+	grow := ui.AnimateTo(func() float32 {
+		if held.Get() {
+			return 1
+		}
+		return 0
+	}, ui.Animation{Duration: 150 * time.Millisecond})
+
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
+		g := grow.Peek()
+		fraction := float32(value.Peek() / hi)
 		bar := ui.Rect{X: r.X + d/2, Y: r.Y + d*.2, W: max(0, r.W-d), H: d * .6}
 		p.Clip(bar, bar.H/2, func() { paint(p, bar) })
 		x, y := bar.X+bar.W*fraction, r.Y+d/2
-		w, hh := t.Space(1.5)*(1+.35*grow), t.Space(4)*(1+.35*grow)
+		w, hh := t.Space(1.5)*(1+.35*g), t.Space(4)*(1+.35*g)
 		k := ui.Rect{X: x - w/2, Y: y - hh/2, W: w, H: hh}
 		rad := min(k.W, k.H) / 2
 		p.Shadow(k, rad, 0, 1.5, 7, 0, style.RGBA(0, 0, 0, .1))
 		p.Fill(k, theme.White, rad)
-		if grow > 0 {
-			p.Border(k, style.RGBA(0, 0, 0, .4*grow), 2, rad)
-			p.Border(k, style.RGBA(255, 255, 255, .85*grow), 1, rad)
+		if g > 0 {
+			p.Border(k, style.RGBA(0, 0, 0, .4*g), 2, rad)
+			p.Border(k, style.RGBA(255, 255, 255, .85*g), 1, rad)
 		}
-		if focus {
-			// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{rad, rad, rad, rad})
-			p.FocusRing(k, [4]float32{rad, rad, rad, rad})
+	})
+	ui.Effect(func() {
+		value.Get()
+		grow.Get()
+		if e.FocusVisible() {
+			e.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				d := c.Theme().Space(5)
+				k := ui.Rect{X: r.X + d/2 + (r.W-d)*float32(value.Get()/hi) - 4, Y: r.Y + d/2 - 4, W: 8, H: 8}
+				p.FocusRing(k, 4)
+			})
 		}
+		e.Repaint()
 	})
 	return e
 }
 
-func colorField(st *colorViewState, value *style.Color, i int, label string, set func(style.Color)) {
+func colorField(draft *ui.Signal[string], label string, commit func(string)) ui.Element {
 	c := ui.Current()
 	t := c.Theme()
 	weight := float32(1)
-	if i == 3 {
+	if label == "#" {
 		weight = 2
 	}
 	box := ui.Box().Style(style.MinWidth(0), style.Grow(weight), style.Width(0))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	draft := ui.Local(box, "danmu-color-field", func() string { return colorFieldText(*value, st.format, i) })
-	focused := ui.Local(box, "danmu-color-field-focus", func() bool { return false })
 	box.Children(func() {
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(style.Palette.Surface.Alpha(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(t.Space(2)), style.Padding(t.Space(1.5), t.Space(2.5)), style.Radius(t.Radius), style.Background(style.Palette.
-			Surface.Alpha(0.5)), style.BorderWidth(1), style.BorderColor(style.Palette.
-			Border))
-		var in ui.Element
+		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center),
+			style.Gap(t.Space(2)), style.Padding(t.Space(1.5), t.Space(2.5)), style.Radius(t.Radius),
+			style.Background(style.Palette.Surface.Alpha(0.5)),
+			style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+			style.Focused(style.BorderColor(style.Palette.Accent)),
+			ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 		row.Children(func() {
 			ui.Text(label).Style(style.FontSize(t.FontSize), style.TextColor(style.Palette.TextMuted))
-			in = ui.TextInputBase(draft).Style(style.Grow(1), style.MinWidth(0)).Label(label).FocusRing(false)
+			in := ui.TextInputBase(draft).
+				Style(style.Grow(1), style.MinWidth(0)).
+				Label(label).FocusRing(false)
+			// 键入即生效：值和草稿由输入框自己写，这里只把词换成颜色。
+			in.OnChange(func() { commit(draft.Peek()) })
 		})
-		if in.Focused() {
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			row.Style(style.BorderColor(style.Palette.Accent))
-		}
-		if *focused && !in.Focused() {
-			*draft = colorFieldText(*value, st.format, i)
-		}
-		*focused = in.Focused()
-		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-		if !in.Focused() {
-			if want := colorFieldText(*value, st.format, i); *draft != want {
-				*draft = want
-			}
-		} else if in.Changed() {
-			if next, ok := parseColorField(*draft, *value, st.format, i); ok {
-				set(next)
-			}
-		}
 	})
+	return box
 }
-
-type colorViewState struct {
-	hsv    hsvColor
-	last   style.Color
-	format int
-}
-
-type hsvColor struct{ h, s, v float64 }
 
 func colorFieldText(c style.Color, format, i int) string {
 	switch i {
@@ -467,6 +479,10 @@ func (x hsvColor) color(alpha uint8) style.Color {
 	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
 	return style.Color{R: ch(5), G: ch(3), B: ch(1), A: alpha}
 }
+
+// hsvColor 是色相 / 饱和度 / 明度三联，全在 0–1（色相 0–360）。
+// 拖动期间它是权威：8 位 RGB 在 v=0 时存不下色相与饱和度。
+type hsvColor struct{ h, s, v float64 }
 
 type hslColor struct{ h, s, l float64 }
 

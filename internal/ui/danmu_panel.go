@@ -40,100 +40,110 @@ func (a *App) panelWidth() float32 {
 // danmuPanel 是播放页右侧的弹幕列表。
 //
 // 收起时它仍然占一个零宽的位置——面板本身不渲染，但边缘把手始终在，
-// 鼠标移到右边缘才浮出小舌。之前我把把手写在面板内部，一收起就整个
-// 消失，再没有入口能把它叫回来。
+// 鼠标移到右边缘才浮出小舌。1.0 的视图只建一次，所以「开着吗」和
+// 「多宽」都活在信号里：把手只写信号，宽度、内容、把手方向都跟着它走。
 func (a *App) danmuPanel() {
-	open := a.DanmuPanelOn
-	w := a.panelWidth()
-	if !open {
-		w = 0
-	}
+	open := a.ensurePanelOpen()
+	width := a.ensurePanelWidth()
 
-	// 高度由父级 Row 的 Stretch 撑满，这里只定宽——
-	// 写成 Fill 会把宽度也一起改成 100%。
-	// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	panel := ui.Column().Style(style.Width(w))
-	if open {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		panel.Style(style.Background(theme.BgSecondary)).Label("弹幕列表")
-	}
+	panel := ui.Column().
+		Style(style.Width(func() float32 {
+			if !open.Get() {
+				return 0
+			}
+			return width.Get()
+		})).
+		Style(ui.Animate(&ui.Transition{Animation: theme.Chrome(), Width: true})).
+		Style(style.When(open.Get, style.Background(theme.BgSecondary))).
+		Label("弹幕列表")
+
 	panel.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if open {
+		ui.Show(open.Get, func() {
 			// 左侧 1px 分隔线
-			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(1), style.Background(theme.Separator))
+			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0),
+				style.Bottom(0), style.Width(1), style.Background(theme.Separator))
 			a.danmuResizer()
 			a.danmuPanelList()
-		}
+		})
 		a.danmuPanelHandle(open)
 	})
 }
 
+// ensurePanelOpen / ensurePanelWidth 是面板两个状态的可观察版本：
+// 字段给不建视图的路径读（落盘、画面裁切），信号给界面跟。
+func (a *App) ensurePanelOpen() *ui.Signal[bool] {
+	if a.panelOpenSig == nil {
+		a.panelOpenSig = ui.NewSignal(a.DanmuPanelOn)
+	}
+	return a.panelOpenSig
+}
+
+func (a *App) setPanelOpen(on bool) {
+	a.DanmuPanelOn = on
+	if a.panelOpenSig != nil {
+		a.panelOpenSig.Set(on)
+	}
+	a.markDirty()
+}
+
+func (a *App) ensurePanelWidth() *ui.Signal[float32] {
+	if a.panelWidthSig == nil {
+		a.panelWidthSig = ui.NewSignal(a.panelWidth())
+	}
+	return a.panelWidthSig
+}
+
+func (a *App) setPanelWidth(w float32) {
+	if w < danmuPanelMinW {
+		w = danmuPanelMinW
+	}
+	if w > danmuPanelMaxW {
+		w = danmuPanelMaxW
+	}
+	if w == a.DanmuPanelW {
+		return
+	}
+	a.DanmuPanelW = w
+	if a.panelWidthSig != nil {
+		a.panelWidthSig.Set(w)
+	}
+	a.markDirty()
+}
+
 // danmuResizer 是面板左沿 5px 的可拉伸热区。
 //
-// 两处坑：
-//
-//  1. Pressed / PointerPosition 的 over 都要求指针还停在那 5px 里，一拖出去
-//     信号就断，松手前再也收不到位置。Dragged 是 press 级状态，指针跑到
-//     元素外仍然为真。
-//  2. 热区自己会跟着面板左移，用它的局部坐标算位移会自我放大——实测拖 60
-//     宽了 66。改成拿面板**右沿**做参考系：拖动中右沿不动（面板是 Row 的
-//     定宽尾元素，只会往左长），贴右沿那块 1px 锚点的局部 x 就是稳定的
-//     指针坐标。（Bounds 也不能用来拼绝对坐标：文档写明它给的是上一帧的
-//     盒，和当帧的局部 x 混用每帧都会叠一点误差。）
+// 参考系拿面板**右沿**：拖动中右沿不动（面板是 Row 的定宽尾元素，只会往
+// 左长），指针坐标因此稳定。1.0 的 OnPointer 给的 X 本来就是这个元素盒子
+// 里的坐标，所以贴右沿那层 1px 锚点可以省掉。
 func (a *App) danmuResizer() {
-	// 右沿锚点：只提供参考系，不画、不吃鼠标
-	anchor := ui.Box().Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(1))
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	ax, _, _ := anchor.PointerPosition()
+	rz := ui.Box().
+		Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0),
+			style.Width(5), style.Cursor(style.CursorResizeEW)).
+		Style(style.Background(style.Transparent),
+			// .resizer:hover { background: color-mix(in srgb, var(--accent) 46%, transparent) }
+			//
+			// 必须是 Alpha 而不是 Mix(Transparent, …)：Mix 是逐通道不预乘
+			// 插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见的
+			// 暗线。
+			style.Hover(style.Background(theme.Accent.Alpha(0.46)))).
+		Label("拖动调整弹幕面板宽度")
 
-	rz := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(5), style.Cursor(style.CursorResizeEW)).Label("拖动调整弹幕面板宽度")
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if rz.Hovered() || a.panelDragW != 0 {
-		// .resizer:hover { background: color-mix(in srgb, var(--accent) 46%, transparent) }
-		//
-		// 这里必须是 Alpha 而不是 Mix(Transparent, …)：MyGo 的 Mix 是逐通道
-		// 不预乘插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见
-		// 的暗线；CSS 的 color-mix 预乘，只掉 alpha、颜色本身保持原样。
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		rz.Style(style.Background(theme.Accent.Alpha(0.46)))
-	}
-
-	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
-	_, _, held := rz.Dragged()
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	pressed := rz.Pressed()
-
-	// 指针被系统抢走（PressCanceled）：显式复位，不靠「pressed/held 同时为假」
-	// 这个巧合。窗口失焦、触摸被中断都会走到这里。
-	// TODO(mygo 1.0): PressCanceled is gone: .OnPointer's ui.PointerEvent with Kind ui.PointerCancel
-	if rz.PressCanceled() {
-		a.panelDragW = 0
-		return
-	}
-	if pressed && a.panelDragW == 0 {
-		a.panelDragW = a.panelWidth()
-		a.panelDragX = ax
-	}
-	if a.panelDragW == 0 {
-		return
-	}
-	if !pressed && !held {
-		a.panelDragW = 0
-		return
-	}
-	// 指针左移 → ax 变小 → 宽度变大
-	next := a.panelDragW - (ax - a.panelDragX)
-	if next < danmuPanelMinW {
-		next = danmuPanelMinW
-	}
-	if next > danmuPanelMaxW {
-		next = danmuPanelMaxW
-	}
-	if next != a.DanmuPanelW {
-		a.DanmuPanelW = next
-		a.markDirty()
-	}
+	// 拖动状态：按下那一帧记下起点宽度与起点 X，之后按位移改宽度。
+	dragFrom, startX := float32(0), float32(0)
+	rz.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			dragFrom, startX = a.panelWidth(), ev.X
+		case ui.PointerMove:
+			if dragFrom == 0 {
+				return
+			}
+			// 指针左移（X 变小）→ 宽度变大
+			a.setPanelWidth(dragFrom - (ev.X - startX))
+		case ui.PointerRelease, ui.PointerCancel:
+			dragFrom = 0
+		}
+	})
 }
 
 // danmuPanelHandle 是面板左沿那个收起 / 展开小舌。
@@ -144,37 +154,42 @@ func (a *App) danmuResizer() {
 //
 // 外层铺满整列并 Center，把固定高度的热区摆到正中，这样不用自己算
 // 面板高度（顶栏在不在、是不是全屏都会变）。
-func (a *App) danmuPanelHandle(open bool) {
-	wrap := ui.Box().Style(style.Position(style.Absolute), style.Left(-20), style.Top(0), style.Bottom(0), style.Width(20), style.Align(style.Center), style.Justify(style.Center))
+func (a *App) danmuPanelHandle(open *ui.Signal[bool]) {
+	wrap := ui.Box().
+		Style(style.Position(style.Absolute), style.Left(-20), style.Top(0), style.Bottom(0),
+			style.Width(20), style.Align(style.Center), style.Justify(style.Center))
 	wrap.Children(func() {
-		label := "展开弹幕"
-		if open {
-			label = "收起弹幕"
-		}
-		hot := ui.Box().Style(style.Width(20), style.Height(168), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
-		// TODO(mygo 1.0): this handler changes a.DanmuPanelOn, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		hot.OnClick(func() {
-			a.DanmuPanelOn = !open
-			a.markDirty()
-		})
+		hot := ui.Box().
+			Style(style.Width(20), style.Height(168), style.Align(style.Center),
+				style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+			Label(func() string {
+				if open.Get() {
+					return "收起弹幕"
+				}
+				return "展开弹幕"
+			})
+		hot.OnClick(func() { a.setPanelOpen(!open.Peek()) })
 		hot.Children(func() {
 			// border-radius: 10px 0 0 10px —— 只有靠面板外侧的两个角是圆的
-			tab := ui.Box().Style(style.Width(20), style.Height(64), style.Background(theme.Accent), style.Align(style.Center), style.Justify(style.Center), style.Radius(10, 0, 0, 10))
-			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-			tab.Style(style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 20, Spread: -10, Color: theme.MediaShadowStrong}))
-			// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
-			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			op := tab.AnimateTo("panel-tab", boolF(hot.Hovered()),
-				theme.Chrome())
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			tab.Style(ui.LiveOpacity(op))
-			ico := iconChevronLeftBold
-			if open {
-				ico = iconChevronRightBold
-			}
+			tab := ui.Box().
+				Style(style.Width(20), style.Height(64), style.Background(theme.Accent),
+					style.Align(style.Center), style.Justify(style.Center),
+					style.Radius(10, 0, 0, 10),
+					style.Shadow(style.BoxShadow{Y: 8, Blur: 20, Spread: -10, Color: theme.MediaShadowStrong}),
+					// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
+					style.Opacity(0),
+					style.Hover(style.Opacity(1)),
+					ui.Animate(&ui.Transition{Animation: theme.Chrome(), Opacity: true}))
 			tab.Children(func() {
-				ui.Icon(ico).Style(style.FontSize(14), style.TextColor(theme.AccentText))
+				ui.Icon(iconChevronLeftBold).
+					Style(style.FontSize(14), style.TextColor(theme.AccentText),
+						style.Rotate(func() float32 {
+							if open.Get() {
+								return 180
+							}
+							return 0
+						}),
+						ui.Animate(&ui.Transition{Animation: theme.Chrome(), Pose: true}))
 			})
 		})
 	})
@@ -371,17 +386,14 @@ func (a *App) danmuChip(text string, bg, bgEnd style.Color) {
 	// TODO(mygo 1.0): .Padding(danmuChipPadV - lift) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	chip := ui.Box().Style(style.Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5), style.Radius(theme.RadiusFull), style.NoShrink(true), style.MaxWidth(96))
 	fg := chipTextColor(bg)
-	if bg.A != 0 {
-		if bgEnd.A != 0 && bgEnd != bg {
-			// TODO(mygo 1.0): .Gradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
-			chip.Gradient(bg, bgEnd, 45)
-		} else {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			chip.Style(style.Background(bg))
-		}
-	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	switch {
+	case bg.A == 0:
 		chip.Style(style.Background(theme.FillTertiary))
+	case bgEnd.A != 0 && bgEnd != bg:
+		// 两段色：从左下到右上 45°，和 CSS 的 linear-gradient 同一方向。
+		chip.Style(ui.GradientFill(ui.LinearGradient{From: bg, To: bgEnd, Angle: 45}))
+	default:
+		chip.Style(style.Background(bg))
 	}
 	chip.Children(func() {
 		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
