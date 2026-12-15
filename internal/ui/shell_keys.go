@@ -12,7 +12,8 @@ import (
 // 关注面板搜索都在 OnTextKey 里自己处理并吃掉按键，轮不到这里。
 //
 // 一次 Esc 只做一件事，从最内层往外：浮层 → 关注面板 → 全屏 → 返回列表。
-func (a *App) shellKeys(c *ui.Context) {
+func (a *App) shellKeys() {
+	c := ui.Current()
 	// 系统全屏的上一帧状态：handleEscape 用它认「这次 Esc 是不是已经被窗口拿去退全屏」。
 	wasFull := a.wasOSFullScreen
 	a.wasOSFullScreen = windowFullScreen(a.Win)

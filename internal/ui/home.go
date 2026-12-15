@@ -628,7 +628,8 @@ func (a *App) currentAuth() live.Authenticator {
 // 外壳背景只有两层——实色地面和一层极淡的胶片颗粒。颗粒是 SVG
 // feTurbulence 平铺、opacity 5%，原生侧暂时省掉（视觉上几乎不可见，
 // 而且每帧重绘一张噪点纹理不划算）。
-func (a *App) Shell(c *ui.Context) {
+func (a *App) Shell() {
+	c := ui.Current()
 	a.frameNow = c.Now()
 	// 图片的解码密度跟着窗口所在显示器走：500ms 内最多问一次，不按图问。
 	images.Frame(a.Win)
@@ -653,7 +654,7 @@ func (a *App) Shell(c *ui.Context) {
 	a.syncThemeMode(c.Theme().Dark)
 	// 根元素先建出来：主题切换的进度挂在它身上，0→1 的 AnimateTo 会
 	// 替我们请求帧。颜色在 applyTheme 里按进度混合，再给根和内容用。
-	root := ui.Box(c).Fill()
+	root := ui.Box().Fill()
 	a.applyTheme(c, root)
 	c.SetTheme(theme.Theme())
 
@@ -678,7 +679,7 @@ func (a *App) Shell(c *ui.Context) {
 	// 各平台登录头像提前进缓存：切平台换头像时才不会先画灰人再跳图。
 	a.syncAuthAvatars()
 	// 挂起的切平台在这里收尾：目标平台的首屏数据和封面齐了才换。
-	a.tickPlatformSwitch(c)
+	a.tickPlatformSwitch()
 
 	// Ctrl/Cmd + K 唤起搜索；输入框里打字时不抢
 	// 没有平台上下文的页面连搜索入口都没有，快捷键也不该把它打开。
@@ -698,9 +699,9 @@ func (a *App) Shell(c *ui.Context) {
 	a.wasPlayerFullscreen = fullscreen
 
 	root.Style(s.Background(theme.BgPrimary)).Children(func() {
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Fill().Children(func() {
 			if !fullscreen {
-				a.Navbar(c)
+				a.Navbar()
 			}
 			a.Router.View(c, func(r *ui.Route) {
 				switch {
@@ -709,7 +710,7 @@ func (a *App) Shell(c *ui.Context) {
 				case r.Match(routePlayer):
 					a.PlayerPage(c)
 				default:
-					a.Home(c)
+					a.Home()
 				}
 			})
 			// 离开播放页：默认进后台收听，声音留着、画面关掉。
@@ -753,9 +754,9 @@ func (a *App) Shell(c *ui.Context) {
 		// 通知：先认领本帧排队的条目，再画视口。视口挂在 MyGo 的 overlay
 		// 层上，排在整棵视图之后——不管当前是哪个表面、模态开没开，它都
 		// 在最上面。视口常驻，最后一条也要把退场过渡播完。
-		a.flushToasts(c)
-		ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-			a.toastViewport(c, viewport, toasts)
+		a.flushToasts()
+		ui.ToastViewportBase(func(viewport ui.Element, toasts []ui.Toast) {
+			a.toastViewport(viewport, toasts)
 		})
 		// 播放页的快捷键说明
 		if a.ShortcutsOpen {
@@ -764,14 +765,15 @@ func (a *App) Shell(c *ui.Context) {
 	})
 	// 全局键盘放在整棵视图构建完之后：PopoverBase 的 Esc 是在构建浮层时
 	// 消费的，这里如果先跑，一次 Esc 会同时关掉浮层和它外面的东西。
-	a.shellKeys(c)
+	a.shellKeys()
 }
 
 // Home 是首页内容：分区栏 + 卡片网格。
 //
 // 正文区是 padding 0 14，分区栏自己带 margin-bottom 14，
 // 列表区不再额外留间距。
-func (a *App) Home(c *ui.Context) {
+func (a *App) Home() {
+	c := ui.Current()
 	if a.LiveMode {
 		a.ensureLiveData()
 	}
@@ -783,7 +785,7 @@ func (a *App) Home(c *ui.Context) {
 		a.bootAnnounced = true
 		c.Announce("正在载入直播间")
 	}
-	pad := a.bodyPadX(c)
+	pad := a.bodyPadX()
 	// 换分区就回到顶部；同一个分区内（去播放页再回来）位置由 ListState 自己记住。
 	key := fmt.Sprintf("%s|%d|%d", a.Platform, a.GroupIndex, a.CategoryIndex)
 	if a.scrollKey != key {
@@ -796,37 +798,39 @@ func (a *App) Home(c *ui.Context) {
 		a.HomeList = ui.ListState{}
 
 	}
-	ui.Column(c).Grow(1).Padding(0, pad, 0, pad).Gap(14).Children(func() {
+	ui.Column().Grow(1).Padding(0, pad, 0, pad).Gap(14).Children(func() {
 		// 分区树还没到时给一块同高的占位，避免列表区先铺满、再被分区栏顶下去。
 		if a.LiveMode && len(a.Groups) == 0 && a.ListLoading {
-			a.categoryBarSkeleton(c)
+			a.categoryBarSkeleton()
 		} else {
 			a.categoryBar(c)
 		}
 		if a.ErrText != "" {
-			a.errorBar(c, a.ErrText, a.retryLive)
+			a.errorBar(a.ErrText, a.retryLive)
 		}
 		// 内容层单独换代：切平台 / 分区时换 key，新旧内容直接交换。
 		// 分区栏和错误条留在原地——它们是这一屏的边框，不是内容。
 		feed := ui.Column(c.Key(a.navFeedKey())).Grow(1)
 		feed.Children(func() {
-			a.grid(c, a.feed(), &a.HomeList, a.loadMoreRooms)
+			a.grid(a.feed(), &a.HomeList, a.loadMoreRooms)
 		})
 	})
 }
 
 // categoryBarSkeleton 是分区栏的加载占位：和真面板同高、同圆角。
-func (a *App) categoryBarSkeleton(c *ui.Context) {
-	ui.Row(c).Height(52).Padding(0, 16, 0, 16).Radius(theme.RadiusXL).
+func (a *App) categoryBarSkeleton() {
+	c := ui.Current()
+	ui.Row().Height(52).Padding(0, 16, 0, 16).Radius(theme.RadiusXL).
 		Background(theme.BgSecondary).Gap(10).
 		AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "正在加载分区…").FontSize(theme.TextSM).
+		ui.Text("正在加载分区…").FontSize(theme.TextSM).
 			TextColor(theme.TextTertiary)
 	})
 }
 
 // bodyPadX 是正文左右 padding：常态 14，1240 以下收到 10。
-func (a *App) bodyPadX(c *ui.Context) float32 {
+func (a *App) bodyPadX() float32 {
+	c := ui.Current()
 	w, _ := c.Size()
 	if w <= 1240 {
 		return 10
@@ -863,13 +867,14 @@ func (a *App) retryLive() {
 //
 // 尺寸与配色：padding 10 14、圆角 12、background color-mix(danger 8%, bg-secondary)，
 // 右侧一枚 30 高的重试按钮。
-func (a *App) errorBar(c *ui.Context, text string, onRetry func()) {
-	ui.Row(c).Padding(10, 14, 10, 14).Gap(12).Radius(theme.RadiusMD).
+func (a *App) errorBar(text string, onRetry func()) {
+	c := ui.Current()
+	ui.Row().Padding(10, 14, 10, 14).Gap(12).Radius(theme.RadiusMD).
 		AlignItems(ui.Center).Background(theme.BgSecondary.Mix(theme.Danger, 0.08)).
 		Children(func() {
-			ui.Text(c, text).FontSize(theme.TextSM).TextColor(theme.TextPrimary).Grow(1)
+			ui.Text(text).FontSize(theme.TextSM).TextColor(theme.TextPrimary).Grow(1)
 			t := c.Theme()
-			retry := ui.Row(c).Height(30).Padding(0, 14, 0, 14).Gap(6).
+			retry := ui.Row().Height(30).Padding(0, 14, 0, 14).Gap(6).
 				Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).Label("重试").
 				Border(1, t.Border)
 			rbg := ui.Color{}
@@ -883,8 +888,8 @@ func (a *App) errorBar(c *ui.Context, text string, onRetry func()) {
 				onRetry()
 			}
 			retry.Children(func() {
-				ui.Icon(c, iconSync).FontSize(12).TextColor(theme.DangerInk)
-				ui.Text(c, "重试").FontSize(theme.TextXS).FontWeight(600).
+				ui.Icon(iconSync).FontSize(12).TextColor(theme.DangerInk)
+				ui.Text("重试").FontSize(theme.TextXS).FontWeight(600).
 					TextColor(theme.DangerInk)
 			})
 		})
@@ -948,7 +953,8 @@ type gridView struct {
 // 列表交给 ui.List 做虚拟化：一次只构建可视范围内的那几行卡片。
 // 滑到第 3000 张和第 30 张的每帧成本一样——这是「一直往下滑」的前提。
 // 行高由 List 自己测量（我们的卡片高度是算出来的固定值），不用手动喂。
-func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func(), views ...gridView) {
+func (a *App) grid(list []Streamer, ls *ui.ListState, onMore func(), views ...gridView) {
+	c := ui.Current()
 
 	view := gridView{
 		loading:       a.ListLoading,
@@ -964,7 +970,7 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 	w, _ := c.Size()
 	// 正文的左右 padding，再减掉常驻滚动条占的 10px：
 	// 列宽按可用宽度算，滚动条也不会压在最后一列上。
-	avail := w - 2*a.bodyPadX(c) - theme.ScrollbarW
+	avail := w - 2*a.bodyPadX() - theme.ScrollbarW
 	if avail < theme.CardMinWidth {
 		avail = theme.CardMinWidth
 	}
@@ -983,11 +989,11 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 	// 用户报的「切换分区画面闪烁」。见 loadRooms 里那段注释。
 	if len(list) == 0 {
 		if view.loading {
-			ui.Box(c).Grow(1)
+			ui.Box().Grow(1)
 			return
 		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			a.emptyGrid(c, view)
+		ui.Scroll().Grow(1).Children(func() {
+			a.emptyGrid(view)
 		})
 		return
 	}
@@ -1002,12 +1008,12 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 		ls.NearEnd = 2
 		ls.EndReached = func(int) { onMore() }
 	}
-	ui.List(c, ls, rows+1, func(r int) {
+	ui.List(ls, rows+1, func(r int) {
 		if r == rows {
-			a.gridFooter(c, avail, len(list), view)
+			a.gridFooter(avail, len(list), view)
 			return
 		}
-		ui.Row(c).Gap(theme.GridGap).Children(func() {
+		ui.Row().Gap(theme.GridGap).Children(func() {
 			for i := r * cols; i < min(len(list), (r+1)*cols); i++ {
 				i := i
 				st := list[i]
@@ -1023,7 +1029,7 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 			// 最后一行不足 cols 时补空位，卡片宽度才不会被拉宽
 			if r == rows-1 {
 				for i := len(list); i < (r+1)*cols; i++ {
-					ui.Box(c).Width(cardW)
+					ui.Box().Width(cardW)
 				}
 			}
 		})
@@ -1075,25 +1081,26 @@ func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func
 
 // emptyGrid 是列表的空态：标题 + 提示 + 按钮。文案里的平台和按钮动作
 // 都跟着调用方的分区走，订阅分区不提供只属于首页的「查看全部分区」。
-func (a *App) emptyGrid(c *ui.Context, view gridView) {
+func (a *App) emptyGrid(view gridView) {
+	c := ui.Current()
 	hint := "换个分区看看，或者稍后重试。"
 	if a.LiveMode {
 		if _, ok := live.ProviderFor(live.Platform(view.platform)); !ok {
 			hint = "该平台暂未接入真实数据。"
 		}
 	}
-	ui.Column(c).Padding(88, 16, 88, 16).Gap(8).Center().Children(func() {
-		ui.Text(c, "这里还没有直播间").FontSize(theme.TextMD).FontWeight(600).
+	ui.Column().Padding(88, 16, 88, 16).Gap(8).Center().Children(func() {
+		ui.Text("这里还没有直播间").FontSize(theme.TextMD).FontWeight(600).
 			TextColor(theme.TextSecondary)
-		ui.Text(c, hint).FontSize(theme.TextSM).
+		ui.Text(hint).FontSize(theme.TextSM).
 			TextColor(theme.TextTertiary)
-		ui.Row(c).Gap(10).Padding(10, 0, 0, 0).Children(func() {
+		ui.Row().Gap(10).Padding(10, 0, 0, 0).Children(func() {
 			if view.allCategories {
 				// 品牌色底走 hoverSurfaceRest：先 Background(Accent) 再
 				// Background(hoverSurface(...)) 会把常态抹成透明，
 				// 这颗主按钮就只剩一行深色字浮在背景上。
 				t := c.Theme()
-				clear := ui.Row(c).Height(34).Padding(0, 16, 0, 16).Gap(6).
+				clear := ui.Row().Height(34).Padding(0, 16, 0, 16).Gap(6).
 					Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
 					Label("查看全部分区")
 				cbg := t.Accent
@@ -1108,13 +1115,13 @@ func (a *App) emptyGrid(c *ui.Context, view gridView) {
 					a.reloadRooms()
 				}
 				clear.Children(func() {
-					ui.Text(c, "查看全部分区").FontSize(theme.TextSM).FontWeight(600).
+					ui.Text("查看全部分区").FontSize(theme.TextSM).FontWeight(600).
 						TextColor(theme.AccentText)
 				})
 			}
 
 			rt := c.Theme()
-			retry := ui.Row(c).Height(34).Padding(0, 16, 0, 16).Gap(6).
+			retry := ui.Row().Height(34).Padding(0, 16, 0, 16).Gap(6).
 				Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
 				Label("重试").Border(1, rt.Border)
 			sbg := rt.Background.Mix(rt.Text, .08)
@@ -1128,7 +1135,7 @@ func (a *App) emptyGrid(c *ui.Context, view gridView) {
 				view.retry()
 			}
 			retry.Children(func() {
-				ui.Text(c, "重新加载").FontSize(theme.TextSM).FontWeight(600).
+				ui.Text("重新加载").FontSize(theme.TextSM).FontWeight(600).
 					TextColor(theme.TextSecondary)
 			})
 		})
@@ -1136,22 +1143,23 @@ func (a *App) emptyGrid(c *ui.Context, view gridView) {
 }
 
 // gridFooter 是列表底部那行状态：加载中 / 已显示最近 N 条。
-func (a *App) gridFooter(c *ui.Context, avail float32, n int, view gridView) {
-	ui.Row(c).Width(avail).Height(52).Padding(4, 0, 18, 0).Center().
+func (a *App) gridFooter(avail float32, n int, view gridView) {
+	c := ui.Current()
+	ui.Row().Width(avail).Height(52).Padding(4, 0, 18, 0).Center().
 		Children(func() {
 			// 页脚的三态：加载中 / 还有下一页 / 到底了
 			switch {
 			case view.loadingMore:
-				ui.Row(c).Gap(8).Center().Children(func() {
+				ui.Row().Gap(8).Center().Children(func() {
 					spinner(c, 14)
-					ui.Text(c, "正在加载更多…").FontSize(theme.TextSM).
+					ui.Text("正在加载更多…").FontSize(theme.TextSM).
 						TextColor(theme.TextSecondary)
 				})
 			case view.hasMore:
-				ui.Text(c, "继续下滑加载更多").FontSize(theme.TextXS).
+				ui.Text("继续下滑加载更多").FontSize(theme.TextXS).
 					LetterSpacing(0.02).TextColor(theme.TextTertiary)
 			default:
-				ui.Text(c, fmt.Sprintf("已显示最近 %d 条", n)).FontSize(theme.TextXS).
+				ui.Text(fmt.Sprintf("已显示最近 %d 条", n)).FontSize(theme.TextXS).
 					LetterSpacing(0.02).TextColor(theme.TextTertiary)
 			}
 		})
@@ -1216,24 +1224,25 @@ func (m navbarMetrics) rightReserve(tools int) float32 {
 }
 
 // Navbar 是顶栏。
-func (a *App) Navbar(c *ui.Context) {
+func (a *App) Navbar() {
+	c := ui.Current()
 	w, _ := c.Size()
 	m := navbarMetricsFor(w)
-	bar := ui.Row(c).Height(theme.NavbarHeight).Padding(0, m.pad, 0, m.pad).Gap(m.gap).
+	bar := ui.Row().Height(theme.NavbarHeight).Padding(0, m.pad, 0, m.pad).Gap(m.gap).
 		AlignItems(ui.Center).Background(theme.BgPrimary)
 	// frameless 窗口靠这里拖动；双击空白处最大化
 	bar.DragWindow()
 
 	bar.Children(func() {
-		a.platformTabs(c)
+		a.platformTabs()
 
-		ui.Box(c).Grow(1) // 中间弹性空白
+		ui.Box().Grow(1) // 中间弹性空白
 
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row().Gap(10).AlignItems(ui.Center).Children(func() {
 			// 工具组：搜索、同步、配色三颗按钮在同一个胶囊里；
 			// 值得搜索的只有某个平台的直播列表：关注页没有平台上下文，
 			// 它自带页内搜索，那里不摆搜索按钮。
-			ui.Row(c).Gap(4).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
+			ui.Row().Gap(4).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
 				Background(theme.SurfaceChrome).Children(func() {
 				if a.searchAvailable() {
 					a.searchButton(c)
@@ -1242,7 +1251,7 @@ func (a *App) Navbar(c *ui.Context) {
 					// 「关注」，回来时浮层会自己弹出来。
 					a.SearchOpen = false
 				}
-				a.iconButton(c, iconMonitorSmartphone, "数据同步", a.openSyncPanel)
+				a.iconButton(iconMonitorSmartphone, "数据同步", a.openSyncPanel)
 				a.paletteButton(c)
 				// 登录头像和上面三颗在同一个胶囊里：顶栏右侧本来就是一组
 				// 工具，单独拎出去会多出一层视觉噪音。
@@ -1259,7 +1268,7 @@ func (a *App) Navbar(c *ui.Context) {
 				}
 			})
 
-			a.windowControls(c)
+			a.windowControls()
 		})
 	})
 }
@@ -1290,7 +1299,8 @@ func toastLife(tone string) time.Duration {
 // flushToasts 把队列里的通知交给 MyGo 的 toast 管理器，然后清空。
 //
 // 认领即出队：一次事件可能重建好几帧，后续帧拿到的是空队列，不会重弹。
-func (a *App) flushToasts(c *ui.Context) {
+func (a *App) flushToasts() {
+	c := ui.Current()
 	if len(a.toastQueue) == 0 {
 		return
 	}
@@ -1320,7 +1330,8 @@ func toastIcon(tone string) *ui.SVG {
 }
 
 // toastIconColor 是图标颜色，用主题的状态色。
-func toastIconColor(c *ui.Context, tone string) ui.Color {
+func toastIconColor(tone string) ui.Color {
+	c := ui.Current()
 	switch tone {
 	case toastSuccess:
 		return c.Theme().Success
@@ -1335,7 +1346,8 @@ func toastIconColor(c *ui.Context, tone string) ui.Color {
 // 玻璃底、18 圆角、12/8/12/16 内距、1px 描边与 16 模糊投影；新通知在最前，
 // 旧的往后缩一点、每层露出 14px，指针停在栈上时展开。MyGo 管队列、计时、
 // 悬停暂停、读屏播报与 Esc 关闭；这里只负责长相和进出场。
-func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toast) {
+func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
+	c := ui.Current()
 	t := c.Theme()
 	width, _ := c.Size()
 	margin := t.Space(4)
@@ -1345,14 +1357,14 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 	motion := ui.ElementTransition{Animation: &spring, Size: true,
 		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
 	viewport.Style(s.Padding(margin, margin, margin+18, margin)).Style(s.Align(ui.End))
-	stack := ui.Box(c).Key("alive.toasts").Width(min(max(0, width-2*margin), t.Space(90)))
+	stack := ui.Box().Key("alive.toasts").Width(min(max(0, width-2*margin), t.Space(90)))
 	expanded := stack.Hovered() || stack.FocusWithin()
 	n := len(toasts)
 	roots := make([]ui.Element, n)
 	heights := make([]float32, n)
 	stack.Children(func() {
 		for i, toast := range toasts {
-			parts := ui.ToastBase(c, toast)
+			parts := ui.ToastBase(toast)
 			roots[i] = parts.Root.Style(s.Position(s.Absolute)).Left(0).Right(0).Style(s.Overflow(s.Clip)).Style(s.Padding(padY, t.Space(2), padY, t.Space(4))).Style(s.Radius(t.Radius*1.5)).
 				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).Style(s.TextColor(t.Text)).Style(s.BorderWidth(1), s.BorderColor(t.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: ui.RGBA(0, 0, 0, .14)})).
 				Transition(motion).TransformOrigin(.5, 0).Bottom(0)
@@ -1361,23 +1373,23 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 				fade = 1
 			}
 			roots[i].Children(func() {
-				content := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(3)).
+				content := ui.Row().Shrink(0).AlignItems(ui.Center).Gap(t.Space(3)).
 					AnimatePose(ui.Pose{Fade: fade}, spring)
 				content.Children(func() {
-					ui.Icon(c, toastIcon(toast.Type)).Size(t.Rem(1.125), t.Rem(1.125)).Shrink(0).
-						TextColor(toastIconColor(c, toast.Type)).Role(ui.RoleNone)
-					ui.Text(c, toast.Title).FontWeight(500).Grow(1).SingleLine()
+					ui.Icon(toastIcon(toast.Type)).Size(t.Rem(1.125), t.Rem(1.125)).Shrink(0).
+						TextColor(toastIconColor(toast.Type)).Role(ui.RoleNone)
+					ui.Text(toast.Title).FontWeight(500).Grow(1).SingleLine()
 					if toast.Action != "" {
-						act := ui.ButtonBase(c).Padding(t.Space(1.5), t.Space(3.5)).
+						act := ui.ButtonBase().Padding(t.Space(1.5), t.Space(3.5)).
 							Radius(t.Radius).Background(t.Background.Mix(t.Text, .08)).
 							TextColor(t.Text).Border(1, t.Border).Label(toast.Action).Shrink(0)
-						act.Children(func() { ui.Text(c, toast.Action).SingleLine() })
+						act.Children(func() { ui.Text(toast.Action).SingleLine() })
 					}
 					size := t.Space(6)
-					close := ui.ButtonBase(c).Label("关闭").Size(size, size).Padding(0).Shrink(0).
+					close := ui.ButtonBase().Label("关闭").Size(size, size).Padding(0).Shrink(0).
 						TextColor(t.TextMuted)
 					close.Children(func() {
-						ui.Icon(c, iconX).Size(t.Rem(.875), t.Rem(.875))
+						ui.Icon(iconX).Size(t.Rem(.875), t.Rem(.875))
 					})
 				})
 				if h := content.LayoutBounds().H; h > 0 {
@@ -1441,7 +1453,8 @@ func tabName(id string) string {
 }
 
 // switchTab 处理 tab 点击。
-func (a *App) switchTab(c *ui.Context, id string) {
+func (a *App) switchTab(id string) {
+	c := ui.Current()
 	if id == "follows" {
 		a.pendingSwitch = ""
 		if a.Router.Path() == routeFollows {
@@ -1504,7 +1517,8 @@ func (a *App) platformSwitchReady(id string) bool {
 }
 
 // tickPlatformSwitch 在挂起的切换就绪（或问够了）时真正切过去。
-func (a *App) tickPlatformSwitch(c *ui.Context) {
+func (a *App) tickPlatformSwitch() {
+	c := ui.Current()
 	if a.pendingSwitch == "" {
 		return
 	}
@@ -1543,7 +1557,8 @@ func (a *App) commitPlatformSwitch(id string) {
 // 而不是给选中的 tab 换底色——切换时是「光块移动」，不是「色块跳变」。
 // tab 等宽（每列至少 64px，中文两字 + 28 padding 正好 64），
 // 所以滑块位置直接按序号乘宽度算，不用量 DOM。
-func (a *App) platformTabs(c *ui.Context) {
+func (a *App) platformTabs() {
+	c := ui.Current()
 	// 顺序读 a.PlatformOrder：tab 顺序可拖拽重排并持久化。
 	// 第一格固定：关注（那颗星星）——它不是平台，但和平台同级；
 	// 订阅分区已经并进关注页，不再单独占一格。
@@ -1579,14 +1594,14 @@ func (a *App) platformTabs(c *ui.Context) {
 	// 后来改用 fill-quaternary，那是相对卡片定的浅填充，放到地上只剩 1.9
 	// 个 L*，于是又补了 1px 描边——形状是线画的，不是色块画的。
 	// surface-chrome 是地和卡片的 L* 中点，托盘自己就站得住。
-	track := ui.Row(c).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
+	track := ui.Row().Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
 		Background(theme.SurfaceChrome)
 
 	track.Children(func() {
-		list := ui.Box(c).Width(tabW * float32(len(tabs))).Height(tabH)
+		list := ui.Box().Width(tabW * float32(len(tabs))).Height(tabH)
 		list.Children(func() {
 			// 滑块先画，压在 tab 下面
-			slider := ui.Box(c).Absolute().Top(0).Width(tabW).Height(tabH).
+			slider := ui.Box().Absolute().Top(0).Width(tabW).Height(tabH).
 				Radius(theme.RadiusFull).Background(theme.Accent)
 			// 滑块走弹簧：连点两个 tab，它带着当前速度从当前位置折返，
 			// 而不是先停在前一个目标再重新起步。曲线做不到这一点。
@@ -1594,18 +1609,18 @@ func (a *App) platformTabs(c *ui.Context) {
 
 			// tab 行要压在滑块上面：绝对定位的滑块默认在普通子元素之后绘制，
 			// 不抬层级会把选中的 tab 文字整块盖住（截图里只剩一块青柠胶囊）。
-			ui.Row(c).Fill().ZIndex(1).Children(func() {
+			ui.Row().Fill().ZIndex(1).Children(func() {
 				for i, t := range tabs {
 					t, idx := t, i
 
 					// 「全部关注」和其他 tab 一样是页面入口，点了切路由
-					tab := ui.Box(c).Width(tabW).Height(tabH).Radius(theme.RadiusFull).
+					tab := ui.Box().Width(tabW).Height(tabH).Radius(theme.RadiusFull).
 						Center().Cursor(ui.CursorPointer)
 					// 每个 tab 都要有可读的名字：自绘 Box 不进无障碍树，
 					// 没有 Label 的话自动化（和读屏）看到的只是一串无名元素。
 					tab.Label(tabName(t.id))
 					if tab.Clicked() {
-						a.switchTab(c, t.id)
+						a.switchTab(t.id)
 					}
 					// 平台 tab 可拖拽重排（关注与订阅不参与）。
 					// 经过的目标描一圈 accent 35% 的内阴影；拖起来的那枚自己带底，
@@ -1664,10 +1679,10 @@ func (a *App) platformTabs(c *ui.Context) {
 							if idx == selected {
 								ico = iconStarFilled
 							}
-							ui.Icon(c, ico).FontSize(14).TextColor(col)
+							ui.Icon(ico).FontSize(14).TextColor(col)
 							return
 						}
-						txt := ui.Text(c, t.label).FontSize(theme.TextSM).TextColor(col)
+						txt := ui.Text(t.label).FontSize(theme.TextSM).TextColor(col)
 						if idx == selected {
 							txt.Style(s.FontWeight(600))
 						} else {
@@ -1681,9 +1696,10 @@ func (a *App) platformTabs(c *ui.Context) {
 }
 
 // iconButton 是工具组里的一枚图标按钮：chromeH 见方，图标 18。
-func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
+func (a *App) iconButton(ico *ui.SVG, label string, on func()) {
+	c := ui.Current()
 	size := chromeH
-	btn := ui.Box(c).Size(size, size).Radius(theme.RadiusFull).
+	btn := ui.Box().Size(size, size).Radius(theme.RadiusFull).
 		Center().Cursor(ui.CursorPointer).Label(label)
 	hovered := btn.Hovered()
 	bg := ui.Transparent
@@ -1699,7 +1715,7 @@ func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
 		if hovered {
 			col = theme.TextPrimary
 		}
-		ui.Icon(c, ico).FontSize(18).TextColor(col)
+		ui.Icon(ico).FontSize(18).TextColor(col)
 	})
 }
 
@@ -1707,21 +1723,22 @@ func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
 //
 // 一组托盘：外层 3px padding + surface-chrome 底、无描边，
 // 里面三枚 40×chromeH 的圆角按钮，图标 16px、1.8 描边，关闭键 hover 变红。
-func (a *App) windowControls(c *ui.Context) {
-	ui.Row(c).Gap(2).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
+func (a *App) windowControls() {
+	c := ui.Current()
+	ui.Row().Gap(2).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
 		Background(theme.SurfaceChrome).
 		Children(func() {
-			a.caption(c, iconMinimize, "最小化", false, func() {
+			a.caption(iconMinimize, "最小化", false, func() {
 				if a.Win != nil {
 					a.Win.Minimize()
 				}
 			})
-			a.caption(c, iconMaximize, "最大化", false, func() {
+			a.caption(iconMaximize, "最大化", false, func() {
 				if a.Win != nil {
 					a.Win.Maximize()
 				}
 			})
-			a.caption(c, iconClose, "关闭窗口", true, func() {
+			a.caption(iconClose, "关闭窗口", true, func() {
 				if a.Win != nil {
 					a.Win.Close()
 				}
@@ -1730,10 +1747,11 @@ func (a *App) windowControls(c *ui.Context) {
 }
 
 // caption 是一枚窗口按钮。
-func (a *App) caption(c *ui.Context, ico *ui.SVG, label string, danger bool, on func()) {
+func (a *App) caption(ico *ui.SVG, label string, danger bool, on func()) {
+	c := ui.Current()
 	winW, _ := c.Size()
 	w, h := navbarMetricsFor(winW).captionW, chromeH
-	btn := ui.Box(c).Size(w, h).Radius(theme.RadiusFull).
+	btn := ui.Box().Size(w, h).Radius(theme.RadiusFull).
 		Center().Cursor(ui.CursorPointer).Label(label)
 	hovered := btn.Hovered()
 	if hovered {
@@ -1756,7 +1774,7 @@ func (a *App) caption(c *ui.Context, ico *ui.SVG, label string, danger bool, on 
 				col = theme.TextPrimary
 			}
 		}
-		ui.Icon(c, ico).FontSize(16).TextColor(col)
+		ui.Icon(ico).FontSize(16).TextColor(col)
 		pressDim(c, down, theme.RadiusFull)
 	})
 }
