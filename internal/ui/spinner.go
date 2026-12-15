@@ -26,9 +26,8 @@ const spinPeriod = 1400 * time.Millisecond
 func spinnerTint(size float32, base s.Color) ui.Element {
 	c := ui.Current()
 	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress).Range(0, 1, -1)
-	// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-	el.Loop("spin", spinPeriod, ui.Linear)
-	phase := float32(c.Now().UnixNano()%int64(spinPeriod)) / float32(spinPeriod)
+	// ui.Loop 在视图建一次，之后每帧由它自己推进；0→1 就是一圈的进度。
+	spin := ui.Loop(spinPeriod, ui.Linear)
 	reduce := c.Preferences().ReduceMotion
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -43,7 +42,7 @@ func spinnerTint(size float32, base s.Color) ui.Element {
 		track.Circle(cx, cy, rad)
 		p.StrokePath(&track, stroke, theme.Border)
 
-		start := float32(-math.Pi/2) + phase*2*math.Pi
+		start := float32(-math.Pi/2) + spin.Get()*2*math.Pi
 		if reduce {
 			start = float32(-math.Pi/2) + 0.25*2*math.Pi
 		}

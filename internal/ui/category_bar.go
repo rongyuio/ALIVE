@@ -244,23 +244,15 @@ func (a *App) groupTab(i int, name string, w float32) {
 	})
 	tab.Style(hoverFillOn(!selected, theme.FillQuaternary))
 	tab.Children(func() {
-		txt := ui.Text(name).Style(style.FontSize(groupFont))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		switch {
-		case selected:
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-			txt.Style(style.FontWeight(600)).Style(style.TextColor(txt.AnimateColor("group-ink", theme.AccentInk, theme.Slide())))
-		case tab.Hovered():
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500)).Style(style.TextColor(txt.AnimateColor("group-ink", theme.TextPrimary, theme.Slide())))
-		default:
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500)).Style(style.TextColor(txt.AnimateColor("group-ink", theme.TextSecondary, theme.Slide())))
+		// 选中是强调色加粗，其余常态次级、指针经过提亮一级——悬停交给样式层。
+		ink, weight := style.TextColor(theme.TextSecondary), 500
+		if selected {
+			ink, weight = style.TextColor(theme.AccentInk), 600
 		}
+		ui.Text(name).
+			Style(style.FontSize(groupFont), style.FontWeight(weight)).
+			Style(ink).
+			Style(hoverBorderInk(theme.TextPrimary))
 	})
 }
 
@@ -297,18 +289,13 @@ func (a *App) categorySearch() {
 	// 静态不描边：填充和卡片差 8.8 个 L*，形状自己就站得住；描边只留给聚焦。
 	// .catSearch { transition: width 240ms var(--ease-out) }
 	// .catField:focus-within { border-color: accent-ink }，190ms
-	border := style.Transparent
-	if field.FocusWithin() {
-		border = theme.AccentInk
-	}
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-	field.Style(style.BorderWidth(1), style.BorderColor(field.AnimateColor("cat-search-border", border,
-		theme.Chrome())))
-	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	field.Style(style.Width(field.AnimateTo("cat-search-w", width,
-		theme.Reveal())))
+	// 聚焦时描边变成强调色，宽度跟着展开状态伸缩：两条都是样式层的
+	// 状态 + 过渡，不用每帧问元素或喂动画。
+	field.Style(style.BorderWidth(1), style.BorderColor(style.Transparent),
+		style.Focused(style.BorderColor(theme.AccentInk)),
+		ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
+	field.Style(style.Width(width),
+		ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true}))
 
 	field.Children(func() {
 		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.CategoryQuery in a *ui.Signal and pass it

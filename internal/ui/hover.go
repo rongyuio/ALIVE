@@ -66,6 +66,12 @@ func hoverInk(rest, on s.Color) s.Attr {
 	return s.Of(s.TextColor(rest), s.Hover(s.TextColor(on)), inkFade())
 }
 
+// hoverBorderInk 是「常态颜色不变，指针经过换色」的一层：底色和文字都
+// 由调用方先给，这一层只补悬停那一档。
+func hoverBorderInk(on s.Color) s.Attr {
+	return s.Of(s.Hover(s.TextColor(on)), inkFade())
+}
+
 // hoverBorder 是边框的悬停色，用法同 hoverInk。
 func hoverBorder(rest, on s.Color) s.Attr {
 	return s.Of(s.BorderColor(rest), s.Hover(s.BorderColor(on)), inkFade())
