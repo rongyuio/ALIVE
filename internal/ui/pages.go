@@ -182,10 +182,10 @@ func (a *App) unsubscribeButton(chip subChip) {
 	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(theme.Border)).Label("取消订阅")
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverSurface(btn, "unsub-bg", btn.Hovered(), theme.AccentSoft)))
+	btn.Style(style.Background(hoverFill(theme.AccentSoft)))
 	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.BorderColor(hoverInk(btn, "unsub-border", btn.Hovered(), theme.Border, theme.AccentInk)))
+	btn.Style(style.BorderColor(hoverInk(theme.Border, theme.AccentInk)))
 	btn.OnClick(func() {
 		a.removeSubPlatform(chip, active.PlatformID)
 	})
@@ -205,11 +205,11 @@ func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
 		// 平台集合是这枚 chip 的关键信息，读屏也要拿到
 		Description("订阅了 " + chipPlatforms(chip))
 	// 选中态由滑块画。未选中不画底，否则会把经过的滑块盖住；
-	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverFillOn。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	el.Style(style.Background(hoverSurfaceOn(el, "subs-chip-bg", el.Hovered() && !el.Clicked(), !selected, theme.FillTertiary)))
+	el.Style(hoverFillOn(!selected, theme.FillTertiary))
 	// TODO(mygo 1.0): this handler changes a.SubList, a.SubIndex, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	el.OnClick(func() {
 		if idx != a.SubIndex {

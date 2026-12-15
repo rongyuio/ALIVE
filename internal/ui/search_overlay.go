@@ -160,14 +160,14 @@ func (a *App) searchPopover() {
 			clear := ui.Box().Style(style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空搜索")
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			clear.Style(style.Background(hoverSurface(clear, "search-clear-bg", clear.Hovered(), theme.FillTertiary)))
+			clear.Style(style.Background(hoverFill(theme.FillTertiary)))
 			// TODO(mygo 1.0): this handler changes a.SearchQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			clear.OnClick(func() {
 				a.SearchQuery = ""
 			})
 			clear.Children(func() {
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				col := hoverInk(clear, "search-clear-ink", clear.Hovered(), theme.TextTertiary, theme.TextPrimary)
+				col := hoverInk(theme.TextTertiary, theme.TextPrimary)
 				// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(iconX).Style(style.FontSize(12), style.TextColor(col))
 			})
@@ -234,7 +234,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(11), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("搜索结果:" + hit.S.Name)
 	// 选中与悬停共用一处赋值：Background 是赋值不是叠加，先写选中色再被
-	// hoverSurfaceOn 覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
+	// hoverFillOn 覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
 	// 会跳到一条看不见的项上。常态色（选中色 / 透明）当场传进去。
 	rest := style.Transparent
 	if active {
@@ -244,7 +244,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	// ↑↓ 刚选中的项覆盖掉——用户看到的是「按 ↑↓ 没反应，挪开鼠标又好了」。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	row.Style(style.Background(hoverSurfaceRestOn(row, "search-row-bg", row.Hovered(), !active, rest, theme.FillSecondary)))
+	row.Style(style.Background(hoverFillRestOn(!active, rest, theme.FillSecondary)))
 	// TODO(mygo 1.0): this handler changes a.SearchHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
 		a.SearchHit = i

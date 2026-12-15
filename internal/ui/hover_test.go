@@ -73,8 +73,8 @@ func blend(c, base s.Color) [3]uint8 {
 func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 	got := restPixelOver(t, theme.MediaOverlayScrim, func(el ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(s.Background(hoverSurfaceRest(el, "k", false,
-			theme.White, theme.MediaOverlayBtnHover)))
+		el.Style(hoverSurfaceRest(el, "k", false,
+			theme.White, theme.MediaOverlayBtnHover))
 	})
 	want := blend(theme.White, theme.MediaOverlayScrim)
 	if got != want {
@@ -91,8 +91,8 @@ func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 func TestPlayerBackButtonKeepsCapsuleRest(t *testing.T) {
 	got := restPixelOver(t, theme.Black, func(el ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(s.Background(hoverSurfaceRest(el, "k", false,
-			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)))
+		el.Style(hoverSurfaceRest(el, "k", false,
+			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))
 	})
 	want := blend(theme.MediaCapsuleBg, theme.Black)
 	if got != want {
@@ -107,8 +107,8 @@ func TestPlayerBackButtonKeepsCapsuleRest(t *testing.T) {
 func TestIslandCancelKeepsRest(t *testing.T) {
 	got := restPixelOver(t, theme.IslandInk, func(el ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(s.Background(hoverSurfaceRest(el, "k", false,
-			theme.MediaRow, theme.MediaHair)))
+		el.Style(hoverSurfaceRest(el, "k", false,
+			theme.MediaRow, theme.MediaHair))
 	})
 	want := blend(theme.MediaRow, theme.IslandInk)
 	if got != want {
@@ -121,8 +121,8 @@ func TestIslandCancelKeepsRest(t *testing.T) {
 func TestEmptyClearButtonKeepsAccentRest(t *testing.T) {
 	assertRestColor(t, theme.Accent, func(el ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(s.Background(hoverSurfaceRest(el, "k", false,
-			theme.Accent, theme.AccentHover)))
+		el.Style(hoverSurfaceRest(el, "k", false,
+			theme.Accent, theme.AccentHover))
 	})
 }
 
@@ -132,8 +132,8 @@ func TestRetryAndLogoutKeepFillRest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			assertRestColor(t, theme.FillTertiary, func(el ui.Element) {
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				el.Style(s.Background(hoverSurfaceRest(el, "k", false,
-					theme.FillTertiary, theme.FillSecondary)))
+				el.Style(hoverSurfaceRest(el, "k", false,
+					theme.FillTertiary, theme.FillSecondary))
 			})
 		})
 	}
@@ -148,7 +148,7 @@ func TestSyncPrimaryButtonSameInBothStates(t *testing.T) {
 	})
 	idleR, idleG, idleB := restPixel(t, func(el ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(s.Background(hoverSurfaceRest(el, "k", false, theme.Accent, theme.AccentHover)))
+		el.Style(hoverSurfaceRest(el, "k", false, theme.Accent, theme.AccentHover))
 	})
 	if busyR != idleR || busyG != idleG || busyB != idleB {
 		t.Errorf("忙碌态 %d,%d,%d，空闲态 %d,%d,%d：同一按钮两种长相",
@@ -166,7 +166,7 @@ func TestSelectedResultRowKeepsBackground(t *testing.T) {
 				rest = theme.FillQuaternary
 			}
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			el.Style(s.Background(hoverSurfaceRestOn(el, "k", false, !active, rest, theme.FillSecondary)))
+			el.Style(hoverSurfaceRestOn(el, "k", false, !active, rest, theme.FillSecondary))
 		})
 	}
 	sel := draw(true)

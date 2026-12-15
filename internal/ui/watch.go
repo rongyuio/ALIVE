@@ -627,8 +627,7 @@ func (a *App) watchEmptyBtn(label string, on func()) {
 	btn := ui.Box().Style(style.Height(32), style.Padding(0, 14, 0, 14), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverSurfaceRest(btn, "watch-empty-bg", btn.Hovered(),
-		theme.FillTertiary, theme.FillQuaternary)))
+	btn.Style(style.Background(hoverFillRest(theme.FillTertiary, theme.FillQuaternary)))
 	btn.OnClick(func() {
 		on()
 	})

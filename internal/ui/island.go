@@ -386,7 +386,7 @@ func (a *App) playerIsland(w float32) {
 		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hit.Style(style.Background(hoverSurface(hit, "island-hit-bg", hit.Hovered(), theme.IslandHover)))
+		hit.Style(style.Background(hoverFill(theme.IslandHover)))
 		hit.OnClick(func() {
 			a.islandTap()
 		})
@@ -403,11 +403,10 @@ func (a *App) playerIsland(w float32) {
 	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Style(style.Background(hoverSurfaceRest(cancel, "island-cancel-bg", cancel.Hovered(),
-		theme.MediaRow, theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
+	cancel.Style(style.Background(hoverFillRest(theme.MediaRow, theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
 	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cancel.Style(style.BorderColor(hoverInk(cancel, "island-cancel-border", cancel.Hovered(), theme.MediaRowLine, theme.MediaHairStrong)))
+	cancel.Style(style.BorderColor(hoverInk(theme.MediaRowLine, theme.MediaHairStrong)))
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
@@ -437,7 +436,7 @@ func (a *App) playerIsland(w float32) {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		btn.Style(style.Background(hoverSurface(btn, "island-follow-bg", btn.Hovered(), theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(hoverInk(btn, "island-follow-border", btn.Hovered(), theme.MediaRowLine, theme.MediaHairStrong)))
+		btn.Style(style.Background(hoverFill(theme.MediaHair))).Style(style.BorderWidth(1), style.BorderColor(hoverInk(theme.MediaRowLine, theme.MediaHairStrong)))
 	}
 	btn.OnClick(func() {
 		a.toggleFollow(s)
@@ -594,7 +593,7 @@ func (a *App) clockDigits(now time.Time, text, slot string) {
 			mid := (clockDigitH - clockTextH) / 2
 			// 新数字：从下方升到正中。
 			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			ui.Text(ch).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Translate(0, d*clockDigitH)
+			ui.Text(ch).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Style(style.Translate(0, d*clockDigitH))
 			// 旧数字：从正中升出窗口上方。
 			// 必须是**上一个**时刻同一个槽位的真实字符，不是「当前字符减一」。
 			// ch-1 只在 9→0 时碰巧对；十位 5→0（每个整分钟）会把 5 画成 9，
@@ -609,7 +608,7 @@ func (a *App) clockDigits(now time.Time, text, slot string) {
 			default:
 				prev = clockDigitChar(p.Second(), i)
 			}
-			ui.Text(prev).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Translate(0, (d-1)*clockDigitH)
+			ui.Text(prev).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Style(style.Translate(0, (d-1)*clockDigitH))
 		})
 	}
 }

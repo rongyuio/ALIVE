@@ -698,8 +698,7 @@ func (a *App) overlayButton(label string, on func()) {
 	btn := ui.Row().Style(s.Height(40), s.Padding(0, 24, 0, 24), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.Background(hoverSurfaceRest(btn, "overlay-btn-bg", btn.Hovered(),
-		theme.White, theme.MediaOverlayBtnHover)))
+	btn.Style(s.Background(hoverFillRest(theme.White, theme.MediaOverlayBtnHover)))
 	btn.OnClick(func() {
 		on()
 	})
@@ -794,8 +793,7 @@ func (a *App) playerTopbar() {
 		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		back.Style(s.Background(hoverSurfaceRest(back, "back-bg", back.Hovered(),
-			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))).Style(s.BorderColor(hoverInk(back, "back-border", back.Hovered(), theme.MediaTrack, theme.MediaHairStrong)))
+		back.Style(s.Background(hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))).Style(s.BorderColor(hoverInk(theme.MediaTrack, theme.MediaHairStrong)))
 		back.OnClick(func() {
 			a.collapsePlayer()
 		})
@@ -1191,7 +1189,7 @@ func (a *App) playerDropdown(label string, options []string, value string, open 
 		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 		caret := btn.AnimateTo("dd-"+label, caretAngle(*open), theme.Chrome())
 		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(col)).Rotate(caret)
+		ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(col)).Style(s.Rotate(caret))
 	})
 
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
@@ -1236,7 +1234,7 @@ func (a *App) playerDropdownItem(opt string, value string, open *bool, onPick fu
 	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		row.Style(s.Background(hoverSurface(row, "dd-row-bg", row.Hovered(), strong)))
+		row.Style(s.Background(hoverFill(strong)))
 	}
 	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
@@ -1298,7 +1296,7 @@ func playerIconColor(btn ui.Element, active bool) s.Color {
 		return theme.Accent
 	}
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	return hoverInk(btn, "player-icon-ink", btn.Hovered(), playerIcon, playerIconOn)
+	return hoverInk(playerIcon, playerIconOn)
 }
 
 // 滚轮调音量的灵敏度：一格滚轮（Windows 默认 3 行 × 33 DIP ≈ 100 DIP）5%，

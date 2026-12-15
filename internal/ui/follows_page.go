@@ -255,7 +255,7 @@ func (a *App) followsSectionTab(id string) {
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	tab.Style(style.Background(hoverSurfaceOn(tab, "follows-tab-bg", tab.Hovered() && !tab.Clicked(), !selected, theme.FillQuaternary)))
+	tab.Style(hoverFillOn(!selected, theme.FillQuaternary))
 	// 用 OnClick 推迟：selectFollowsSection 改的是 a.FollowsSection，而这一帧
 	// 后面的内容区正是按它建的。内联改会让滑块（上面按旧值算的选中位）和内容
 	// 错开一帧：点一下，滑块在新位置、列表还是旧的。
@@ -426,7 +426,7 @@ func (a *App) followsActions() {
 				clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空关注搜索")
 				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				clear.Style(style.Background(hoverSurface(clear, "follows-clear-bg", clear.Hovered(), theme.FillTertiary)))
+				clear.Style(style.Background(hoverFill(theme.FillTertiary)))
 				// TODO(mygo 1.0): this handler changes a.FollowsQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				clear.OnClick(func() {
 					a.FollowsQuery = ""
@@ -533,13 +533,9 @@ func (a *App) followsRow(key string, s Streamer) {
 	row := ui.Row().Key(key).
 		Style(style.Width(style.Fill), style.Gap(12), style.Padding(10, 12, 10, 12), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer)).
 		Label("关注的主播 " + s.Name)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := row.Hovered()
-
 	// 行底色的过渡是 background-color 190ms ease-out，
 	// 鼠标扫过列表是整片渐亮，不是一格一格地闪。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	row.Style(style.Background(hoverSurface(row, "follows-row-bg-"+key, hovered, theme.FillQuaternary)))
+	row.Style(hoverFill(theme.FillQuaternary))
 	row.OnClick(func() {
 		a.openRoom(s)
 	})
@@ -607,16 +603,10 @@ func (a *App) followsRow(key string, s Streamer) {
 		})
 
 		ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
-			nameCol := theme.TextPrimary
-			if hovered {
-				nameCol = theme.AccentInk
-			}
 			// 名字同样是 190ms 过渡：hover 时才慢慢染成强调色
-			name := ui.Text(s.Name).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true))
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-			name.Style(style.TextColor(name.AnimateColor("follows-row-name-"+key, nameCol,
-				theme.EaseOut(followsDur2))))
+			ui.Text(s.Name).
+				Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true)).
+				Style(hoverInk(theme.TextPrimary, theme.AccentInk))
 
 			title := s.Title
 			if title == "" {
@@ -648,7 +638,7 @@ func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float
 	hovered := !busy && btn.Hovered()
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(style.Background(hoverSurfaceOn(btn, "follows-act-bg", btn.Hovered(), !busy, theme.FillTertiary)))
+	btn.Style(style.Background(hoverFillOn(!busy, theme.FillTertiary)))
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if btn.Clicked() && !busy {
 		on()
@@ -753,11 +743,11 @@ func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 
 	// 选中态由滑块画：同一块材质滑过去，而不是旧的白一下、新的亮一下。
 	// 未选中不画底——底下一有颜色，就会把正在经过的滑块整块盖住。
-	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
+	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverFillOn。
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	chip.Style(style.Background(hoverSurfaceOn(chip, "follows-chip-bg", chip.Hovered() && !chip.Clicked(), !active, theme.FillTertiary)))
+	chip.Style(hoverFillOn(!active, theme.FillTertiary))
 	// TODO(mygo 1.0): this handler changes a.FollowsPlatform, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	chip.OnClick(func() {
 		a.navFlip(&a.followsSeq)
@@ -772,7 +762,7 @@ func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 		txt := ui.Text(label).Style(style.FontSize(theme.TextSM))
 		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		txt.Style(style.TextColor(hoverInk(chip, "chip-fg-"+id, chip.Hovered(), rest, on)))
+		txt.Style(style.TextColor(hoverInk(rest, on)))
 		if active {
 			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.Style(style.FontWeight(600))

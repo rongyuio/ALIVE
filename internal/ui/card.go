@@ -173,8 +173,7 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					follow.Style(style.Background(hoverSurface(follow, "card-follow-bg",
-						follow.Hovered(), theme.OverlayInkStrong))).Style(style.BorderWidth(1), style.BorderColor(theme.White12))
+					follow.Style(style.Background(hoverFill(theme.OverlayInkStrong))).Style(style.BorderWidth(1), style.BorderColor(theme.White12))
 				}
 				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if follow.Clicked() && onToggleFollow != nil {

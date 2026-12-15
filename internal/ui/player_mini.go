@@ -211,12 +211,12 @@ func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(s.Background(hoverSurface(btn, "mini-btn-bg", btn.Hovered(), theme.MediaHair)))
+	btn.Style(s.Background(hoverFill(theme.MediaHair)))
 	btn.OnClick(func() {
 		on()
 	})
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	col := hoverInk(btn, "mini-btn-ink", btn.Hovered(), theme.MediaTextBody, theme.White)
+	col := hoverInk(theme.MediaTextBody, theme.White)
 	btn.Children(func() {
 		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(ico).Style(s.FontSize(size), s.TextColor(col))
