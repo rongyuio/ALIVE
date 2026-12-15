@@ -823,7 +823,6 @@ func (a *App) Home() {
 
 // categoryBarSkeleton 是分区栏的加载占位：和真面板同高、同圆角。
 func (a *App) categoryBarSkeleton() {
-	c := ui.Current()
 	ui.Row().Style(s.Height(52)).Style(s.Padding(0, 16, 0, 16)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgSecondary)).Style(s.Gap(10)).Style(s.Align(s.Center)).Children(func() {
 		ui.Text("正在加载分区…").Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextTertiary))
 	})
@@ -1136,7 +1135,6 @@ func (a *App) emptyGrid(view gridView) {
 
 // gridFooter 是列表底部那行状态：加载中 / 已显示最近 N 条。
 func (a *App) gridFooter(avail float32, n int, view gridView) {
-	c := ui.Current()
 	ui.Row().Style(s.Width(avail)).Style(s.Height(52)).Style(s.Padding(4, 0, 18, 0)).Style(s.Align(s.Center), s.Justify(s.Center)).
 		Children(func() {
 			// 页脚的三态：加载中 / 还有下一页 / 到底了
@@ -1336,7 +1334,7 @@ func toastIconColor(tone string) s.Color {
 func (a *App) toastViewport(viewport ui.Element, toasts []ui.Toast) {
 	c := ui.Current()
 	t := c.Theme()
-	width, _ := c.Size()
+	width := c.Size().Get().Width
 	margin := t.Space(4)
 	gap, peek := t.Space(2), t.Space(3.5)
 	padY := t.Space(3)
@@ -1477,7 +1475,8 @@ func (a *App) switchTab(id string) {
 	a.pendingSwitch = id
 	a.pendingTries = 0
 	// 用计时器问下一次，不跨帧比时间戳：问够 platformSwitchTries 次就不再等。
-	c.After(platformSwitchPoll)
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(platformSwitchPoll, func() {})
 }
 
 // 切平台等目标平台首屏就绪：每 platformSwitchPoll 问一次，问够
@@ -1521,7 +1520,8 @@ func (a *App) tickPlatformSwitch() {
 		return
 	}
 	a.pendingTries++
-	c.After(platformSwitchPoll)
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(platformSwitchPoll, func() {})
 }
 
 // commitPlatformSwitch 执行真正的切换：换数据源、换显存、换路由。
@@ -1683,7 +1683,6 @@ func (a *App) platformTabs() {
 
 // iconButton 是工具组里的一枚图标按钮：chromeH 见方，图标 18。
 func (a *App) iconButton(ico *ui.SVG, label string, on func()) {
-	c := ui.Current()
 	size := chromeH
 	btn := ui.Box().
 		Style(s.Width(size), s.Height(size), s.Radius(theme.RadiusFull),
@@ -1701,7 +1700,6 @@ func (a *App) iconButton(ico *ui.SVG, label string, on func()) {
 // 一组托盘：外层 3px padding + surface-chrome 底、无描边，
 // 里面三枚 40×chromeH 的圆角按钮，图标 16px、1.8 描边，关闭键 hover 变红。
 func (a *App) windowControls() {
-	c := ui.Current()
 	ui.Row().Style(s.Gap(2)).Style(s.Padding(3, 3, 3, 3)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.SurfaceChrome)).
 		Children(func() {
 			a.caption(iconMinimize, "最小化", false, func() {

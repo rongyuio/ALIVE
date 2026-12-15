@@ -106,7 +106,7 @@ func (a *App) onWatchWall() bool {
 func (a *App) Island() {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
+	winW := c.Size().Get().Width
 	form := a.islandFormOf()
 	open := form == islandOpen
 
@@ -239,10 +239,8 @@ func islandButtonsW(showX bool) float32 {
 // 文字交给 c.MeasureText 按真实字体量，而不是按字数估：中英文混排、
 // 平台名与 ID 数字的宽度差很多，估算会让岛两头多出或少掉一截空白。
 func islandPlayerContentW(s Streamer, winW, buttonsW float32) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	titleW, _ := c.MeasureText(0, ui.Span{Text: s.Title, Style: style.Of(style.FontSize(theme.TextSM), style.FontWeight(600))})
-	metaW, _ := c.MeasureText(0, ui.Span{Text: islandPlayerMeta(s), Style: style.FontSize(theme.Text2XS)})
+	titleW := ui.ShapeText(s.Title, style.Of(style.FontSize(theme.TextSM), style.FontWeight(600)), 0).Width
+	metaW := ui.ShapeText(islandPlayerMeta(s), style.FontSize(theme.Text2XS), 0).Width
 	return islandPlayerWidth(titleW, metaW, winW, buttonsW)
 }
 
@@ -529,7 +527,8 @@ func (a *App) islandPill() {
 	now := c.Now()
 	next := time.Second - now.Sub(now.Truncate(time.Second))
 	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(next)
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(next, func() {})
 
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		h, m, sec := now.Hour(), now.Minute(), now.Second()

@@ -34,7 +34,6 @@ var (
 // 直播流最后再接，现在画面先用当前直播间的封面顶着——版式、圆角、
 // 压暗、chrome 对比度都能照常验证。
 func (a *App) PlayerPage() {
-	c := ui.Current()
 	a.ensureDanmuLoop()
 	// 焦点就是播放页要画的那一间。setFocus 已经在换焦点时收好旧的一路：
 	// 在墙上静音留着，不在墙上连引擎一起关；墙上已经活着的引擎不会重取。
@@ -252,7 +251,8 @@ func (a *App) syncChrome(state stageState) {
 	// 画面完全静止（没视频帧、没弹幕）时不会有别的帧，靠这一帧收尾。
 	// 基准固定在 idleAt 上，每帧重排也不会把到点时刻往后推。
 	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(chromeIdleAfter - idle)
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(chromeIdleAfter-idle, func() {})
 }
 
 // hideChrome 让全部浮层一起让位，顺手把开着的浮层收掉。
@@ -397,7 +397,7 @@ func (a *App) stageFrame(stage ui.Element) {
 	var cover ui.ImageSource
 	if ownsStage && (p == nil || !p.Ready()) {
 		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		if w, _ := c.Size(); w > 0 {
+		if w := c.Size().Get().Width; w > 0 {
 			cover = images.Image(a.currentCover(), w)
 		}
 	}
@@ -486,7 +486,7 @@ func (a *App) backdropFor(room Streamer) ui.ImageSource {
 		return nil
 	}
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	if w <= 0 {
 		return nil
 	}
@@ -523,7 +523,7 @@ func (a *App) backdropShown(stage ui.Element, vw, vh float32) bool {
 		return false
 	}
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	ww, wh := c.Size()
+	ww, wh := c.Size().Get().Width, c.Size().Get().Height
 	resized := ww != a.stageWinW || wh != a.stageWinH
 	a.stageWinW, a.stageWinH = ww, wh
 	if resized {
@@ -668,7 +668,7 @@ func (a *App) overlayLayer(fn func()) {
 func (a *App) overlayText(text string) {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	// TODO(mygo 1.0): .MaxWidth(w * 0.7) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(text).Style(s.FontSize(theme.TextSM), s.TextColor(theme.MediaTextBody), s.LineHeight(1.7), s.TextAlign(s.Center), s.MaxWidth(w*0.7))
 }
@@ -726,7 +726,8 @@ func (a *App) noticePill() {
 	}
 	// 让下一帧在提示到期时到来，清理逻辑在 noticeActive 里。
 	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(a.media.noticeUntil.Sub(now))
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(a.media.noticeUntil.Sub(now), func() {})
 	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(76), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
 		ui.Row().Style(s.Height(30), s.Padding(0, 14, 0, 14), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Background(playerBarBg), s.BorderWidth(1), s.BorderColor(playerBarBorder)).Children(func() {
 			ui.Text(a.media.notice).Style(s.FontSize(theme.TextXS), s.TextColor(playerIcon))
@@ -947,7 +948,7 @@ func metricsFor() controlMetrics {
 		showPercent: true,
 	}
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, _ := c.Size()
+	winW := c.Size().Get().Width
 	switch {
 	case winW <= 980:
 		m.leftGap, m.rightGap = 8, 8
@@ -1128,7 +1129,8 @@ func (h *hoverClose) hover(hovering bool, open *bool) {
 	if h.leftAt.IsZero() {
 		h.leftAt = now
 		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(hoverCloseDelay)
+		// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+		c.After(hoverCloseDelay, func() {})
 		return
 	}
 	if now.Sub(h.leftAt) >= hoverCloseDelay {

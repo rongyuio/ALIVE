@@ -575,8 +575,7 @@ func (a *App) danmuLayer() {
 				// 弹幕走到左边缘时尾巴还在画面里、整条先被丢掉。
 				rs.setWeight(danmuFlyWeight)
 				if rs.hasEmote {
-					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-					tw, _ = c.MeasureText(0, rs.spans...)
+					tw = ui.ShapeRichText(rs.spans, style.Of(style.FontSize(a.DanmuFont)), 0).Width
 				} else {
 					tw = textWidth(d.Text, a.DanmuFont, danmuFlyWeight)
 				}

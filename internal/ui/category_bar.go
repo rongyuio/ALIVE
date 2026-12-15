@@ -726,8 +726,6 @@ func (a *App) subscribeButton() {
 
 // textWidth 量一段文字在给定字号 / 字重下的宽度，用于复刻 DOM 的溢出判断。
 func textWidth(s string, size, weight float32) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	w, _ := c.MeasureText(0, ui.Span{Text: s, Style: style.Of(style.FontSize(size), style.FontWeight(style.Weight(int(weight))))})
-	return w
+	l := ui.ShapeText(s, style.Of(style.FontSize(size), style.FontWeight(style.Weight(int(weight)))), 0)
+	return l.Width
 }

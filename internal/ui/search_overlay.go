@@ -121,7 +121,7 @@ func (a *App) searchButton() {
 func (a *App) searchPanelWidth() float32 {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	if w-24 < searchPanelW {
 		return w - 24
 	}

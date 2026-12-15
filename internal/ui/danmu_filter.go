@@ -48,11 +48,8 @@ func (a *App) danmuFilterButton() {
 				// 点药丸上的叉删除，去重忽略大小写。词多时在面板里滚。
 				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(danmuFilterMaxH)).
 					TrackScroll(&a.danmuFilterScroll).Children(func() {
-					tag, changed := danmuTagInput(&a.DanmuFilters, "弹幕屏蔽词", "输入关键词，回车添加")
+					tag := danmuTagInput(&a.DanmuFilters, "弹幕屏蔽词", "输入关键词，回车添加", a.markDirty)
 					tag.Style(s.Background(theme.MediaRow)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaRowLine))
-					if *changed {
-						a.markDirty()
-					}
 				})
 			})
 		})
