@@ -267,12 +267,12 @@ func (a *App) hideChrome() {
 	}
 	a.chrome.Hidden = true
 	a.chrome.idleAt = time.Time{}
-	a.QualityOpen = false
+	a.qualityFlag().Set(false)
 	a.LineOpen = false
 	a.QualityHover.suppress = true
 	a.LineHover.suppress = true
-	a.DanmuSettingsOpen = false
-	a.DanmuFilterOpen = false
+	a.danmuSettingsFlag().Set(false)
+	a.danmuFilterFlag().Set(false)
 }
 
 // chromeFade 让一块浮层跟着隐藏淡出，返回当前透明度。
@@ -367,11 +367,11 @@ func (a *App) leavePlayer() {
 		windowSetFullScreen(a.Win, false)
 	}
 	a.chrome = playerChrome{}
-	a.QualityOpen = false
+	a.qualityFlag().Set(false)
 	a.LineOpen = false
-	a.DanmuSettingsOpen = false
-	a.DanmuFilterOpen = false
-	a.ShortcutsOpen = false
+	a.danmuSettingsFlag().Set(false)
+	a.danmuFilterFlag().Set(false)
+	a.shortcutsFlag().Set(false)
 	a.volumeDragging = false
 	a.volumeWheelAccum = 0
 	a.panelDragW, a.panelDragX = 0, 0

@@ -210,7 +210,7 @@ func (a *App) applyLiveGroups(platform string, _ []live.CategoryGroup, groups []
 	a.Groups = groups
 	a.GroupIndex = 0
 	a.CategoryIndex = 0
-	a.MoreOpen = false
+	a.moreFlag().Set(false)
 	// 不在这里重置入场动画。
 	//
 	// 四个平台的分区树和首屏列表启动时就预取好了（ensureLiveData），切平台

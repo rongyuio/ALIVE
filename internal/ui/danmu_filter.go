@@ -21,25 +21,30 @@ const (
 // 正在打字的操作，也不像个能久留的面板。关闭交给 PopoverBase 自己处理——
 // 点面板外面、按 Esc、再点一次按钮都收得回去。
 func (a *App) danmuFilterButton() {
-	btn := ui.Box().Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("弹幕屏蔽")
-	// TODO(mygo 1.0): this handler changes a.DanmuFilterOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	btn.OnClick(func() {
-		a.DanmuFilterOpen = !a.DanmuFilterOpen
+	open := a.danmuFilterFlag().Signal()
+	btn := ui.Box().
+		Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
+			s.Cursor(s.CursorPointer)).
+		Label("弹幕屏蔽")
+	btn.OnClick(func() { a.danmuFilterFlag().Toggle() })
+	btn.Children(func() {
+		// 面板开着时图标是强调色，和别的控制条按钮同一套语言。
+		ink := s.TextColor(playerIcon)
+		if open.Get() {
+			ink = s.TextColor(theme.Accent)
+		}
+		box := ui.Box().Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
+		box.Children(func() {
+			ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize), ink)
+			ui.Icon(iconDanmuBadgeFilter).
+				Style(s.Width(danmuTVSize), s.Height(danmuTVSize), ink, s.Position(s.Absolute), s.Top(0), s.Left(0))
+		})
 	})
-	col := playerIconColor(btn, a.DanmuFilterOpen)
-	btn.Children(func() { danmuTVIcon(iconDanmuBadgeFilter, col, col) })
 
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.DanmuFilterOpen in a *ui.Signal and pass it
-	ui.PopoverBase(btn, &a.DanmuFilterOpen, func(panel ui.Element) {
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Style(s.Width(danmuPanelW)).Style(s.Padding(14, 16, 14, 16)).Style(s.Radius(16)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaHair)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 40, Spread: 0, Color: theme.MediaShadow})).Style(s.Margin(0, 0, 10, 0)).
-			AttachTo(btn, s.AnchorTopRight, s.AnchorBottomRight)
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
+		panel.Style(s.Width(danmuPanelW), s.Padding(14, 16, 14, 16), s.Radius(16),
+			s.BorderWidth(1), s.BorderColor(theme.MediaHair),
+			s.Shadow(s.BoxShadow{Y: 18, Blur: 40, Color: theme.MediaShadow}))
 		panel = mediaPanel(panel)
 		panel.Children(func() {
 			ui.Column().Style(s.Gap(12)).Children(func() {
@@ -53,7 +58,7 @@ func (a *App) danmuFilterButton() {
 				})
 			})
 		})
-	})
+	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 10})
 }
 
 func (a *App) danmuFilterHeader() {

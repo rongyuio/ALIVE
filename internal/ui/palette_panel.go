@@ -19,44 +19,38 @@ const (
 
 // paletteButton 是工具组里的配色按钮：chromeH 见方，图标 + 右下角一枚当前强调色的小点。
 func (a *App) paletteButton() {
-	btn := ui.Box().Style(s.Width(chromeH), s.Height(chromeH), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("配色面板")
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	hovered := btn.Hovered()
-	if a.PaletteOpen || hovered {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Style(s.Background(theme.FillTertiary))
-	}
-	// TODO(mygo 1.0): this handler changes a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	btn.OnClick(func() {
-		a.PaletteOpen = !a.PaletteOpen
-	})
+	// 开着与悬停都是「这枚按钮在被看」，只是浓度不同：两档各给一层，
+	// 开着压过悬停（When 在 Hover 之后写）。
+	open := a.paletteFlag().Signal()
+	btn := ui.Box().
+		Style(s.Width(chromeH), s.Height(chromeH), s.Radius(theme.RadiusFull),
+			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(s.Background(s.Transparent),
+			s.Hover(s.Background(theme.FillTertiary)),
+			s.When(open.Get, s.Background(theme.FillTertiary))).
+		Style(inkFade()).
+		Label("配色面板")
+	btn.OnClick(func() { a.paletteFlag().Toggle() })
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if a.PaletteOpen || hovered {
-			col = theme.TextPrimary
-		}
-		ui.Icon(iconPalette).Style(s.FontSize(18), s.TextColor(col))
+		ui.Icon(iconPalette).
+			Style(s.FontSize(18)).
+			Style(hoverInk(theme.TextSecondary, theme.TextPrimary)).
+			Style(s.When(open.Get, s.TextColor(theme.TextPrimary)))
 
 		// 小色点：用 1.5px 的地面色描边充当 box-shadow 的那圈隔离
 		ui.Box().Style(s.Position(s.Absolute), s.Right(9), s.Bottom(8), s.Width(6), s.Height(6), s.Radius(theme.RadiusFull), s.Background(theme.Accent), s.BorderWidth(1.5), s.BorderColor(theme.BgPrimary))
 	})
 
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.PaletteOpen in a *ui.Signal and pass it
-	ui.PopoverBase(btn, &a.PaletteOpen, func(panel ui.Element) {
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Style(s.Width(palettePanelW)).Style(s.Padding(12)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgElevated)).Style(s.BorderWidth(1), s.BorderColor(theme.Border)).
-			Label("配色浮层").
-			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.Style(s.Shadow(s.BoxShadow{X: 0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal})).Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Style(s.Margin(10, 0, 0, 0)).
-			AttachTo(btn, s.AnchorBottomRight, s.AnchorTopRight)
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
+		panel.Style(s.Width(palettePanelW), s.Padding(12), s.Radius(theme.RadiusXL),
+			s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border),
+			s.Shadow(
+				s.BoxShadow{Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal},
+				s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowContact},
+			)).
+			Label("配色浮层")
 		a.palettePanel()
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 10})
 }
 
 // 夜 / 日 / 跟随系统的三种选择。取值会落盘，改名要连带迁移。
@@ -90,7 +84,7 @@ func (a *App) syncThemeMode(systemDark bool) {
 	// syncThemeMode 是 Shell 每帧必经、且不依赖顶栏的入口，清理放在
 	// 这里才能在顶栏缺席的帧里也执行到。
 	if a.playerFullscreen() {
-		a.PaletteOpen = false
+		a.paletteFlag().Set(false)
 		a.AuthOpen = false
 	}
 
@@ -208,15 +202,14 @@ func (a *App) paletteItem(p *theme.Palette) {
 	// TODO(mygo 1.0): this handler changes a.PaletteID, a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	item.OnClick(func() {
 		a.PaletteID = p.ID
-		a.PaletteOpen = false
+		a.paletteFlag().Set(false)
 		a.markDirty()
 	})
 
 	item.Children(func() {
 		// 三色预览带：地 / 文字 / 强调色，等分
 		swatch := ui.Row().Style(s.Height(30), s.Radius(7))
-		// TODO(mygo 1.0): ClipInset is an attribute now: s.ClipInset(s.Inset{Top, Right, Bottom, Left})
-		swatch.ClipInset(0, 0, 0, 0, 7)
+		swatch.Style(s.ClipInset(s.Inset{Radius: 7}))
 		swatch.Children(func() {
 			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, hex := range p.Swatch {

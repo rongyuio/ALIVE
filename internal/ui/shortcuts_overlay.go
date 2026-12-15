@@ -32,7 +32,7 @@ func (a *App) shortcutsOverlay() {
 	bg := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(style.RGBA(0, 0, 0, .18)), style.Align(style.Center), style.Padding(c.Theme().Space(5))).Modal().Label("关闭快捷键说明")
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if bg.Clicked() || bg.OverlayShortcut(0, ui.KeyEscape) || bg.OverlayShortcut(ui.Shift, ui.KeySlash) {
-		a.ShortcutsOpen = false
+		a.shortcutsFlag().Set(false)
 	}
 	bg.Children(func() {
 		ui.Box().Style(style.Grow(1))
@@ -40,7 +40,7 @@ func (a *App) shortcutsOverlay() {
 		// 点面板本身不该关掉它
 		// TODO(mygo 1.0): this handler changes a.ShortcutsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		panel.OnClick(func() {
-			a.ShortcutsOpen = true
+			a.shortcutsFlag().Set(true)
 		})
 		panel.Children(func() {
 			ui.Text("快捷键").Style(style.FontSize(theme.TextLG), style.FontWeight(600), style.TextColor(theme.TextPrimary))

@@ -46,7 +46,7 @@ func (a *App) danmuSettingsButton() {
 	btn := ui.Box().Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("弹幕设置")
 	// TODO(mygo 1.0): this handler changes a.DanmuSettingsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
-		a.DanmuSettingsOpen = !a.DanmuSettingsOpen
+		a.danmuSettingsFlag().Toggle()
 	})
 	col := playerIconColor(btn, a.DanmuSettingsOpen)
 	btn.Children(func() { danmuTVIcon(iconDanmuBadgeSettings, col, col) })

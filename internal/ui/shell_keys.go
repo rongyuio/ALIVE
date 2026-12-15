@@ -42,7 +42,7 @@ func (a *App) shellKeys() {
 	a.onceKeys()
 	// Shift + / 就是 ?
 	ui.Shortcut(ui.Shift, ui.KeySlash, func() {
-		a.ShortcutsOpen = !a.ShortcutsOpen
+		a.shortcutsFlag().Toggle()
 	})
 }
 

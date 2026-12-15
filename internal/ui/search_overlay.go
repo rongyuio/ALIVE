@@ -84,7 +84,7 @@ func (a *App) searchButton() {
 
 	// TODO(mygo 1.0): this handler changes a.SearchOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
-		a.SearchOpen = !a.SearchOpen
+		a.searchFlag().Toggle()
 	})
 
 	btn.Children(func() {
@@ -274,7 +274,7 @@ func (a *App) searchKey(k ui.TextKey) bool {
 	switch k.Key {
 	case ui.KeyEscape:
 		a.SearchQuery = ""
-		a.SearchOpen = false
+		a.searchFlag().Set(false)
 		return true
 	case ui.KeyDown:
 		if len(hits) == 0 {
@@ -365,7 +365,7 @@ func (a *App) searchHits() []searchHit {
 }
 
 func (a *App) openSearchHit(hit searchHit) {
-	a.SearchOpen = false
+	a.searchFlag().Set(false)
 	a.SearchQuery = ""
 	a.openRoom(hit.S)
 }
@@ -374,7 +374,7 @@ func (a *App) openSearchHit(hit searchHit) {
 // 直达，不等搜索接口。
 func (a *App) openRoomNumber(id string) {
 	room := Streamer{Platform: a.viewPlatform(), RoomID: id, Name: "直播间 " + id}
-	a.SearchOpen = false
+	a.searchFlag().Set(false)
 	a.SearchQuery = ""
 	a.openRoom(room)
 }

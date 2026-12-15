@@ -319,6 +319,11 @@ type App struct {
 	// scrollKey 只用来判断「换了分区」，换分区要回到顶部。
 	scrollKey string
 
+	// flags 是各浮层开关的字段 ↔ 信号门面，见 openflag.go。
+	flags appFlags
+	// catQuerySig 是 CategoryQuery 的可观察版本，见 openflag.go。
+	catQuerySig *ui.Signal[string]
+
 	// toastExpanded 是通知堆叠是否展开：指针进入或焦点落在其中任一条上时
 	// 展开，离开收起。1.0 里它必须是信号——堆叠的偏移由它算。
 	toastExpanded *ui.Signal[bool]
@@ -693,7 +698,7 @@ func (a *App) Shell() {
 	// 没有平台上下文的页面连搜索入口都没有，快捷键也不该把它打开。
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		if a.searchAvailable() && !c.FocusTakesText() {
-			a.SearchOpen = true
+			a.searchFlag().Set(true)
 		}
 	})
 

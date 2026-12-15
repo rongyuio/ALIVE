@@ -32,7 +32,7 @@ const (
 
 // openSyncPanel 打开面板，并清掉上一次留下的页签、预览和反馈。
 func (a *App) openSyncPanel() {
-	a.SyncOpen = true
+	a.syncFlag().Set(true)
 	a.SyncTab = "export"
 	a.SyncNotice = ""
 	a.SyncError = ""
@@ -56,7 +56,7 @@ func (a *App) syncOverlay() {
 	bg := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, .18)), s.Align(s.Center), s.Padding(c.Theme().Space(5))).Modal().Label("关闭数据同步")
 	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 	if bg.Clicked() || bg.OverlayShortcut(0, ui.KeyEscape) {
-		a.SyncOpen = false
+		a.syncFlag().Set(false)
 		a.SyncPlan = nil
 	}
 
@@ -72,7 +72,7 @@ func (a *App) syncOverlay() {
 		// 点面板本身不该把它关掉
 		// TODO(mygo 1.0): this handler changes a.SyncOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		panel.OnClick(func() {
-			a.SyncOpen = true
+			a.syncFlag().Set(true)
 		})
 		panel.Children(func() {
 			a.syncHeader()
@@ -105,7 +105,7 @@ func (a *App) syncHeader() {
 		close.Style(hoverFill(theme.FillTertiary))
 		// TODO(mygo 1.0): this handler changes a.SyncOpen, a.SyncPlan, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		close.OnClick(func() {
-			a.SyncOpen = false
+			a.syncFlag().Set(false)
 			a.SyncPlan = nil
 		})
 		close.Children(func() {

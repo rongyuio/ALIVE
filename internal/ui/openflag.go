@@ -37,3 +37,48 @@ func (f *openFlag) Toggle() { f.Set(!*f.field) }
 
 // Value 读当前值，不订阅。
 func (f *openFlag) Value() bool { return *f.field }
+
+// 全部浮层开关的门面。每个都是薄薄一层：拿到字段的地址，信号在第一次被
+// 视图要求时才建。门面自己存在 App 上，否则每次调用都会造一份新信号，
+// 面板跟的不是同一个开关。
+func (a *App) categorySearchFlag() *openFlag {
+	return a.flag(&a.CategorySearchOpen, &a.flags.categorySearch)
+}
+func (a *App) moreFlag() *openFlag        { return a.flag(&a.MoreOpen, &a.flags.more) }
+func (a *App) paletteFlag() *openFlag     { return a.flag(&a.PaletteOpen, &a.flags.palette) }
+func (a *App) danmuFilterFlag() *openFlag { return a.flag(&a.DanmuFilterOpen, &a.flags.danmuFilter) }
+func (a *App) danmuSettingsFlag() *openFlag {
+	return a.flag(&a.DanmuSettingsOpen, &a.flags.danmuSettings)
+}
+func (a *App) qualityFlag() *openFlag   { return a.flag(&a.QualityOpen, &a.flags.quality) }
+func (a *App) shortcutsFlag() *openFlag { return a.flag(&a.ShortcutsOpen, &a.flags.shortcuts) }
+func (a *App) searchFlag() *openFlag    { return a.flag(&a.SearchOpen, &a.flags.search) }
+func (a *App) syncFlag() *openFlag      { return a.flag(&a.SyncOpen, &a.flags.sync) }
+
+// flags 是上面那些门面的住所：一个开关一份，跨帧稳定。
+type appFlags struct {
+	categorySearch, more, palette, danmuFilter, danmuSettings, quality, shortcuts, search, sync *openFlag
+}
+
+func (a *App) flag(field *bool, slot **openFlag) *openFlag {
+	if *slot == nil {
+		*slot = &openFlag{field: field}
+	}
+	return *slot
+}
+
+// categoryQuery 是分区搜索词的门面：字段给搜索逻辑读，信号给输入框与
+// 面板跟。写口只有 setCategoryQuery。
+func (a *App) ensureCategoryQuery() *ui.Signal[string] {
+	if a.catQuerySig == nil {
+		a.catQuerySig = ui.NewSignal(a.CategoryQuery)
+	}
+	return a.catQuerySig
+}
+
+func (a *App) setCategoryQuery(q string) {
+	a.CategoryQuery = q
+	if a.catQuerySig != nil {
+		a.catQuerySig.Set(q)
+	}
+}

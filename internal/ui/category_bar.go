@@ -79,14 +79,14 @@ func (a *App) selectGroup(i int) {
 	// 表现是「同一个分区点一下，内容重铺/滚动位置跳」，而且刚按下的卡片
 	// 会和松手时的不是同一个元素，点击就此丢掉。
 	if i == a.GroupIndex && a.CategoryIndex == 0 {
-		a.MoreOpen = false
+		a.moreFlag().Set(false)
 		return
 	}
 	a.navFlip(&a.navSeq)
 	// 切一级分区时自动选中它的第一个二级分区。
 	a.GroupIndex = i
 	a.CategoryIndex = 0
-	a.MoreOpen = false
+	a.moreFlag().Set(false)
 	a.reloadRooms()
 }
 
@@ -99,16 +99,16 @@ func (a *App) selectCategory(i int) {
 	}
 	if i == a.CategoryIndex {
 		// 同上：点已选中的二级分区是空操作，不能重建内容层。
-		a.MoreOpen = false
+		a.moreFlag().Set(false)
 		a.CategoryQuery = ""
-		a.CategorySearchOpen = false
+		a.categorySearchFlag().Set(false)
 		return
 	}
 	a.navFlip(&a.navSeq)
 	a.CategoryIndex = i
-	a.MoreOpen = false
+	a.moreFlag().Set(false)
 	a.CategoryQuery = ""
-	a.CategorySearchOpen = false
+	a.categorySearchFlag().Set(false)
 	a.reloadRooms()
 }
 
@@ -263,28 +263,24 @@ func (a *App) categorySearch() {
 	field := ui.Row().Style(style.Height(catSearchH), style.Padding(0, 8, 0, 12), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText)).Label("分区搜索框")
 
 	// 输入框拿到焦点、或者用户又改了词，就要展开到 220 并给出结果面板。
+	// 两条都是边沿，挂在回调上：写在构建体里等于只认建视图那一帧，
+	// Esc 收掉面板之后就再也不会自己打开。
 	//
-	// 两个条件缺一不可：
-	//
-	//   - 焦点进来这个**边沿**：不能每帧按 FocusWithin 无条件写，写在渲染
-	//     路径里等于每次 build 都重开，Esc / Enter 关掉的下一帧就被翻回来。
-	//   - 查询词变了：Esc 收起面板、选中一条结果之后焦点**还在框里**
-	//     （Handle.CancelFocus 只清「待处理的聚焦请求」，放不掉已经生效的
-	//     焦点，third_party/mygo/ui/ref.go），边沿永远不会再来。只认边沿的话
-	//     「Esc 关掉后再打字」和「点了一条结果后接着改词」这两种最常见的连击
-	//     都不出面板——输入框收窄、一个字不显示结果。
-	//
-	// 只在词非空时按"变了"重开：Esc 会把词清成空串，那一步不能算用户又想搜。
-	focused := field.FocusWithin()
-	if focused && (!a.catSearchFocused || (a.CategoryQuery != "" && a.CategoryQuery != a.catSearchQuery)) {
-		a.CategorySearchOpen = true
-	}
-	a.catSearchFocused = focused
-	a.catSearchQuery = a.CategoryQuery
-	width := catSearchW
-	if a.CategorySearchOpen || a.CategoryQuery != "" {
-		width = catSearchWide
-	}
+	// 只认焦点不够：Esc 收起面板、选中一条结果之后焦点还在框里，
+	// 焦点边沿永远不会再来。所以「词变了」也开一次——只在词非空时算，
+	// Esc 把词清成空串那一步不能当成用户又想搜。
+	open := a.categorySearchFlag().Signal()
+	query := a.ensureCategoryQuery()
+	field.OnFocus(func(in bool) {
+		if in {
+			open.Set(true)
+		}
+	})
+	ui.Watch(query.Get, func(q, _ string) {
+		if q != "" {
+			open.Set(true)
+		}
+	})
 
 	// 静态不描边：填充和卡片差 8.8 个 L*，形状自己就站得住；描边只留给聚焦。
 	// .catSearch { transition: width 240ms var(--ease-out) }
@@ -294,71 +290,66 @@ func (a *App) categorySearch() {
 	field.Style(style.BorderWidth(1), style.BorderColor(style.Transparent),
 		style.Focused(style.BorderColor(theme.AccentInk)),
 		ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
-	field.Style(style.Width(width),
-		ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true}))
-
+	field.Style(style.Width(func() float32 {
+		if open.Get() || query.Get() != "" {
+			return catSearchWide
+		}
+		return catSearchW
+	}), ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true}))
 	field.Children(func() {
-		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.CategoryQuery in a *ui.Signal and pass it
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		ui.TextInputBase(&a.CategoryQuery).
+		ui.TextInputBase(query).
 			Placeholder("搜索分区").
 			OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(k) }).Ref(&a.CategorySearchHandle).
 			Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).
 			Label("搜索分区")
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.CategoryQuery != "" {
-			clear := ui.Box().Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("清空分区搜索")
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			clear.Style(hoverFill(theme.FillTertiary))
-			// TODO(mygo 1.0): this handler changes a.CategoryQuery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		// 有词才有清空键：Show 跟着信号开关。
+		ui.Show(func() bool { return a.CategoryQuery != "" }, func() {
+			clear := ui.Box().
+				Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center),
+					style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				Style(hoverFill(theme.FillTertiary)).
+				Label("清空分区搜索")
 			clear.OnClick(func() {
 				// 清空后焦点还给输入框，保持展开
-				a.CategoryQuery = ""
+				a.setCategoryQuery("")
 				a.CategorySearchHandle.Focus()
 			})
 			clear.Children(func() {
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				col := hoverInk(theme.TextTertiary, theme.TextPrimary)
-				// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(iconX).Style(style.FontSize(12), col)
+				ui.Icon(iconX).Style(style.FontSize(12), hoverInk(theme.TextTertiary, theme.TextPrimary))
 			})
-		}
+		}, func() { ui.Box() })
 
 		ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
 	})
 
-	// 浮层始终跟着输入框的展开状态走：空查询时渲染成 0×0 的不可见占位，
+	// 浮层跟着输入框的展开状态走：空查询时面板给一块 0×0 的不可见占位，
 	// 这样点外部仍会通过 PopoverBase 关闭并把焦点放掉，输入框才会收回去。
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.CategorySearchOpen in a *ui.Signal and pass it
-	pop := ui.PopoverBase(field, &a.CategorySearchOpen, func(panel ui.Element) {
+	//
+	// 「点外部就清空」是 PopoverBase 自己做的（它把开关写成 false），
+	// 我们只需要跟着开关收尾：开关从真变假时清词、放掉焦点。这一条挂在
+	// ui.Watch 上，因为面板的关闭不是这个函数的调用，而是一次状态变化。
+	ui.PopoverBase(field, open, func(panel ui.Element) {
 		if strings.TrimSpace(a.CategoryQuery) == "" {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-			panel.Style(style.Width(0)).Style(style.Height(0)).Style(style.Padding(0))
+			panel.Style(style.Width(0), style.Height(0), style.Padding(0))
 			return
 		}
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Style(style.Width(catPanelW)).Style(style.Padding(6)).Style(style.Radius(theme.RadiusMD)).Style(style.Background(theme.BgElevated)).Style(style.BorderWidth(1), style.BorderColor(theme.Border)).Style(style.Shadow(style.BoxShadow{X: 0, Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: theme.ShadowContact})).Style(style.Margin(8, 0, 0, 0)).
-			AttachTo(field, style.AnchorBottomRight, style.AnchorTopRight)
+		panel.Style(style.Width(catPanelW), style.Padding(6), style.Radius(theme.RadiusMD),
+			style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
+			style.Shadow(
+				style.BoxShadow{Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel},
+				style.BoxShadow{Y: 4, Blur: 12, Color: theme.ShadowContact},
+			))
 		a.categorySearchPanel()
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8})
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if isOpen {
+			return
+		}
+		// 关掉浮层：清空查询，并且把焦点一起放掉，否则下一帧「聚焦就展开」
+		// 的逻辑会把面板又打开。
+		a.setCategoryQuery("")
 	})
-	if pop.Dismissed() {
-		// 点外部关掉浮层：清空查询，并且把焦点一起放掉，
-		// 否则下一帧「聚焦就展开」的逻辑会把面板又打开。
-		a.CategoryQuery = ""
-		a.CategorySearchOpen = false
-		a.CategorySearchHandle.Blur()
-	}
 }
 
 // categorySearchKey 处理输入框里的方向键 / Enter / Esc。
@@ -367,10 +358,8 @@ func (a *App) categorySearchKey(k ui.TextKey) bool {
 	hits := a.categoryHits()
 	switch k.Key {
 	case ui.KeyEscape:
-		a.CategoryQuery = ""
-		a.CategorySearchOpen = false
-		// 焦点要一起放掉，否则下一帧 FocusWithin 又把它展开
-		a.CategorySearchHandle.Blur()
+		a.setCategoryQuery("")
+		a.categorySearchFlag().Set(false)
 		return true
 	case ui.KeyDown:
 		if len(hits) == 0 {
@@ -434,17 +423,17 @@ func (a *App) categoryHits() []categoryHit {
 func (a *App) pickCategoryHit(h categoryHit) {
 	if h.GroupIndex == a.GroupIndex && h.CategoryIndex == a.CategoryIndex {
 		// 搜到的就是当前这一档：只收掉搜索，不换代。
-		a.MoreOpen = false
+		a.moreFlag().Set(false)
 		a.CategoryQuery = ""
-		a.CategorySearchOpen = false
+		a.categorySearchFlag().Set(false)
 		return
 	}
 	a.navFlip(&a.navSeq)
 	a.GroupIndex = h.GroupIndex
 	a.CategoryIndex = h.CategoryIndex
-	a.MoreOpen = false
+	a.moreFlag().Set(false)
 	a.CategoryQuery = ""
-	a.CategorySearchOpen = false
+	a.categorySearchFlag().Set(false)
 	a.reloadRooms()
 }
 
@@ -528,7 +517,7 @@ func (a *App) secondaryRow() {
 			// 「全部」入口不在了，它开着的浮层就得跟着关。PopoverBase 自己
 			// 只在点外面 / Esc 时置 false；按钮整个不被构建时没人收尾，值留在
 			// 那里，窗口一窄回来浮层会自己弹开。
-			a.MoreOpen = false
+			a.moreFlag().Set(false)
 		}
 		a.subscribeButton()
 	})
@@ -570,38 +559,41 @@ func (a *App) subscribeWidth() float32 {
 
 // moreButton 是二级分区放不下时出现的「全部」入口，展开该分组的全部分区。
 func (a *App) moreButton(row ui.Element) {
-	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(4), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("更多分区")
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	btn.Style(hoverFill(theme.FillTertiary))
-	if a.MoreOpen {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Style(style.Background(theme.AccentSoft))
-	}
-	// TODO(mygo 1.0): this handler changes a.MoreOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	btn.OnClick(func() {
-		a.MoreOpen = !a.MoreOpen
-	})
+	// 开着的时候是软强调底 + 强调字：两种状态各给一层，用 When 切，
+	// 不是构建期读一次字段。
+	open := a.moreFlag().Signal()
+	btn := ui.Row().
+		Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(4),
+			style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center),
+			style.Cursor(style.CursorPointer)).
+		Style(hoverFill(theme.FillTertiary)).
+		Style(style.When(open.Get, style.Background(theme.AccentSoft))).
+		Label("更多分区")
+	btn.OnClick(func() { a.moreFlag().Toggle() })
 
-	rest, on := theme.TextSecondary, theme.TextPrimary
-	if a.MoreOpen {
-		rest, on = theme.AccentInk, theme.AccentInk
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	col := hoverInk(rest, on)
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	angle := btn.AnimateTo("more-caret", caretAngle(a.MoreOpen), theme.Chrome())
+	ink := hoverInk(theme.TextSecondary, theme.TextPrimary)
+	inkOpen := hoverInk(theme.AccentInk, theme.AccentInk)
 
 	btn.Children(func() {
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("全部").Style(style.FontSize(theme.TextSM), style.FontWeight(500), col)
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ui.Icon(iconChevron).Style(style.FontSize(12), col).Style(style.Rotate(angle))
+		ui.Text("全部").
+			Style(style.FontSize(theme.TextSM), style.FontWeight(500)).
+			Style(ink).
+			Style(style.When(open.Get, inkOpen))
+		// 展开时箭头掉头：角度走样式过渡，触发器只写信号。
+		ui.Icon(iconChevron).
+			Style(style.FontSize(12)).
+			Style(ink).
+			Style(style.When(open.Get, inkOpen)).
+			Style(style.Rotate(func() float32 {
+				if open.Get() {
+					return 180
+				}
+				return 0
+			})).
+			Style(ui.Animate(&ui.Transition{Animation: theme.Chrome(), Pose: true, Colors: true}))
 	})
 
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.MoreOpen in a *ui.Signal and pass it
-	ui.PopoverBase(row, &a.MoreOpen, func(panel ui.Element) {
+	ui.PopoverBase(row, open, func(panel ui.Element) {
 		w := a.morePanelWidth()
 		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
 		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
@@ -611,10 +603,14 @@ func (a *App) moreButton(row ui.Element) {
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Style(style.Width(w)).Style(style.Padding(16)).Style(style.Radius(theme.RadiusXL)).Style(style.Background(theme.BgElevated)).Style(style.BorderWidth(1), style.BorderColor(theme.Border)).Style(style.Shadow(style.BoxShadow{X: 0, Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: theme.ShadowContact})).Style(style.Margin(12, 0, 0, 0)).
-			AttachTo(row, style.AnchorBottomRight, style.AnchorTopRight)
+		panel.Style(style.Width(w), style.Padding(16), style.Radius(theme.RadiusXL),
+			style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
+			style.Shadow(
+				style.BoxShadow{Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel},
+				style.BoxShadow{Y: 4, Blur: 12, Color: theme.ShadowContact},
+			))
 		a.morePanel(w)
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 12})
 }
 
 func caretAngle(open bool) float32 {
