@@ -343,6 +343,8 @@ func checkUINoProtocol(root string) ([]Finding, error) {
 		"github.com/Akegarasu/blivedm-go",
 		"github.com/coder/websocket",
 		"github.com/go-resty/resty",
+		"github.com/egoist/mygo/plugins/fetch",
+		"github.com/egoist/mygo/plugins/websocket",
 	}
 	var out []Finding
 	fset := token.NewFileSet()
@@ -370,6 +372,29 @@ func checkUINoProtocol(root string) ([]Finding, error) {
 						"internal/ui 不实现协议（请求、解析、签名、重试）：把这段移进 internal/live 或它该在的域"})
 					break
 				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// checkNoCGO：仓库自有代码里不许 import "C"。
+//
+// 「只有 Windows，没有 cgo」以前靠「没有 C 工具链」兜底，但 CI 为 -race
+// 装了 mingw，gcc 在 PATH 上，cgo 现在编得过——规矩得由判据自己守。
+func checkNoCGO(root string) ([]Finding, error) {
+	var out []Finding
+	fset := token.NewFileSet()
+	err := walkGo(root, func(abs, rel string) error {
+		f, perr := parser.ParseFile(fset, abs, nil, parser.ImportsOnly)
+		if perr != nil {
+			return perr
+		}
+		for _, imp := range f.Imports {
+			if strings.Trim(imp.Path.Value, `"`) == "C" {
+				out = append(out, Finding{"no-cgo", rel, fset.Position(imp.Pos()).Line,
+					"import \"C\"：只有 Windows，没有 cgo；跨平台调用走 purego"})
 			}
 		}
 		return nil

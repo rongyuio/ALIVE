@@ -8,11 +8,10 @@ import (
 
 // ignoreMust 是必须真的被挡在库外的生成物与构建输入。
 //
-// 每一行都对应 `doc/conventions/artifacts.md` 的一个「唯一位置」。少了其中
-// 一条，`git add -A` 就会一声不响地吃进可再生成的产物——`.mygo/` 里是整份
-// 开发包（含 121MB 的 libmpv 副本），`build/` 里是打包产物，`resources/`
-// 里的 DLL 是构建输入，`.tmp/` 里是 socket 与截图，`*.syso` 是构建中断的
-// 残留，`mygo-update.key` 是更新签名私钥。
+// 每一行都对应一个「唯一位置」。少了其中一条，`git add -A` 就会一声不响地
+// 吃进可再生成的产物——`.mygo/` 里是整份开发包（含 121MB 的 libmpv 副本），
+// `build/` 里是打包产物，`resources/` 里的 DLL 是构建输入，`.tmp/` 里是
+// socket 与截图，`*.syso` 是构建中断的残留，`mygo-update.key` 是签名私钥。
 var ignoreMust = []string{
 	"/build/",
 	"/resources/libmpv-2.dll",

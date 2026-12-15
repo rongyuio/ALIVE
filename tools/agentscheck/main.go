@@ -72,6 +72,7 @@ func main() {
 	problems = append(problems, c.checkMakeTargets()...)
 	problems = append(problems, c.checkNoRedirect()...)
 	problems = append(problems, c.checkDocCoverage()...)
+	problems = append(problems, c.checkCIRunsCheck()...)
 
 	for _, d := range strings.Split(*docs, ",") {
 		if d = strings.TrimSpace(d); d == "" {
@@ -306,6 +307,20 @@ func (c *checker) checkDocCoverage() []string {
 		return append(problems, "读 doc/："+err.Error())
 	}
 	return problems
+}
+
+// checkCIRunsCheck：CI 跑的就是 `make check` 这一条，不逐 step 抄一遍。
+//
+// 逐 step 抄会让本地与 CI 分叉：Makefile 加了门、workflow 没加，CI 照样绿。
+func (c *checker) checkCIRunsCheck() []string {
+	raw, err := os.ReadFile(filepath.Join(c.root, ".github", "workflows", "check.yml"))
+	if err != nil {
+		return []string{"读不到 .github/workflows/check.yml：" + err.Error()}
+	}
+	if !strings.Contains(string(raw), "make check") {
+		return []string{".github/workflows/check.yml 没有调 `make check`：CI 与本地判据会分叉"}
+	}
+	return nil
 }
 
 // checkMakeTargets：make help 是自述。help 里列的每个目标都得真存在，

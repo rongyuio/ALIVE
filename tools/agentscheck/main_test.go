@@ -67,6 +67,26 @@ func TestDocCoverageGreen(t *testing.T) {
 	}
 }
 
+// 反例：workflow 自己抄 step、不调 make check，判据必须红。
+func TestCIRunsCheckRed(t *testing.T) {
+	root := t.TempDir()
+	writeAB(t, root, ".github/workflows/check.yml", "steps:\n  - run: go test ./...\n")
+	got := newChecker(root).checkCIRunsCheck()
+	if len(got) != 1 || !strings.Contains(got[0], "make check") {
+		t.Fatalf("want 1 处，got %v", got)
+	}
+}
+
+// 正例：workflow 调的是 make check。
+func TestCIRunsCheckGreen(t *testing.T) {
+	root := t.TempDir()
+	writeAB(t, root, ".github/workflows/check.yml", "steps:\n  - run: make check\n")
+	got := newChecker(root).checkCIRunsCheck()
+	if len(got) != 0 {
+		t.Fatalf("不该报：%v", got)
+	}
+}
+
 func TestSplitList(t *testing.T) {
 	got := splitList(" a.md, b.md ,, ")
 	if len(got) != 2 || got[0] != "a.md" || got[1] != "b.md" {

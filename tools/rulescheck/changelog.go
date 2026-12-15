@@ -89,7 +89,7 @@ func changelogSections(changelog string) []changelogEntry {
 				cur = nil
 				continue
 			}
-			v := headingVersion(fields[0])
+			v := strings.TrimPrefix(headingVersion(fields[0]), "v")
 			if v == "" || v[0] < '0' || v[0] > '9' {
 				// 不是版本号标题（`## 更新说明` 这类）：不归这条判据管。
 				cur = nil
