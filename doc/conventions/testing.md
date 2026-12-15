@@ -1,8 +1,6 @@
 # 测试规矩
 
-写测试之前读这份。`make test` 跑的是 `go test -tags mock ./...`；`-tags mock` 下才有假数据层（`internal/live/mock.go`），不带标签那些测试会被跳过。
-
-测试住在 `internal/ui`、`internal/diag`、`internal/theme`、`internal/images`，新写的按这一份来。
+写测试之前读这份。`-tags mock` 下才有假数据层（`internal/live/mock.go`），不带标签那些测试会被跳过。
 
 ## 框架的测试机制不在这里
 
@@ -14,11 +12,11 @@ e2e 的驱动命令同理：先跑 `mygo-automation skills` 读那一版 CLI 自
 
 ### 时间只走 tt.Advance
 
-测试文件里不许 `time.Sleep`。`time.Now()` 不在此列——用真实时间戳搭 fixture 是正当的，靠它判断「时间过去了多久」才是不正当的，后者靠人眼。
+`time.Now()` 可以用真实时间戳搭 fixture；靠它判断「时间过去了多久」不行，那件事靠人眼。
 
 ### 真窗口 e2e
 
-`make e2e` 起一个带 automation 插件的进程（只在 `automation_e2e.go` 的 `//go:build e2e` 里 import），`MYGO_AUTOMATION=<socket 路径>` 由它设成 `.tmp/e2e/alive.sock`。
+`make e2e` 起一个带 automation 插件的真窗口，socket 在 `.tmp/e2e/alive.sock`。
 
 直播页每帧人气和弹幕都在变，`--settle` 永远等不到——给 `--timeout`，关键断言改用 `wait --text` 或反复 `snapshot`。PowerShell 里 ref 要写成 `'@e4'`，不加引号会被当成 splatting 吃掉。
 

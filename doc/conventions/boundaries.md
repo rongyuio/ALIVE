@@ -10,7 +10,7 @@
 
 ## 依赖只朝一个方向
 
-`main.go` → `internal/ui` → 其余的 `internal/*` 与 `mygo/*`。反过来一个都不许。
+`main.go` → `internal/ui` → 其余的 `internal/*` 与 `mygo/*`。
 
 ## 别改 third_party/mygo 的补丁而不知道自己在改什么
 
@@ -29,14 +29,3 @@
 ## 密钥不进日志、截图、诊断包
 
 cookie、token、签名都不进。诊断包只打包已经脱敏的产物——它绝不读取 `state.json` 或登录态文件。
-
-## 只有 Windows 是目标平台
-
-别为 macOS/Linux 写分支，也别引 cgo。
-
-挡住 `import "C"` 的不是它，是编译器：没有 C 工具链，`make vet` / `make build` 直接编不过。所以 cgo 不需要一条判据，它不需要人去记得。
-
-## 构建动作写在 Go 里，不写 PowerShell
-
-仓库自有代码里不再有 PowerShell：构建动作在 `tools/buildkit` 的子命令里，Makefile 只做一行薄封装。`third_party/` 是上游、`build/` 与 `.tmp/` 是产物，都不归这条管。注释里讲历史不算违规——那是教材。
-

@@ -327,6 +327,56 @@ var powerShellSyntax = []struct {
 	{regexp.MustCompile(`\.ps1\b`), "引用了 PowerShell 脚本；构建动作在 Go 工具里"},
 }
 
+// checkUINoProtocol：internal/ui 只消费 internal/live 的类型，不实现协议。
+//
+// 「协议代码进了 internal/ui」是 review 最容易漏的一类：请求、解析、签名、
+// 重试一旦长进界面层，平台细节改动就会把界面一起拖下水。判据落在 import 上——
+// 平台 SDK、HTTP 客户端、WebSocket 客户端都不许出现在 internal/ui 的非测试文件里。
+func checkUINoProtocol(root string) ([]Finding, error) {
+	dir := filepath.Join(root, "internal", "ui")
+	if _, err := os.Stat(dir); err != nil {
+		return nil, nil // 没有这个目录就没有这条判据的对象
+	}
+	forbidden := []string{
+		"net/http",
+		"github.com/rongyuio/bilibili",
+		"github.com/Akegarasu/blivedm-go",
+		"github.com/coder/websocket",
+		"github.com/go-resty/resty",
+	}
+	var out []Finding
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+			return nil
+		}
+		f, perr := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
+		if perr != nil {
+			return perr
+		}
+		rel, rerr := filepath.Rel(root, p)
+		if rerr != nil {
+			return rerr
+		}
+		rel = filepath.ToSlash(rel)
+		for _, imp := range f.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			for _, bad := range forbidden {
+				if path == bad || strings.HasPrefix(path, bad+"/") {
+					out = append(out, Finding{"ui-no-protocol", rel, fset.Position(imp.Pos()).Line,
+						"internal/ui 不实现协议（请求、解析、签名、重试）：把这段移进 internal/live 或它该在的域"})
+					break
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 // checkNoPowerShell：仓库自有代码里不再有 PowerShell 实现。
 //
 // 范围与 skipDir 一致：third_party 是上游、build 与 .tmp 是产物。注释行跳过——

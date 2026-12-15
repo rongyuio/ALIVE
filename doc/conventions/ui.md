@@ -4,11 +4,7 @@
 
 ## 视觉令牌只有一个来源
 
-颜色、字号、圆角、间距、动效都来自 `internal/theme`。`internal/ui` 里不写颜色字面量——十六进制值和 `color.RGBA{}` 都算。换主题时应该只改 `internal/theme`，不该去 grep 颜色值。
-
-## 协议代码不进 internal/ui
-
-平台细节改动频繁，界面代码不该跟着改。`internal/ui` 可以消费 `internal/live` 的类型，但不实现协议——请求、解析、签名、重试都不在这里。
+颜色、字号、圆角、间距、动效都来自 `internal/theme`。换主题只改 `internal/theme`，不该去 grep 颜色值。
 
 ## 错误要能分类
 
@@ -27,5 +23,5 @@
 - **补空**：某个入口顺手把手里的记录塞进来时，只填空字段（`foldRoom(..., roomFillEmpty)`）。搜索框按房间号打开时连昵称都是占位，它不许覆盖已有值。
 - **覆盖**：只有平台自己回的那一份（`RoomInfo` / 起播的 `Stream`）才配（`applyRoomMeta` / `roomOverwrite`）。
 
-加一个展示字段时，四个地方一起改：`Streamer`、`live.Room` 的搬运、两处落盘记录（`FollowRecord` / `watchRecord`）、以及 `foldRoom` 与 `patchFollowFrom`。漏一处，症状就不是「少一个字段」，而是**同一间房从不同入口进去长得不一样**——从观测墙点开的播放页永远退回封面做黑边底，就是这么来的。
+漏一处展示字段，症状不是「少一个字段」，而是**同一间房从不同入口进去长得不一样**——从观测墙点开的播放页永远退回封面做黑边底，就是这么来的。`internal/ui/metadata_pipeline_test.go` 的 `displayFields` 会把漏的那条路点名。
 
