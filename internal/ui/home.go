@@ -219,14 +219,14 @@ type App struct {
 	islandW *ui.Animated
 	// 下面这几枚是普通字段的可观察投影，见 projection.go。
 	// 视图只建一次，字段一变就得有人把它们搬到信号里。
-	shellKeySig    *ui.Signal[shellKey] // 外壳整棵树的身份（配色 + 辅助设置）
-	selSig         *ui.Signal[uiSel]    // 选中项（tab / 分区 / 筛选 / 页签）
-	catVer         *ui.Signal[int64]    // 分区树代次
-	catTreeSig     uint64               // 上一帧核对过的分区表指纹
-	islandOpenSig  *ui.Signal[bool]     // 岛形态（activityKey 非空）
-	islandClockSig *ui.Signal[int64]    // 岛显示的那一刻（纳秒）
-	watchVer       *ui.Signal[int64]    // 墙上房间表代次
-	watchRoomsKey  string               // 上一帧核对过的房间表指纹
+	shellKeySig    *ui.Signal[shellKey]      // 外壳整棵树的身份（配色 + 辅助设置）
+	selSig         *ui.Signal[uiSel]         // 选中项（tab / 分区 / 筛选 / 页签）
+	catVer         *ui.Signal[int64]         // 分区树代次
+	catTreeSig     uint64                    // 上一帧核对过的分区表指纹
+	islandOpenSig  *ui.Signal[bool]          // 岛形态（activityKey 非空）
+	islandClockSig *ui.Signal[int64]         // 岛显示的那一刻（纳秒）
+	watchVer       *ui.Signal[int64]         // 墙上房间表代次
+	watchRoomsKey  string                    // 上一帧核对过的房间表指纹
 	searchViewSig  *ui.Signal[searchViewKey] // 搜索浮层内容的摘要
 	authViewSig    *ui.Signal[authViewKey]   // 登录态（按钮头像 / 二维码面板）
 	syncViewSig    *ui.Signal[syncViewKey]   // 数据同步面板内容的摘要
