@@ -434,8 +434,7 @@ func parseHexColor(s string, alpha uint8) (style.Color, bool) {
 		alpha = uint8(v)
 		v >>= 8
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: alpha}, true
+	return colorFromBytes(uint8(v>>16), uint8(v>>8), uint8(v), alpha), true
 }
 
 func colorCopyText(c style.Color, format string) string {
@@ -480,8 +479,7 @@ func (x hsvColor) color(alpha uint8) style.Color {
 		v := x.v * (1 - x.s*max(0, min(k, 4-k, 1)))
 		return uint8(math.Round(max(0, min(1, v)) * 255))
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: ch(5), G: ch(3), B: ch(1), A: alpha}
+	return colorFromBytes(ch(5), ch(3), ch(1), alpha)
 }
 
 // hsvColor 是色相 / 饱和度 / 明度三联，全在 0–1（色相 0–360）。
@@ -505,13 +503,12 @@ func hslToRGB(x hslColor, alpha uint8) style.Color {
 		a := x.s * min(x.l, 1-x.l)
 		return float32(x.l - a*max(-1, min(t-3, 9-t, 1)))
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{
-		R: uint8(math.Round(float64(k(0)) * 255)),
-		G: uint8(math.Round(float64(k(8)) * 255)),
-		B: uint8(math.Round(float64(k(4)) * 255)),
-		A: alpha,
-	}
+	return colorFromBytes(
+		uint8(math.Round(float64(k(0))*255)),
+		uint8(math.Round(float64(k(8))*255)),
+		uint8(math.Round(float64(k(4))*255)),
+		alpha,
+	)
 }
 
 // paintChecks 画透明色底下的白灰棋盘格。

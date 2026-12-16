@@ -131,10 +131,6 @@ func (a *App) ensureWatchOverKey() *ui.Signal[string] {
 func (a *App) watchTile(room Streamer, r watch.Rect) {
 	key := watchKey(room)
 	active := key == a.wallActiveKey()
-	// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	tile := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Overflow(style.Clip), style.Background(theme.BgSecondary), style.Cursor(style.CursorPointer)).Focusable().
 		// Role + AccessSelected：读屏要听得出「哪一格在响」。只靠那颗绿点，
 		// 视觉用户在墙上一眼看见，读屏用户什么也拿不到。AccessSelected 只
@@ -262,15 +258,9 @@ func (a *App) watchDropZone(r watch.Rect, n int, over bool) {
 	if over {
 		alpha = 0.34
 	}
-	// TODO(mygo 1.0): .Left(r.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(r.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Width(r.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Height(r.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(theme.Accent.Mix(style.Transparent, alpha)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	zone := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Background(theme.Accent.Mix(style.Transparent, alpha))).
 		Label(fmt.Sprintf("第 %d 格", n)).
 		IgnoreInput(true)
-	// TODO(mygo 1.0): .Center is an attribute now: put s.Align(s.Center), s.Justify(s.Center) in the element's Style, given a signal or a function of the state
 	zone.Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		// 序号本身就是名字，别让读屏把数字再读一遍。
 		ui.Text(strconv.Itoa(n)).
@@ -294,8 +284,6 @@ func (a *App) watchLiveDot(key string) {
 	// 环比点宽 2，保持同心：两边各外扩 2。
 	ringInset := watchLiveDotInset - (ringSize-watchLiveDotSize)/2
 
-	// TODO(mygo 1.0): .Left(ringInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(ringInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ring := ui.Box().Key(dotKey+"-ring").Style(style.Position(style.Absolute), style.Left(ringInset), style.Top(ringInset), style.Width(ringSize), style.Height(ringSize), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline)).PassThrough(true)
 	if ui.Untrack(c.Preferences).ReduceMotion {
 		// reduced motion 下不脉冲，只留静态绿点
@@ -345,7 +333,6 @@ func (a *App) watchBar(room Streamer, active bool, w float32) ui.Element {
 	bar.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Justify(style.Center)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .Background(platformBrand(room.Platform)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Height(20), style.Padding(0, 8, 0, 8), style.Radius(theme.RadiusFull), style.Background(platformBrand(room.Platform)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					ui.Text(platformLabel(room.Platform)).
 						Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.IslandInk), style.SingleLine(true))
@@ -374,25 +361,18 @@ func (a *App) watchControlBar(room Streamer, active bool, w float32) {
 	c := ui.Current()
 	s := watchBarSizeFor(w)
 	m := s.controls
-	// TODO(mygo 1.0): .Height(s.rowH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(s.padY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(s.radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	bar := ui.Row().Style(style.Height(s.rowH), style.Padding(s.padY, s.padX, s.padY, s.padX), style.Radius(s.radius), style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(playerBarBorder), style.Align(style.Center))
 	if ui.Untrack(c.Preferences).ReduceTransparency {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		bar.Style(style.Background(playerBarBg))
 	} else {
 		bar.Material(glass.Glass{Style: glass.Regular, Tint: playerBarBg})
 	}
-	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	bar.Style(style.Shadow(style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.TopLight, Inset: true}))
 
 	bar.Children(func() {
 		// 左：播放 / 重新加载 / 音量（音量带滑条和百分比）。
 		// 播放/暂停切的是这一格自己的播放状态，不改变 active、不换台。
 		// 音量仍是单直播间那条全局音量；刷新只重载这一格。
-		// TODO(mygo 1.0): .Gap(m.leftGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
 			key := watchKey(room)
 			playing := active && a.focusPlaying()
@@ -435,7 +415,6 @@ func (a *App) watchControlBar(room Streamer, active bool, w float32) {
 		ui.Box().Style(style.Grow(1))
 
 		// 右：放大 / 移出。放大就是进播放页，移出就是离开观测墙。
-		// TODO(mygo 1.0): .Gap(m.rightGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Gap(m.rightGap), style.Align(style.Center)).Children(func() {
 			a.iconBtnSized(iconFullscreen, m.iconSize, m.iconHit, false, "放大观测 "+room.Name, func() {
 				a.watchOpenPlayer(room)
@@ -517,9 +496,15 @@ func watchWheelStep(dy float32) float32 {
 // 不再激活这一格：调预览格的音量，改的就只是那一格记下的数。
 func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 	key := watchKey(room)
-	volume := a.watchVolume(key)
-	// TODO(mygo 1.0): .Gap(m.leftGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
+	// 滑条的值按音量换代：这一格的值住在 a.watch 上，滚轮 / 按下 / 导入都只
+	// 改数不通知界面，而墙建一次就不再算了。键里带上代次信号，否则键函数
+	// 读的是普通字段，没有任何被跟踪的东西，值变了也不会重来。
+	volVer := a.ensureWatchVolumes()
+	ui.DynamicOn(func() float32 {
+		volVer.Get()
+		return a.watchVolume(key)
+	}, func(volume float32) {
+		ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
 		a.iconBtnSized(iconVolumeMute, m.iconSize, m.iconHit, false,
 			"在墙上听 "+room.Name, func() {
 				a.watchActivate(room)
@@ -552,13 +537,6 @@ func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 			// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			track := ui.Box().Style(style.Width(m.volumeW), style.Height(4), style.Radius(999), style.Background(theme.MediaTrack))
 			track.Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if volume > 0 {
-					// 暗一档的 accent：这格设了这个音量，但现在没在响。
-					// TODO(mygo 1.0): .Width(m.volumeW * volume) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Background(theme.Accent.Mix(style.Transparent, 0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(m.volumeW*volume), style.Radius(999), style.Background(theme.Accent.Mix(style.Transparent, 0.45)))
-				}
 			})
 		})
 		if m.showPercent {

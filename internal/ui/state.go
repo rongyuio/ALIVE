@@ -31,6 +31,16 @@ type danmuPrefs struct {
 
 func colorBytes(c style.Color) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
 
+// colorFromBytes 是 colorBytes 的反向，也是「自己拼出来的颜色」唯一该走的路。
+//
+// 不能写 s.Color{R:…} 字面量：1.0 的 Color 带一个 set 位，字面量造出来是
+// 「没设置」，属性层会把它整个丢掉（style/attrs_gen.go 的 colorConst 里
+// !v.IsSet() 直接返回空 Attr）。后果是弹幕字色、取色器、配置导入这三条路
+// 设的颜色全都不生效，而屏幕上只是「颜色没变」，看不出错在哪。
+func colorFromBytes(r, g, b, a uint8) style.Color {
+	return style.RGBA(r, g, b, float32(a)/255)
+}
+
 // persisted 是落地到 appdir.User()/state.json 的 UI 状态。
 // （目录名由 mygo.App.Name() 定：正式版 %APPDATA%\ALIVE，go run 是 %APPDATA%\ALIVE Dev。）
 //

@@ -169,15 +169,6 @@ func (a *App) danmuColorWell(label string, color *s.Color, open *ui.Signal[bool]
 	well.OnClick(func() { open.Set(!open.Peek()) })
 	ui.PopoverBase(well, open, func(panel ui.Element) {
 		t := ui.Untrack(c.Theme)
-		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
 		panel.Style(s.Direction(s.Vertical), s.Padding(t.Space(4)), s.Gap(t.Space(3)), s.Margin(t.Space(1), 0, 0, 0), s.Radius(t.Radius*1.5)).
 			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)}).Style(s.TextColor(s.Palette.Text)).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)})).Style(s.Padding(t.Space(3))).Style(s.MaxWidth(s.Percent(100)))
 		danmuColorView(color, a.markDirty)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -33,6 +34,9 @@ type uiSel struct {
 	follows  string
 	sub      int
 	sync     string
+	// catHit 是分区搜索浮层里键盘 ↑↓ 选中的那一条。它不是「哪一格被选中」
+	// 那种持久选择，但同样只写、一次读，浮层建好之后不会自己重算。
+	catHit int
 }
 
 // currentSel 读一遍选中项。
@@ -45,6 +49,7 @@ func (a *App) currentSel() uiSel {
 		follows:  a.FollowsPlatform,
 		sub:      a.SubIndex,
 		sync:     a.SyncTab,
+		catHit:   a.CategoryHit,
 	}
 }
 
@@ -224,6 +229,249 @@ func (a *App) publishShellKey() {
 	if k := a.shellKeyNow(); sig.Peek() != k {
 		sig.Set(k)
 	}
+}
+
+// searchViewKey 是搜索浮层内容的一份摘要：结果集、加载态、错误、高亮项。
+//
+// 浮层内容是「打开那一刻建一次」的，而结果是**晚到**的（防抖 220ms 加一次
+// 网络往返）：没有这一代，用户输入完只会停在「0 条 / 未找到结果」上，直到
+// 关掉再开一次才看见结果。
+type searchViewKey struct {
+	err     string
+	loading bool
+	n       int
+	sig     uint64 // 命中项身份（房间号）的指纹
+	hit     int
+}
+
+// ensureSearchKey 是搜索浮层内容的那枚换代信号。
+func (a *App) ensureSearchKey() *ui.Signal[searchViewKey] {
+	if a.searchViewSig == nil {
+		a.searchViewSig = ui.NewSignal(ui.Untrack(a.searchViewKeyNow))
+	}
+	return a.searchViewSig
+}
+
+// searchViewKeyNow 读一遍当前搜索结果的样子。
+func (a *App) searchViewKeyNow() searchViewKey {
+	hits := a.searchHits()
+	h := uint64(14695981039346656037)
+	for _, x := range hits {
+		for i := 0; i < len(x.S.RoomID); i++ {
+			h ^= uint64(x.S.RoomID[i])
+			h *= 1099511628211
+		}
+		h ^= 0xff
+		h *= 1099511628211
+	}
+	return searchViewKey{err: a.SearchErr, loading: a.SearchLoading, n: len(hits), sig: h, hit: a.SearchHit}
+}
+
+// publishSearchView 每帧核对一次搜索结果的样子，由 tickShell 调。
+func (a *App) publishSearchView() {
+	sig := a.ensureSearchKey()
+	if k := a.searchViewKeyNow(); sig.Peek() != k {
+		sig.Set(k)
+	}
+}
+
+// authViewKey 是一个平台登录态的一份摘要：按钮头像、面板里的二维码与文案
+// 都跟着它换代。
+//
+// 扫码是异步的：面板打开时还没有码，码过一会儿才到；扫完还要等轮询确认。
+// 内容建一次的话，用户看到的是永恒的「正在获取二维码…」。
+type authViewKey struct {
+	platform string
+	loggedIn bool
+	name     string
+	avatar   string
+	qrSeq    int
+	status   string
+	err      string
+}
+
+// ensureAuthViewKey 是登录态的那枚换代信号。
+func (a *App) ensureAuthViewKey() *ui.Signal[authViewKey] {
+	if a.authViewSig == nil {
+		a.authViewSig = ui.NewSignal(ui.Untrack(a.authViewKeyNow))
+	}
+	return a.authViewSig
+}
+
+// authViewKeyNow 读一遍当前平台的登录态；没有登录能力的平台给零值。
+func (a *App) authViewKeyNow() authViewKey {
+	auth := a.currentAuth()
+	if auth == nil {
+		return authViewKey{}
+	}
+	st := auth.Auth()
+	return authViewKey{
+		platform: string(st.Platform),
+		loggedIn: st.LoggedIn,
+		name:     st.Name,
+		avatar:   st.Avatar,
+		qrSeq:    st.QRSeq,
+		status:   st.Status,
+		err:      st.Err,
+	}
+}
+
+// publishAuthView 每帧核对一次登录态的样子，由 tickShell 调。
+func (a *App) publishAuthView() {
+	sig := a.ensureAuthViewKey()
+	if k := a.authViewKeyNow(); sig.Peek() != k {
+		sig.Set(k)
+	}
+}
+
+// syncViewKey 是数据同步面板内容的一份摘要。
+//
+// 面板是模态，内容在打开那一刻建一次；可它显示的东西几乎全是**之后**才到
+// 的：切页签、选完文件才有的导入预览、剖析跑完才有的指标、上一次动作的
+// 结果。没有这一代，用户点「诊断」页签看到的还是导出页的内容。
+type syncViewKey struct {
+	tab       string
+	counts    configCounts
+	plan      uint64 // 导入预览的身份（文件名 + 新增概要 + 覆盖条目）
+	busy      bool
+	action    string
+	notice    string
+	err       string
+	path      string
+	diag      uint64
+	diagEmpty bool
+}
+
+// fnvStr 把一段文本卷进指纹。每个调用后都再乘一次质数，所以串着调不会
+// 出现「abc」和「ab」+「c」分不出来的情况。
+func fnvStr(h uint64, s string) uint64 {
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return h * 1099511628211
+}
+
+// importPlanSig 是待确认导入的身份；没有预览时为零值。
+func importPlanSig(p *importPlan) uint64 {
+	if p == nil {
+		return 0
+	}
+	h := fnvStr(14695981039346656037, p.FileName)
+	h = fnvStr(h, p.Adds)
+	for _, line := range p.Overwrites {
+		h = fnvStr(h, line)
+	}
+	return h
+}
+
+// diagSig 是指标卡的指纹：分组、行标签、值、标红与否。
+func diagSig(groups []diagGroup, empty bool) uint64 {
+	h := uint64(14695981039346656037)
+	if empty {
+		h = fnvStr(h, "empty")
+	}
+	for _, g := range groups {
+		h = fnvStr(h, g.title)
+		for _, r := range g.rows {
+			h = fnvStr(h, r.label)
+			h = fnvStr(h, r.value)
+			if r.bad {
+				h = fnvStr(h, "!")
+			}
+		}
+	}
+	return h
+}
+
+// syncViewKeyNow 读一遍同步面板当前的样子。
+func (a *App) syncViewKeyNow() syncViewKey {
+	return syncViewKey{
+		tab:       a.SyncTab,
+		counts:    a.SyncCounts,
+		plan:      importPlanSig(a.SyncPlan),
+		busy:      a.SyncBusy,
+		action:    a.SyncBusyAction,
+		notice:    a.SyncNotice,
+		err:       a.SyncError,
+		path:      a.SyncPath,
+		diag:      diagSig(a.DiagGroups, a.DiagEmpty),
+		diagEmpty: a.DiagEmpty,
+	}
+}
+
+// ensureSyncView 是同步面板内容的那枚换代信号。
+func (a *App) ensureSyncView() *ui.Signal[syncViewKey] {
+	if a.syncViewSig == nil {
+		a.syncViewSig = ui.NewSignal(ui.Untrack(a.syncViewKeyNow))
+	}
+	return a.syncViewSig
+}
+
+// publishSyncView 每帧核对一次同步面板的样子，由 tickShell 调。
+func (a *App) publishSyncView() {
+	sig := a.ensureSyncView()
+	if k := a.syncViewKeyNow(); sig.Peek() != k {
+		sig.Set(k)
+	}
+}
+
+// ensureProfSecs 是剖析倒计时的秒级时钟。
+//
+// 按钮上的「停止剖析 · 29s」得自己往下数，而视图只建一次：给它一枚每秒换
+// 一次的整数信号，读到它的那个文本节点才会重算。只在剖析真跑着的时候写，
+// 空闲帧一次 Set 都不花。
+func (a *App) ensureProfSecs() *ui.Signal[int64] {
+	if a.profSecs == nil {
+		a.profSecs = ui.NewSignal(int64(0))
+	}
+	return a.profSecs
+}
+
+// publishProfSecs 在剖析期间每秒推一次秒数，由 tickShell 调。
+func (a *App) publishProfSecs() {
+	if !a.SyncBusy || a.SyncBusyAction != syncActProfile {
+		return
+	}
+	sec := time.Now().Unix()
+	sig := a.ensureProfSecs()
+	if sig.Peek() != sec {
+		sig.Set(sec)
+	}
+}
+
+// tileVolumesSig 是墙上各格音量的指纹。
+//
+// 每格那条滑条的值住在 a.watch（会话或落盘的那一份）上，写口有三个：滚轮、
+// 按下、导入。它们都只是改数，没有一处会去通知界面；而墙上那一层建一次之后
+// 就再也不算了，滑条会永远停在进墙那一刻的位置。
+func (a *App) tileVolumesSig() uint64 {
+	h := uint64(14695981039346656037)
+	for _, r := range a.WatchRooms {
+		key := watchKey(r)
+		h = fnvStr(h, key)
+		h ^= uint64(math.Float32bits(a.watchVolume(key)))
+		h *= 1099511628211
+	}
+	return h ^ uint64(len(a.WatchRooms))<<40
+}
+
+// ensureWatchVolumes 是墙上音量表的代次，由 tickShell 每帧核对。
+func (a *App) ensureWatchVolumes() *ui.Signal[int64] {
+	if a.watchVolSig == nil {
+		a.watchVolSig = ui.NewSignal(int64(0))
+	}
+	return a.watchVolSig
+}
+
+// pollWatchVolumes 每帧核一次音量表，变了才换代。最多十二格，一次哈希。
+func (a *App) pollWatchVolumes() {
+	sig := a.tileVolumesSig()
+	if sig == a.watchVolKey {
+		return
+	}
+	a.watchVolKey = sig
+	a.ensureWatchVolumes().Update(func(v int64) int64 { return v + 1 })
 }
 
 // routePath 读当前路由，但不订阅它。

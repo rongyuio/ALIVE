@@ -649,8 +649,7 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 
 // rgbaColor 把文件里的 4 字节颜色装成 s.Color。
 func rgbaColor(c [4]uint8) style.Color {
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: c[0], G: c[1], B: c[2], A: c[3]}
+	return colorFromBytes(c[0], c[1], c[2], c[3])
 }
 
 // configCounts 是导出页要展示的本机条目数。

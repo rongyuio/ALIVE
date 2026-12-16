@@ -28,7 +28,6 @@ func (a *App) shortcutsOverlay() {
 	// 浮层的投递，不受这道闸门影响。少绑 ? 的话，面板打开就再也关不掉，
 	// 只有点遮罩一条路。
 	c := ui.Current()
-	// TODO(mygo 1.0): .Padding(c.Theme().Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// 读一次：遮罩内距按当前配色算，配色换了外壳整棵树会重建。
 	bg := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(style.RGBA(0, 0, 0, .18)), style.Align(style.Center), style.Padding(ui.Untrack(c.Theme).Space(5))).Modal().Label("关闭快捷键说明")
 	// 点遮罩与两个快捷键都只是「关掉」，挂成回调而不是每帧问一次。
@@ -39,7 +38,6 @@ func (a *App) shortcutsOverlay() {
 		ui.Box().Style(style.Grow(1))
 		panel := ui.Column().Style(style.Width(420), style.Padding(20, 20, 18, 20), style.Radius(theme.RadiusXL), style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border), style.Shadow(style.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: -24, Color: theme.ShadowPanel}, style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: theme.ShadowContact}))
 		// 点面板本身不该关掉它
-		// TODO(mygo 1.0): this handler changes a.ShortcutsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		panel.OnClick(func() {
 			a.shortcutsFlag().Set(true)
 		})

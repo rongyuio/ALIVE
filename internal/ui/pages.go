@@ -161,15 +161,25 @@ func (a *App) subscribeRow() {
 	a.subsBox = box
 
 	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		// 选中位和右侧「取消订阅」都读信号：点 chip 只写 SubIndex，滑块和
+		// 按钮得自己跟过去（按钮取消的是当前这一枚的当前平台）。
+		sel := a.ensureSel()
+		picked := func() int {
+			i := sel.Get().sub
+			if i < 0 || i >= len(chips) {
+				return 0
+			}
+			return i
+		}
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Padding(2)).Scrollbars(false).Children(func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				slider("subs-slide", box, a.SubIndex, 34, theme.RadiusFull, theme.Accent)
+				sliderAt("subs-slide", box, picked, 34, theme.RadiusFull, theme.Accent)
 				for i := range chips {
 					a.subscribeChip(i, chips[i])
 				}
 			})
 		})
-		a.unsubscribeButton(chips[a.SubIndex])
+		ui.DynamicOn(picked, func(i int) { a.unsubscribeButton(chips[i]) })
 	})
 }
 
@@ -180,11 +190,7 @@ func (a *App) subscribeRow() {
 func (a *App) unsubscribeButton(chip subChip) {
 	active := a.activeSub(chip)
 	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(theme.Border)).Label("取消订阅")
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Style(hoverFill(theme.AccentSoft))
-	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Style(hoverInk(theme.Border, theme.AccentInk))
 	btn.OnClick(func() {
 		a.removeSubPlatform(chip, active.PlatformID)
@@ -198,19 +204,17 @@ func (a *App) unsubscribeButton(chip subChip) {
 
 // subscribeChip 是订阅条上的一枚 chip：分区名在前，平台胶囊在后。
 func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
-	selected := idx == a.SubIndex
+	// 选中与否读信号：滑块滑过来之后字色、字重也得跟着走。
+	sel := a.ensureSel()
+	picked := func() bool { return sel.Get().sub == idx }
 	active := a.activeSub(chip)
 
 	el := ui.Row().Style(style.Height(34), style.Padding(0, 14, 0, 10), style.Gap(6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("订阅分区:" + chip.Name).
 		// 平台集合是这枚 chip 的关键信息，读屏也要拿到
 		Description("订阅了 " + chipPlatforms(chip))
 	// 选中态由滑块画。未选中不画底，否则会把经过的滑块盖住；
-	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverFillOn。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	el.Style(hoverFillOn(!selected, theme.FillTertiary))
-	// TODO(mygo 1.0): this handler changes a.SubList, a.SubIndex, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverFillWhenNot。
+	el.Style(hoverFillWhenNot(picked, theme.FillTertiary))
 	el.OnClick(func() {
 		if idx != a.SubIndex {
 			// 换 chip 后列表回到顶部：换一套行就是换 key，列表按身份自己对齐。
@@ -221,19 +225,20 @@ func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
 
 	el.Children(func() {
 		// 分区名是主体，比平台大一档
-		nameColor := theme.TextPrimary
-		weight := style.Weight(500)
-		if selected {
-			nameColor, weight = theme.AccentText, 600
-		}
 		ui.Text(chip.Name).
 			Style(style.FontSize(theme.TextSM), style.SingleLine(true)).
-			Style(style.TextColor(nameColor), style.FontWeight(weight), inkFade())
+			Style(style.Dynamic(func() style.Attr {
+				if picked() {
+					return style.TextColor(theme.AccentText)
+				}
+				return style.TextColor(theme.TextPrimary)
+			})).
+			Style(pickWeight(picked))
 
 		// 平台胶囊：当前看的那家实底，其余只留字
 		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			for _, sub := range chip.Subs {
-				a.subPlatformTag(idx, chip, sub, selected, sub.PlatformID == active.PlatformID)
+				a.subPlatformTag(idx, chip, sub, picked, sub.PlatformID == active.PlatformID)
 			}
 		})
 	})
@@ -263,25 +268,32 @@ func subTagGrow() ui.Animation {
 // 布局：chip 宽度和滑块位置全程不动，否则 hover 一下整行就会抖。
 // MyGo 的命中测试走反变换后的世界矩阵，所以放大后的区域连点击范围
 // 一起变大——这也是放大有意义的地方。
-func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected, current bool) {
+func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected func() bool, current bool) {
 	tag := ui.Box().Style(style.Height(20), style.Padding(0, 6, 0, 6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("平台:" + sub.Platform + " " + chip.Name)
 
 	// 常态与「指针下 / 当前平台」两档各给一层，由样式层切换；选中态压在最上。
 	// 指针下的胶囊取当前平台那套实底：放大只有字变大时，看起来像字号
 	// 变了而不是「这里是个按钮」；底色一起亮起来，放大才有块的分量。
-	restBg, restFg := style.Transparent, theme.TextTertiary
-	onBg, onFg := theme.FillSecondary, theme.TextPrimary
-	if selected {
-		restFg = theme.AccentText
-		onBg, onFg = theme.AccentText, theme.Accent
-	}
-	tag.Style(style.Background(restBg), style.TextColor(restFg),
-		style.Hover(style.Background(onBg), style.TextColor(onFg)),
-		inkFade())
-	if current {
-		tag.Style(style.Background(onBg), style.TextColor(onFg))
-	}
+	tag.Style(style.Dynamic(func() style.Attr {
+		switch {
+		case current:
+			// 当前这一家：实底。选中 chip 里用强调字 + 强调底，
+			// 其余用次级底 + 主文字。
+			if selected() {
+				return style.Of(style.Background(theme.AccentText), style.TextColor(theme.Accent))
+			}
+			return style.Of(style.Background(theme.FillSecondary), style.TextColor(theme.TextPrimary))
+		case selected():
+			// 选中 chip 里的胶囊：常态就是强调字，指针经过反过来用强调底。
+			return style.Of(style.Background(style.Transparent), style.TextColor(theme.AccentText),
+				style.Hover(style.Background(theme.AccentText), style.TextColor(theme.Accent)),
+				inkFade())
+		}
+		return style.Of(style.Background(style.Transparent), style.TextColor(theme.TextTertiary),
+			style.Hover(style.Background(theme.FillSecondary), style.TextColor(theme.TextPrimary)),
+			inkFade())
+	}))
 	// 放大走样式过渡：原点在中心，指针进来才变大。
 	tag.Style(style.Origin(0.5, 0.5),
 		style.Hover(style.ScaleX(subTagHoverScale), style.ScaleY(subTagHoverScale)),

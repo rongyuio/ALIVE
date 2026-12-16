@@ -66,7 +66,6 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 
 	card := ui.Column().Style(style.Width(w), style.Radius(theme.RadiusMD))
 	// inset 0 1px 0 rgba(255,255,255,.04)：顶部受光边，让平涂表面有厚度
-	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	card.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight, Inset: true}))
 
 	// 悬停是卡片自己的一张状态：封面缩放、关注键与播放键的淡入都读它。
@@ -168,13 +167,8 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 				// 关注键压在封面上：常态 rgba(8,9,11,.72)，悬停再深一档。
 				// 底色和其余控件同一族动效，不瞬间跳。
 				if followed {
-					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					follow.Style(style.Background(theme.Accent)).Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
 				} else {
-					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 					follow.Style(hoverFill(theme.OverlayInkStrong), style.BorderWidth(1), style.BorderColor(theme.White12))
 				}
 				if onToggleFollow != nil {
@@ -220,7 +214,6 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 			avatar(s)
 
 			texts := ui.Column().Style(style.Grow(1), style.Gap(3))
-			// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
 			texts.Style(style.Overflow(style.Clip))
 			texts.Children(func() {
 				ui.Text(s.Name).

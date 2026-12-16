@@ -96,14 +96,12 @@ func (a *App) diagCard() {
 			})
 		})
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.DiagEmpty {
 			ui.Text("还没有播放记录。导出包里仍然有环境指纹、日志和指标原始值。").
 				Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextMeta))
 			return
 		}
 
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for gi, g := range a.DiagGroups {
 			if gi > 0 {
 				ui.Box().Style(style.Height(theme.Space1))
@@ -129,10 +127,8 @@ func (a *App) diagCard() {
 // 自绘控件三件套：Label 跟屏幕文字一致、指针光标、Clicked 写在链上。
 func (a *App) diagTextAction(label string, on func()) {
 	btn := ui.Box().Style(style.Height(20), style.Padding(0, 4, 0, 4), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	col := hoverInk(theme.TextMeta, theme.TextPrimary)
 	btn.Children(func() {
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), col)
 	})
 	btn.OnClick(func() {
@@ -143,16 +139,12 @@ func (a *App) diagTextAction(label string, on func()) {
 // diagIconAction 是结果条右侧的圆形图标动作（复制路径、打开所在文件夹）。
 func (a *App) diagIconAction(ico *ui.SVG, label string, on func()) {
 	btn := ui.Box().Style(style.Width(24), style.Height(24), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	col := hoverInk(theme.AccentInk, theme.TextPrimary)
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Style(hoverFill(theme.AccentSoft))
 	btn.OnClick(func() {
 		on()
 	})
 	btn.Children(func() {
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(ico).Style(style.FontSize(14), col)
 	})
 }
@@ -170,20 +162,13 @@ func (a *App) diagResult() {
 	// 只有「已写出」是一条带底色的结果条；空、进行中、错误都不铺底。
 	notice := a.SyncError == "" && !a.SyncBusy && a.SyncNotice != ""
 	if notice {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		row.Style(style.Height(28)).Style(style.Padding(0, 10, 0, 6)).Style(style.Radius(theme.RadiusMD)).Style(style.Background(theme.AccentSofter)).Style(style.BorderWidth(1), style.BorderColor(theme.AccentSoft))
 	} else {
 		// 空 / 进行中 / 错误也占住这 28：只有「已写出」那条换的是底色，
 		// 高度四个状态一样，居中的模态才不动。
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		row.Style(style.Height(28))
 	}
 	row.Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case a.SyncError != "":
 			// 错误文案带系统给的路径和原因，一行放不下：截中间，两头都留着

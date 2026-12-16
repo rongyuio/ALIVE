@@ -576,7 +576,6 @@ func (a *App) drawDanmu() {
 	// 那样弹幕会以塌缩后的容器中心定位，整层掉到画面中部。
 	layer := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Overflow(s.Clip))
 	layer.Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, d := range a.Danmu {
 			p := danmuProgress(now, d.Born, d.Dur)
 			if p < 0 {
@@ -633,10 +632,6 @@ func (a *App) drawDanmu() {
 
 			if d.imageOnly() {
 				if src := images.Image(d.Emotes[0].URL, imgW); src != nil {
-					// TODO(mygo 1.0): .Size(imgW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Opacity(a.DanmuOpacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Image(images.At(src)).Style(s.Width(imgW), s.Height(imgH), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				}
 				continue
@@ -645,20 +640,10 @@ func (a *App) drawDanmu() {
 			if rs.hasEmote {
 				// 表情和文字在同一行里混排：走 RichText，表情画在内联对象上。
 				// 描边和纯文本时一样保留，飘在画面上要压得住背景。
-				// TODO(mygo 1.0): .TextStroke(a.DanmuStroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.TextStroke(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Opacity(a.DanmuOpacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				rs.richText(a.DanmuFont, fg).Style(s.FontWeight(s.Weight(danmuFlyWeight)), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				continue
 			}
 
-			// TODO(mygo 1.0): .FontSize(a.DanmuFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextStroke(a.DanmuStroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.TextStroke(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Opacity(a.DanmuOpacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(d.Text).Style(s.FontSize(a.DanmuFont), s.FontWeight(s.Weight(danmuFlyWeight)), s.TextColor(fg), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 		}
 	})

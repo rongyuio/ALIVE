@@ -184,8 +184,6 @@ func (a *App) islandBody(open bool, winW float32) {
 	//
 	// 岛是唯一一直悬在内容上方的元素，影子必须像"离地几毫米"：一层散的
 	// 环境光加一层贴着边的接触影。
-	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	island.Style(style.Shadow(style.BoxShadow{X: 0, Y: 24, Blur: 56, Spread: -28, Color: theme.ShadowModal})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: theme.ShadowContact})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.IslandTopLight, Inset: true}))
 
 	island.Children(func() {
@@ -387,7 +385,6 @@ func (a *App) playerIsland(w float32) {
 	// ContentTransition：换台 / 换这一路时旧的两行淡出、新的淡入，而不是
 	// 硬换字。iPhone 上 Live Activity 更新内容就是这么走的（HIG：Animate
 	// layout changes，尽量保住已有布局、只让变化的元素动）。
-	// TODO(mygo 1.0): .Width(textW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	text := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(textX), style.Width(textW), style.Justify(style.Center), style.Gap(2))
 	text.Children(func() {
 		ui.Text(s.Title).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true), style.TextColor(theme.MediaText), style.LineHeight(1.3)).
@@ -399,9 +396,6 @@ func (a *App) playerIsland(w float32) {
 
 	// 头像自己带名字：它是一颗独立的元素，测试和无障碍树都要能量到它
 	// （外面那层热区铺满内容区，宽度不说明任何事）。
-	// TODO(mygo 1.0): .Left(avatarX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(avatarY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Size(avatarD) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	avatar := ui.Box().Style(style.Position(style.Absolute), style.Left(avatarX), style.Top(avatarY), style.Width(avatarD), style.Height(avatarD), style.NoShrink(true)).Label("主播头像")
 	avatar.Children(func() {
 		a.islandAvatar(s, avatarD)
@@ -419,8 +413,6 @@ func (a *App) playerIsland(w float32) {
 			hitLabel = "收起到后台"
 		}
 		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		hit.Style(hoverFill(theme.IslandHover))
 		hit.OnClick(func() {
 			a.islandTap()
@@ -433,14 +425,8 @@ func (a *App) playerIsland(w float32) {
 	//	后台收听    结束这一路，岛回到时钟
 	// 文案按这一下会得到什么走，见 islandCloseLabel。
 	cancelLabel := a.islandCloseLabel()
-	// TODO(mygo 1.0): .Left(cancelX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	cancel := ui.Box().Style(style.Position(style.Absolute), style.Left(cancelX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(cancelLabel)
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	cancel.Style(hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
-	// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	cancel.Style(hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
 	cancel.OnClick(func() {
 		a.islandClose()
@@ -458,18 +444,12 @@ func (a *App) playerIsland(w float32) {
 	if followed {
 		label = "取消关注"
 	}
-	// TODO(mygo 1.0): .Left(followX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	btn := ui.Box().Style(style.Position(style.Absolute), style.Left(followX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
 	if followed {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Style(style.Background(theme.StatusOnline.Alpha(0.16))).Style(style.BorderWidth(1), style.BorderColor(theme.StatusOnline.Alpha(0.34)))
 	} else {
 		// 岛是墨底，不能用相对地面推导的 Fill/Border：浅色主题里那是近白的
 		// 填充，白星压上去就没了。用「压在图上的墨」那一族。
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		btn.Style(hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
 	}
 	btn.OnClick(func() {
@@ -499,7 +479,6 @@ func (a *App) islandAvatar(s Streamer, size float32) {
 	if src := images.Avatar(s.AvatarURL); src != nil {
 		ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(size/2))
 	} else {
-		// TODO(mygo 1.0): .Background(style.Oklch(0.42, 0.10, s.Hue+180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(style.Oklch(0.42, 0.10, s.Hue+180)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			ui.Text(initial(s.Name)).Style(style.FontSize(size*0.36), style.FontWeight(600), style.TextColor(theme.MediaTextBody))
 		})
@@ -525,8 +504,6 @@ func (a *App) islandAvatar(s Streamer, size float32) {
 	ringSize := d + 4
 	ringLeft := size - d - 1
 	const ringKey = "island-live"
-	// TODO(mygo 1.0): .Left(ringLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Top(ringLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ring := ui.Box().Key(ringKey).Style(style.Position(style.Absolute), style.Left(ringLeft), style.Top(ringLeft), style.Width(ringSize), style.Height(ringSize), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline))
 	if ui.Untrack(c.Preferences).ReduceMotion {
 		// reduced motion 下关掉脉冲，只留静态绿点
@@ -640,7 +617,6 @@ func (a *App) clockDigits(now time.Time, text, slot string) {
 			// 两层都垂直居中：窗口 26 比文本盒 21.4 高，贴 Top(0) 会偏上。
 			mid := (clockDigitH - clockTextH) / 2
 			// 新数字：从下方升到正中。
-			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 			ui.Text(ch).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true), style.Position(style.Absolute), style.Top(mid)).Style(style.Translate(0, d*clockDigitH))
 			// 旧数字：从正中升出窗口上方。
 			// 必须是**上一个**时刻同一个槽位的真实字符，不是「当前字符减一」。

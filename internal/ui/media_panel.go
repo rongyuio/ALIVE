@@ -19,7 +19,6 @@ func mediaPanel(el ui.Element) ui.Element {
 	c := ui.Current()
 	// 读一次：玻璃还是实色是当下那档设置，设置变了外壳整棵树会重建。
 	if ui.Untrack(c.Preferences).ReduceTransparency {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		return el.Style(s.Background(theme.MediaPanel))
 	}
 	return el.Material(glass.Glass{Style: glass.Regular, Tint: theme.MediaPanelTint})

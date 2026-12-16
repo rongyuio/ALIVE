@@ -142,10 +142,7 @@ func (a *App) themeModeButton() {
 		Tooltip("配色模式：" + label + "（点击切换）")
 	// 常态就有底：这颗圆钮坐在 SurfaceChrome 托盘里，透明着只剩一个图标。
 	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Style(hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
-	// TODO(mygo 1.0): this handler changes a.ThemeMode, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	btn.OnClick(func() {
 		a.ThemeMode = themeModeNext(a.ThemeMode)
 		// 立即按新选择换到同色系的另一半，面板里的格子跟着换。
@@ -153,9 +150,7 @@ func (a *App) themeModeButton() {
 		a.markDirty()
 	})
 	btn.Children(func() {
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		col := hoverInk(theme.TextSecondary, theme.TextPrimary)
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon).Style(s.FontSize(15), col)
 	})
 }
@@ -190,16 +185,10 @@ func (a *App) paletteItem(p *theme.Palette) {
 
 	item := ui.Column().Style(s.Width((palettePanelW-24-6)/2), s.Gap(6), s.Padding(7), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Cursor(s.CursorPointer)).Label("配色:" + p.Name)
 	if active {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		item.Style(s.BorderWidth(1), s.BorderColor(theme.AccentLine)).Style(s.Background(theme.FillTertiary))
 	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		item.Style(s.BorderColor(theme.BorderStrong)).Style(hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
 	}
-	// TODO(mygo 1.0): this handler changes a.PaletteID, a.PaletteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	item.OnClick(func() {
 		a.PaletteID = p.ID
 		a.paletteFlag().Set(false)
@@ -211,9 +200,7 @@ func (a *App) paletteItem(p *theme.Palette) {
 		swatch := ui.Row().Style(s.Height(30), s.Radius(7))
 		swatch.Style(s.ClipInset(s.Inset{Radius: 7}))
 		swatch.Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, hex := range p.Swatch {
-				// TODO(mygo 1.0): .Background(theme.HexColor(hex)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Grow(1), s.Height(30), s.Background(theme.HexColor(hex)))
 			}
 		})
@@ -224,7 +211,6 @@ func (a *App) paletteItem(p *theme.Palette) {
 			ui.Text(p.Name).Style(s.FontSize(theme.TextXS), s.FontWeight(600), s.SingleLine(true), s.TextColor(theme.TextPrimary))
 		})
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if active {
 			badge := ui.Box().Style(s.Position(s.Absolute), s.Top(11), s.Right(11), s.Width(18), s.Height(18), s.Radius(9), s.Background(theme.Accent), s.Align(s.Center), s.Justify(s.Center))
 			badge.Children(func() {

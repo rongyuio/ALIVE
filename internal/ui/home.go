@@ -227,6 +227,12 @@ type App struct {
 	islandClockSig *ui.Signal[int64]    // 岛显示的那一刻（纳秒）
 	watchVer       *ui.Signal[int64]    // 墙上房间表代次
 	watchRoomsKey  string               // 上一帧核对过的房间表指纹
+	searchViewSig  *ui.Signal[searchViewKey] // 搜索浮层内容的摘要
+	authViewSig    *ui.Signal[authViewKey]   // 登录态（按钮头像 / 二维码面板）
+	syncViewSig    *ui.Signal[syncViewKey]   // 数据同步面板内容的摘要
+	profSecs       *ui.Signal[int64]         // 剖析倒计时的秒级时钟
+	watchVolSig    *ui.Signal[int64]         // 墙上各格音量的代次
+	watchVolKey    uint64                    // 上一帧核对过的音量表指纹
 	// watchDraggingSig / watchOverKeySig 是观测墙的拖拽状态，见 watch.go。
 	watchDraggingSig *ui.Signal[bool]
 	watchOverKeySig  *ui.Signal[string]
@@ -776,10 +782,9 @@ func (a *App) shellBody() {
 		if !fullscreen {
 			a.Island()
 		}
-		// Toast 永远在最上层（数据同步面板是模态，压在它下面一次即可）
-		if a.SyncOpen {
-			a.syncOverlay()
-		}
+		// Toast 永远在最上层（数据同步面板是模态，压在它下面一次即可）。
+		// 开关走信号：1.0 的视图只建一次，读普通字段等于永远不打开。
+		ui.Show(a.syncFlag().Signal().Get, func() { a.syncOverlay() })
 		// 后台写盘失败：旗标只置位，这里取一次变成通知。取走即清，
 		// 一次会话只提醒一次——持续失败反复弹会盖住别的通知。
 		if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
@@ -1827,6 +1832,15 @@ func (a *App) tickShell() {
 	a.syncCategoryQuery()
 	// 外壳的身份（配色 + 系统辅助设置）每帧核对一次：变了就换一棵树。
 	a.publishShellKey()
+	// 搜索浮层与登录面板的内容同样是「打开之后还会变」的：结果晚到、
+	// 二维码晚到、扫码成功后文案要换。这两枚信号让已经建好的那一份跟上。
+	a.publishSearchView()
+	a.publishAuthView()
+	// 同步面板同理：页签、导入预览、指标、上一次动作的结果，全是打开之后
+	// 才到的。
+	a.publishSyncView()
+	a.publishProfSecs()
+	a.pollWatchVolumes()
 	if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
 		a.stateSaveWarned = true
 		a.toastTone("设置没能保存，重启后可能丢失", toastError)

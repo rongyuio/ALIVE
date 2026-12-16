@@ -173,12 +173,13 @@ func (a *App) moveFollowsSection(dragID, targetID string) {
 // 三行之间 gap 10），这样从平台页切到关注页正文起点不跳。
 func (a *App) followsPanel() {
 	panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	panel.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight}))
 
-	panel.Children(func() {
-		a.followsSectionRow()
-		switch a.FollowsSection {
+	a.followsSectionRow()
+	// 第二行按一级分区换代：它是内容，切分区就换一套。写死成建视图那一刻
+	// 的分区，切过去看见的还是上一区的筛选条。
+	ui.DynamicOn(func() int { return a.ensureSel().Get().section }, func(section int) {
+		switch section {
 		case followsSectionSubs:
 			a.subscribeRow()
 		case followsSectionWatch:
@@ -199,23 +200,29 @@ func (a *App) followsPanel() {
 func (a *App) followsSectionRow() {
 	order := a.followsSectionOrder()
 	names := make([]string, len(order))
-	selected := 0
 	for i, id := range order {
-		section := followsSectionOf(id)
-		names[i] = followsSectionNames[section]
-		if section == a.FollowsSection {
-			selected = i
-		}
+		names[i] = followsSectionNames[followsSectionOf(id)]
 	}
 	box := measureRow(names, groupFont, labelWeight, groupTabPadH, groupGap, 0)
 	a.followsSectionBox = box
 
 	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		// 选中位与右侧工具都读信号：切分区只写字段，滑块和工具条得自己跟。
+		sel := a.ensureSel()
+		picked := func() int {
+			cur := sel.Get().section
+			for i, id := range order {
+				if followsSectionOf(id) == cur {
+					return i
+				}
+			}
+			return 0
+		}
 		ui.Row().Style(style.Gap(groupGap)).Children(func() {
-			slider("follows-section-slide", box, selected,
+			sliderAt("follows-section-slide", box, picked,
 				groupTabH, theme.RadiusMD, theme.AccentSoft)
 			for _, id := range order {
-				a.followsSectionTab(id, followsSectionOf(id) == a.FollowsSection)
+				a.followsSectionTab(id, func() bool { return followsSectionOf(id) == sel.Get().section })
 			}
 		})
 
@@ -223,9 +230,9 @@ func (a *App) followsSectionRow() {
 
 		// 悲鸣观测这一屏右侧不再挂任何开关：停不停由导航决定（进播放页不停、
 		// 离开墙才停），不交给用户选（2026-11-25 去掉「暂离时省流量」）。
-		if a.FollowsSection == followsSectionStreamers {
+		ui.Show(func() bool { return sel.Get().section == followsSectionStreamers }, func() {
 			a.followsActions()
-		}
+		})
 	})
 }
 
@@ -243,7 +250,7 @@ func followDotKey(s Streamer) string {
 // 拖动重排和顶栏平台 tab 同一套语言：拖起来的那枚带着自己的底色走，
 // 指针经过的目标描一圈 accent 内阴影，松手时一次落位。三种状态都是
 // 1.0 的元素状态——悬停交给 s.Hover，拖动与拖入由回调写进两枚信号。
-func (a *App) followsSectionTab(id string, selected bool) {
+func (a *App) followsSectionTab(id string, selected func() bool) {
 	section := followsSectionOf(id)
 	name := followsSectionNames[section]
 	dragging := ui.NewSignal(false)
@@ -251,9 +258,9 @@ func (a *App) followsSectionTab(id string, selected bool) {
 
 	tab := ui.Box().
 		Style(style.Height(groupTabH), style.Padding(0, groupTabPadH, 0, groupTabPadH), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
-		// 选中项的底由滑块画，指针经过才铺一层：hoverFillOn 在选中期间整层
-		// 悬停样式不挂，免得上一次悬停的颜色淡出一块灰。
-		Style(hoverFillOn(!selected, theme.FillQuaternary)).
+		// 选中项的底由滑块画，指针经过才铺一层：hoverFillWhenNot 在选中期间
+		// 整层悬停样式不挂，免得上一次悬停的颜色淡出一块灰。
+		Style(hoverFillWhenNot(selected, theme.FillQuaternary)).
 		// 拖动中的那一格必须带着自己的底色走：选中态平时由兄弟节点上的滑块
 		// 画，文字一旦离开它，AccentInk 就落在面板底上，夜间那几套会黑叠黑。
 		Style(style.When(dragging.Get, style.Shadow(
@@ -262,7 +269,7 @@ func (a *App) followsSectionTab(id string, selected bool) {
 		), style.Background(theme.FillQuaternary))).
 		// selected 是建视图期的常量，所以两条一起写在条件里：s.When 里再套
 		// s.When 会 panic（内层的属性表是常量）。
-		Style(style.When(func() bool { return dragging.Get() && selected }, style.Background(theme.AccentSoft))).
+		Style(style.When(func() bool { return dragging.Get() && selected() }, style.Background(theme.AccentSoft))).
 		// 拖到谁身上谁描一圈内边，落位前就看得见目标。
 		Style(style.When(over.Get, style.Shadow(style.BoxShadow{Spread: 1, Color: theme.Accent.Mix(style.Transparent, .35), Inset: true}))).
 		Label(name)
@@ -278,13 +285,11 @@ func (a *App) followsSectionTab(id string, selected bool) {
 		}
 	})
 	tab.Children(func() {
-		// 选中压过悬停：TRUE 分支不带 Hover，否则两档状态同时生效，
-		// 谁在后谁赢，指针一进一出文字色就反了。
+		// 选中压过悬停：选中项常态与经过都取强调色（见 pickInk），其余常态
+		// 次级、指针经过提亮一档。
 		ui.Text(name).Style(style.FontSize(groupFont)).
-			Style(style.TextColor(theme.TextSecondary), style.FontWeight(500)).
-			Style(style.When(!selected, style.Hover(style.TextColor(theme.TextPrimary)))).
-			Style(style.When(selected, style.TextColor(theme.AccentInk), style.FontWeight(600))).
-			Style(inkFade())
+			Style(pickInk(selected, theme.TextSecondary, theme.TextPrimary, theme.AccentInk)).
+			Style(pickWeight(selected))
 	})
 }
 
@@ -324,18 +329,23 @@ func (a *App) followsPlatformRow() {
 	}
 	box := measureChips(followsNames, theme.TextSM, labelWeight, 15, 6, 0)
 	a.followsBox = box
-	followsActive := 0
-	for i, id := range followsIDs {
-		if id == a.FollowsPlatform {
-			followsActive = i
-		}
-	}
 
 	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Padding(2)).Scrollbars(false).Children(func() {
 		ui.Row().Style(style.Gap(6)).Children(func() {
-			slider("follows-slide", box, followsActive, 34, theme.RadiusFull, theme.Accent)
-			for i, id := range followsIDs {
-				a.followsPlatformChip(i, id, followsNames[i], box.w[i])
+			// 选中位读信号：换平台筛选只写字段，滑块得自己滑过去。
+			sel := a.ensureSel()
+			picked := func() int {
+				cur := sel.Get().follows
+				for i, id := range followsIDs {
+					if id == cur {
+						return i
+					}
+				}
+				return 0
+			}
+			sliderAt("follows-slide", box, picked, 34, theme.RadiusFull, theme.Accent)
+			for i := range followsIDs {
+				a.followsPlatformChip(followsIDs[i], followsNames[i], box.w[i])
 			}
 		})
 	})
@@ -554,7 +564,6 @@ func (a *App) followsRow(key string, s Streamer) {
 			if src := images.Avatar(s.AvatarURL); src != nil {
 				ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull))
 			} else {
-				// TODO(mygo 1.0): .Background(style.Oklch(0.42, 0.10, s.Hue+180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusFull), style.Background(style.Oklch(0.42, 0.10, s.Hue+180)), style.Align(style.Center), style.Justify(style.Center)).
 					Children(func() {
 						ui.Text(initial(s.Name)).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(theme.MediaTextDim))
@@ -590,10 +599,8 @@ func (a *App) followsRow(key string, s Streamer) {
 			dot := ui.Box().Key(dotKey+"-dot").
 				Style(style.Position(style.Absolute), style.Right(0), style.Bottom(0), style.Width(13), style.Height(13), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.BgSecondary))
 			if s.Live {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				dot.Style(style.Background(theme.StatusOnline))
 			} else {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				dot.Style(style.Background(theme.StatusOffline))
 			}
 		})
@@ -727,8 +734,11 @@ func arcPath(cx, cy, rad, from, to float32) ui.Path {
 }
 
 // followsPlatformChip 是筛选条上的一枚平台 chip。id 为空表示「全部」。
-func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
-	active := id == a.FollowsPlatform
+func (a *App) followsPlatformChip(id, label string, w float32) {
+	// 选中与否读信号：1.0 的视图只建一次，写死成建视图那一刻的布尔，
+	// 换筛选后字色、字重、悬停底全停在旧的那一档。
+	sel := a.ensureSel()
+	picked := func() bool { return sel.Get().follows == id }
 	// 高度 34 和订阅页的 chip 一致：同一条胶囊条里的东西要同一个身高
 	chip := ui.Box().Style(style.Height(34), style.Padding(0, 15, 0, 15), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(style.Transparent)).Label("关注筛选:" + label).
 		// 数据规模不常驻：指针停在这枚胶囊上才出「N 位主播 · N 正在直播」
@@ -736,33 +746,17 @@ func (a *App) followsPlatformChip(idx int, id, label string, w float32) {
 
 	// 选中态由滑块画：同一块材质滑过去，而不是旧的白一下、新的亮一下。
 	// 未选中不画底——底下一有颜色，就会把正在经过的滑块整块盖住。
-	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverFillOn。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	chip.Style(hoverFillOn(!active, theme.FillTertiary))
-	// TODO(mygo 1.0): this handler changes a.FollowsPlatform, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverFillWhenNot。
+	chip.Style(hoverFillWhenNot(picked, theme.FillTertiary))
 	chip.OnClick(func() {
 		a.navFlip(&a.followsSeq)
 		a.FollowsPlatform = id
 		a.markDirty()
 	})
 	chip.Children(func() {
-		rest, on := theme.TextSecondary, theme.TextPrimary
-		if active {
-			rest, on = theme.AccentText, theme.AccentText
-		}
-		txt := ui.Text(label).Style(style.FontSize(theme.TextSM))
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		txt.Style(hoverInk(rest, on))
-		if active {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(600))
-		} else {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-			txt.Style(style.FontWeight(500))
-		}
+		ui.Text(label).Style(style.FontSize(theme.TextSM)).
+			Style(pickInk(picked, theme.TextSecondary, theme.TextPrimary, theme.AccentText)).
+			Style(pickWeight(picked))
 	})
 }
 

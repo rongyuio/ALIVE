@@ -494,21 +494,24 @@ func (a *App) categorySearchPanel() {
 }
 
 func (a *App) categorySearchItem(i int, h categoryHit) {
-	active := i == a.CategoryHit
+	// 高亮项读信号：浮层只按词换代，键盘 ↑↓ 改的是同一个列表里的选中项，
+	// 建视图那一刻算死的布尔永远不会变。
+	sel := a.ensureSel()
+	picked := func() bool { return sel.Get().catHit == i }
 	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分区结果:" + h.Category)
-	// 选中与悬停共用一处赋值：先 Background(选中色) 再被 hoverSurfaceOn
-	// 覆盖，键盘 ↑↓ 选中的那一条就没有底色。常态色当场传进去。
-	rest := style.Transparent
-	if active {
-		rest = theme.FillQuaternary
-	}
+	// 选中与悬停共用一处赋值：先 Background(选中色) 再被悬停覆盖，
+	// 键盘 ↑↓ 选中的那一条就没有底色。所以选中期间整层悬停样式不挂。
+	//
 	// 指针只影响绘制，不写模型：指针停在列表上时每帧写 CategoryHit 会把
 	// 键盘 ↑↓ 刚改好的选中项覆盖掉。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	row.Style(hoverFillRestOn(!active, rest, theme.FillSecondary))
-	// TODO(mygo 1.0): this handler changes a.CategoryHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	row.Style(style.Dynamic(func() style.Attr {
+		rest := style.Transparent
+		if picked() {
+			rest = theme.FillQuaternary
+		}
+		return hoverFillRestOn(!picked(), rest, theme.FillSecondary)
+	}))
 	row.OnClick(func() {
 		a.CategoryHit = i
 		a.pickCategoryHit(h)
@@ -668,14 +671,6 @@ func (a *App) moreButton(row ui.Element) {
 	ui.PopoverBase(row, open, func(panel ui.Element) {
 		// 浮层宽度、列数跟着窗口走：给函数，不给建浮层那一刻的常数。
 		panel.Style(style.Width(func() style.Length { return style.Px(a.morePanelWidth()) }))
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Style(style.Padding(16), style.Radius(theme.RadiusXL),
 			style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
 			style.Shadow(
@@ -733,11 +728,8 @@ func (a *App) morePanelItem(i int, name string) {
 	item := ui.Box().Style(style.Height(moreItemH), style.Padding(0, 10, 0, 10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分类:" + name)
 	if active {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		item.Style(style.Background(theme.Accent))
 	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		item.Style(hoverFill(theme.FillQuaternary))
 	}
 	item.OnClick(func() {
@@ -749,12 +741,8 @@ func (a *App) morePanelItem(i int, name string) {
 		if active {
 			rest, on = theme.AccentText, theme.AccentText
 		}
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		txt.Style(style.FontWeight(500)).Style(hoverInk(rest, on))
 		if active {
-			// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
 			txt.Style(style.FontWeight(600))
 		}
 	})
@@ -766,13 +754,8 @@ func (a *App) subscribeButton() {
 	subscribed := a.subscribed()
 	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("订阅分区")
 	if subscribed {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Style(style.Background(theme.Accent)).Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
 	} else {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		btn.Style(hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), hoverInk(theme.BorderFunctional, theme.AccentInk))
 	}
 	btn.OnClick(func() {

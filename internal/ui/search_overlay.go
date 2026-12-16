@@ -166,7 +166,17 @@ func (a *App) searchPopover() {
 //
 // 三种内容态：错误原样给出、无结果给空态文案、
 // 加载中且还没有结果时只留头部（此时列表是空的）。
+//
+// 整块按结果集的摘要换代：浮层是打开那一刻建的一次性内容，而结果是晚到的，
+// 不换代的话输入完屏幕上永远停在「0 条 / 未找到结果」。
 func (a *App) searchResults() {
+	ui.DynamicOn(func() searchViewKey { return a.ensureSearchKey().Get() }, func(searchViewKey) {
+		a.searchResultsBody()
+	})
+}
+
+// searchResultsBody 按这一代的结果画结果区。
+func (a *App) searchResultsBody() {
 	hits := a.searchHits()
 
 	count := fmt.Sprintf("%d 条", len(hits))
@@ -181,7 +191,6 @@ func (a *App) searchResults() {
 		})
 	})
 
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case a.SearchErr != "":
 		ui.Text(a.SearchErr).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextSecondary), style.TextAlign(style.Center), style.Padding(20, 12, 20, 12), style.Grow(1))
@@ -207,6 +216,8 @@ func (a *App) searchResults() {
 	})
 }
 
+// searchItem 一条结果。高亮按选中项算：这一整块在换代时已经重建，
+// 所以这里的 active 一定是这一代的值。
 func (a *App) searchItem(i int, hit searchHit) {
 	active := i == a.SearchHit
 	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(11), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Cursor(style.CursorPointer)).
@@ -220,10 +231,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	}
 	// 指针只影响绘制，不写模型。指针停在结果上时每帧写 SearchHit，会把键盘
 	// ↑↓ 刚选中的项覆盖掉——用户看到的是「按 ↑↓ 没反应，挪开鼠标又好了」。
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	row.Style(hoverFillRestOn(!active, rest, theme.FillSecondary))
-	// TODO(mygo 1.0): this handler changes a.SearchHit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	row.OnClick(func() {
 		a.SearchHit = i
 		a.openSearchHit(hit)
@@ -238,9 +246,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 		// 开播状态点：7×7，在播是绿点 + 2px 18% 绿环
 		dot := ui.Box().Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(theme.StatusOffline))
 		if hit.S.Live {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			dot.Style(style.Background(theme.StatusOnline))
-			// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 			dot.Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: theme.StatusOnline.Mix(style.Transparent, 0.82)}))
 		}
 	})

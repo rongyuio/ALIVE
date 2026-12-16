@@ -370,8 +370,6 @@ func (a *App) danmuPanelItem(d danmuLine) {
 	}
 
 	item := ui.Column().Style(style.Gap(danmuPanelRowGap), style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Radius(theme.RadiusXS))
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	item.Style(hoverFill(theme.FillQuaternary))
 
 	item.Children(func() {
@@ -395,13 +393,16 @@ func (a *App) danmuPanelItem(d danmuLine) {
 		// 纯图弹幕：整条就是一张表情，正文是空串。
 		if d.imageOnly() {
 			w, h := emoteSize(d.Emotes[0], theme.TextSM*danmuStickerScale)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			// 一行只建一次，而表情图是异步下下来的：不跟着「图在不在」换代，
+			// 先到的那几条会永远停在一块空白上。
 			if src := images.Image(d.Emotes[0].URL, w); src != nil {
-				// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(images.At(src)).Style(style.Width(w), style.Height(h))
+				ui.Show(images.Shown(src), func() {
+					ui.Image(images.At(src)).Style(style.Width(w), style.Height(h))
+				}, func() {
+					ui.Box().Style(style.Width(w), style.Height(h))
+				})
 			} else {
 				// 图还在路上：留一块同尺寸的空位，别让这一行塌掉再回弹
-				// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(w), style.Height(h))
 			}
 			return
@@ -417,7 +418,6 @@ func (a *App) danmuPanelItem(d danmuLine) {
 			rs.richText(theme.TextSM, fg).Style(style.LineHeight(1.5))
 			return
 		}
-		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(d.Text).Style(style.FontSize(theme.TextSM), style.LineHeight(1.5), style.TextColor(fg))
 	})
 }
@@ -438,7 +438,6 @@ func (a *App) danmuPanelItem(d danmuLine) {
 // 并不在行盒正中（见 chipOpticalLift），对称的内边距会让字看着压在下沿。
 func (a *App) danmuChip(text string, bg, bgEnd style.Color) {
 	lift := chipOpticalLift()
-	// TODO(mygo 1.0): .Padding(danmuChipPadV - lift) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	chip := ui.Box().Style(style.Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5), style.Radius(theme.RadiusFull), style.NoShrink(true), style.MaxWidth(96))
 	fg := chipTextColor(bg)
 	switch {
@@ -451,7 +450,6 @@ func (a *App) danmuChip(text string, bg, bgEnd style.Color) {
 		chip.Style(style.Background(bg))
 	}
 	chip.Children(func() {
-		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(fg), style.FontFeatures("tnum"))
 	})
 }
@@ -571,29 +569,22 @@ func (a *App) danmuPanelSuperChat(d danmuLine) {
 	head, amount, body := superChatColors(d)
 
 	// 上段：金额胶囊 + 昵称。只有上方两个角是圆的——它和下段拼成一张卡片。
-	// TODO(mygo 1.0): .Background(head) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Background(head), style.Radius(theme.RadiusXS, theme.RadiusXS, 0, 0)).Children(func() {
 		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
 			lift := chipOpticalLift()
-			// TODO(mygo 1.0): .Padding(danmuChipPadV - lift) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(amount) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			badge := ui.Box().Style(style.Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6), style.Radius(theme.RadiusFull), style.Background(amount), style.NoShrink(true))
 			badge.Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.InkOn(amount)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf("¥%d", d.Price).
 					Style(style.FontSize(theme.Text2XS), style.FontWeight(700), style.TextColor(theme.InkOn(amount)), style.FontFeatures("tnum"))
 			})
 			ui.Box().Style(style.Grow(1)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.InkOn(head)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(d.Nick).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(theme.InkOn(head)))
 			})
 		})
 	})
 
 	// 下段：正文。
-	// TODO(mygo 1.0): .Background(body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Background(body), style.Radius(0, 0, theme.RadiusXS, theme.RadiusXS)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(theme.InkOn(body)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(d.Text).Style(style.FontSize(theme.TextSM), style.LineHeight(1.5), style.TextColor(theme.InkOn(body)))
 	})
 }

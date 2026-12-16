@@ -92,14 +92,25 @@ func (a *App) authButton() {
 	if auth == nil {
 		return
 	}
+	// 登录态是异步变的（二维码晚到、扫码成功、退出），而顶栏按钮和浮层都
+	// 只在建视图那一帧读过一次：整块按登录态的摘要换代。
+	ui.DynamicOn(func() authViewKey { return a.ensureAuthViewKey().Get() }, func(k authViewKey) {
+		a.authButtonBody(auth, k)
+	})
+}
+
+// authButtonBody 按这一代登录态画入口按钮和浮层。
+func (a *App) authButtonBody(auth live.Authenticator, k authViewKey) {
 	st := auth.Auth()
-	key := string(st.Platform)
+	key := k.platform
 
 	size := chromeH
 	dia := size - 12
 
+	// 名字和分支都读换代键，不读 st：st 是这一刻的又一次读取，和建这一块的
+	// 那一代可能已经不是一个时刻了。
 	btn := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer))
-	if st.LoggedIn {
+	if k.loggedIn {
 		btn.Label("账号")
 	} else {
 		btn.Label("登录")
@@ -116,13 +127,12 @@ func (a *App) authButton() {
 		next := !open.Peek()
 		a.setAuthOpen(next)
 		// 第一次打开就顺手要一张码：进去还要再点一下才出码太啰嗦。
-		if next && !st.LoggedIn && len(st.QR) == 0 && st.Err == "" {
+		if next && !k.loggedIn && len(st.QR) == 0 && st.Err == "" {
 			auth.BeginLogin()
 		}
 	})
 	btn.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if st.LoggedIn && st.Avatar != "" {
+		if k.loggedIn && k.avatar != "" {
 			if src := images.Avatar(st.Avatar); src != nil {
 				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Width(dia), s.Height(dia), s.Radius(dia/2))
 				return
@@ -148,7 +158,7 @@ func (a *App) authButton() {
 				s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowContact},
 			)).
 			Label("登录浮层")
-		if st.LoggedIn {
+		if k.loggedIn {
 			a.authAccountPanel(auth, st)
 			return
 		}
@@ -160,7 +170,9 @@ func (a *App) authButton() {
 func (a *App) authScanPanel(auth live.Authenticator, st live.AuthState, key string) {
 	// 二维码是 PNG，解一次缓存起来；每帧重解码是白烧 CPU。
 	// 解码要在主线程做（会建纹理），所以放在这里而不是后台。
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	//
+	// 这一段只在换代时跑（authButton 的 DynamicOn），所以既不是每帧解码，
+	// 也不会漏掉新码：QRSeq 一变就是新的一代。
 	if st.QRSeq != a.authQRSeq[key] {
 		a.authQRSeq[key] = st.QRSeq
 		a.authQR[key] = nil
@@ -178,7 +190,6 @@ func (a *App) authScanPanel(auth live.Authenticator, st live.AuthState, key stri
 		ui.Text("登录 "+platformLabel(key)).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary), s.TextAlign(s.Center), s.MaxLines(1))
 
 		ui.Box().Style(s.Width(authQRSize), s.Height(authQRSize), s.Radius(theme.RadiusMD), s.Background(theme.White), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if qr != nil {
 				ui.Image(qr).Fit(ui.Contain).Style(s.Width(authQRSize-20), s.Height(authQRSize-20))
 				return
@@ -219,10 +230,7 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 		})
 
 		logout := ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 10, 0, 10), s.Gap(6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("退出登录")
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		logout.Style(hoverFillRest(theme.FillTertiary, theme.FillSecondary))
-		// TODO(mygo 1.0): this handler changes a.AuthOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		logout.OnClick(func() {
 			auth.Logout()
 			a.setAuthOpen(false)
@@ -238,8 +246,6 @@ func (a *App) authAccountPanel(auth live.Authenticator, st live.AuthState) {
 // authRetry 是二维码拿不到时的重试按钮。
 func (a *App) authRetry(auth live.Authenticator) {
 	btn := ui.Row().Style(s.Height(30), s.Width(s.Fill), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("重新获取")
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Style(hoverFill(theme.FillSecondary))
 	btn.OnClick(func() {
 		auth.RefreshQRCode()

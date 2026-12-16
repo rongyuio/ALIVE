@@ -93,19 +93,16 @@ func measureChips(names []string, size, weight, padH, gap, maxW float32) rowBox 
 	return b
 }
 
-// slider 是选中项下面那枚滑块。
+// sliderAt 是选中项下面那枚滑块，索引读信号。
+//
+// 1.0 的视图只建一次，选中项变了要让滑块自己挪过去，所以索引是一枚读信号
+// 的函数，不是建视图那一刻算出的数。
 //
 // 它必须是 track 的第一个子元素：绝对定位不占流，后画的兄弟压在上面，
 // 所以 tab 文字不会被遮住。索引为 -1（还没有选中项）时宽度收到 0，
 // 弹簧会把它从上一个位置收回去，而不是凭空消失。
 //
-// key 在同一行里要唯一——三行分区共用一套组件，各自的 key 前缀不同。
-func slider(key string, box rowBox, index int, h, radius float32, bg s.Color) ui.Element {
-	return sliderAt(key, box, func() int { return index }, h, radius, bg)
-}
-
-// sliderAt 是滑块跟着信号走的版本：1.0 的视图只建一次，选中项变了要让
-// 滑块自己挪过去，所以索引是一枚读信号的函数，不是建视图那一刻算出的数。
+// key 在同一行里要唯一——几行分区共用一套组件，各自的 key 前缀不同。
 //
 // 位置、宽度、透明度三样都用同一支弹簧过渡：换选中项时它们一起走，
 // 滑块是一块连续移动的材质，不是三处各跑各的动画。宽度为 0（越界）时它

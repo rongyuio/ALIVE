@@ -70,21 +70,24 @@ func (a *App) syncOverlay() {
 		0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal}, s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Label("数据同步")
 
 		// 点面板本身不该把它关掉
-		// TODO(mygo 1.0): this handler changes a.SyncOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		panel.OnClick(func() {
 			a.syncFlag().Set(true)
 		})
 		panel.Children(func() {
 			a.syncHeader()
 			a.syncTabs()
-			switch a.SyncTab {
-			case "import":
-				a.syncImportBody()
-			case "diag":
-				a.syncDiagBody()
-			default:
-				a.syncExportBody()
-			}
+			// 内容区按投影换代：页签、导入预览、指标、上一次动作的结果全是
+			// 打开之后才到的，建一次的话点了页签看到的还是导出页。
+			ui.DynamicOn(func() syncViewKey { return a.ensureSyncView().Get() }, func(k syncViewKey) {
+				switch k.tab {
+				case "import":
+					a.syncImportBody()
+				case "diag":
+					a.syncDiagBody()
+				default:
+					a.syncExportBody()
+				}
+			})
 		})
 		ui.Box().Style(s.Grow(2))
 	})
@@ -100,18 +103,13 @@ func (a *App) syncHeader() {
 		ui.Text("数据同步").Style(s.FontSize(theme.TextMD), s.FontWeight(600), s.LetterSpacing(-0.01), s.TextColor(theme.TextPrimary), s.Grow(1))
 
 		close := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.FillQuaternary), s.Cursor(s.CursorPointer)).Label("关闭")
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		close.Style(hoverFill(theme.FillTertiary))
-		// TODO(mygo 1.0): this handler changes a.SyncOpen, a.SyncPlan, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		close.OnClick(func() {
 			a.syncFlag().Set(false)
 			a.SyncPlan = nil
 		})
 		close.Children(func() {
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			col := hoverInk(theme.TextTertiary, theme.TextPrimary)
-			// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(iconX).Style(s.FontSize(16), col)
 		})
 	})
@@ -145,23 +143,26 @@ func (a *App) syncTabs() {
 		box.x[i], box.w[i] = x, w
 		x += w + syncTabGap
 	}
-	selected := 0
-	for i, t := range tabs {
-		if t.id == a.SyncTab {
-			selected = i
-			break
+	// 选中页签读信号：切页签只写字段，滑块和字色得自己跟过去。
+	sel := a.ensureSel()
+	picked := func() int {
+		cur := sel.Get().sync
+		for i, t := range tabs {
+			if t.id == cur {
+				return i
+			}
 		}
+		return 0
 	}
 
 	ui.Row().Style(s.Padding(0, theme.Space4, 0, theme.Space4)).Children(func() {
 		ui.Row().Style(s.Padding(3, 3, 3, 3), s.Radius(theme.RadiusFull), s.Background(theme.FillQuaternary)).Children(func() {
-			// TODO(mygo 1.0): .Width(box.last()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Width(box.last()), s.Height(syncTabH)).Children(func() {
 				// 滑块先画、压在 tab 下面：位置关系连续，眼睛跟着一枚东西走。
-				slider("sync-tab", box, selected, syncTabH, theme.RadiusFull, theme.Accent)
+				sliderAt("sync-tab", box, picked, syncTabH, theme.RadiusFull, theme.Accent)
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.ZIndex(1), s.Gap(syncTabGap)).Children(func() {
 					for i, t := range tabs {
-						a.syncTab(t, box.w[i], i == selected)
+						a.syncTab(t, box.w[i], func() bool { return picked() == i })
 					}
 				})
 			})
@@ -171,7 +172,7 @@ func (a *App) syncTabs() {
 
 // syncTab 是一枚页签。切换时清掉上一页的反馈和待确认的导入，免得旧提示
 // 或旧预览跟着串页。
-func (a *App) syncTab(t syncTabItem, w float32, active bool) {
+func (a *App) syncTab(t syncTabItem, w float32, active func() bool) {
 	tab := ui.Box().Style(s.Width(w), s.Height(syncTabH), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(t.label)
 	tab.OnClick(func() {
 		if t.id == a.SyncTab {
@@ -188,29 +189,12 @@ func (a *App) syncTab(t syncTabItem, w float32, active bool) {
 	})
 
 	tab.Children(func() {
-		rest, on := theme.TextTertiary, theme.TextPrimary
-		if active {
-			rest, on = theme.AccentText, theme.AccentText
-		}
-		// 着色只在这一处动一次：hoverInk 里那条弹簧已经把颜色算出来了，
-		// 图标和文字直接吃结果。以前它们各自又对 col 跑了一遍 AnimateColor，
-		// 于是换页签时颜色要过两层弹簧——第一层还没走完，第二层的目标已经在
-		// 动，看着比平台 tab 慢半拍还发飘。平台 tab 那边一直是单层的
-		// （home.go:1498「col := hoverInk(...)」→ TextColor(col)）。
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		col := hoverInk(rest, on)
+		// 着色只在这一处动一次：pickInk 里那条弹簧已经把颜色算出来了，
+		// 图标和文字直接吃结果。选中压过悬停——选中项常态与经过都取强调色。
+		col := pickInk(active, theme.TextTertiary, theme.TextPrimary, theme.AccentText)
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(t.ico).Style(s.FontSize(syncTabIcoW), col)
-			// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			txt := ui.Text(t.label).Style(s.FontSize(theme.TextXS), col)
-			if active {
-				// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-				txt.Style(s.FontWeight(600))
-			} else {
-				// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-				txt.Style(s.FontWeight(500))
-			}
+			ui.Text(t.label).Style(s.FontSize(theme.TextXS), col).Style(pickWeight(active))
 		})
 	})
 }
@@ -231,7 +215,6 @@ func (a *App) syncExportBody() {
 func (a *App) syncImportBody() {
 	ui.Column().Style(s.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), s.Gap(theme.Space3)).Children(func() {
 		plan := a.SyncPlan
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if plan == nil {
 			a.syncFeedback()
 			// 没有待导入的文件时，页面只有一个入口。不摆空状态的图标框和
@@ -267,7 +250,6 @@ func (a *App) syncSnapshot() {
 		{a.SyncCounts.Filters, "屏蔽词"},
 	}
 	ui.Row().Style(s.Height(64), s.Radius(theme.RadiusMD), s.Background(theme.FillQuaternary), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, it := range items {
 			if i > 0 {
 				ui.Box().Style(s.Width(1), s.Height(28), s.Background(theme.Separator))
@@ -285,7 +267,6 @@ func (a *App) syncPlanCard(p *importPlan) {
 	ui.Column().Style(s.Gap(theme.Space2), s.Padding(theme.Space3), s.Radius(theme.RadiusMD), s.Background(theme.FillQuaternary)).Children(func() {
 		ui.Text(p.FileName).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary), s.SingleLine(true))
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.empty() {
 			ui.Text("没有可导入的内容：这些数据本机已经有了").
 				Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextTertiary))
@@ -310,7 +291,6 @@ func syncChangeLine(tag, text string, tint s.Color) {
 
 // syncFeedback 画上一次动作的结果。导出、导入两页共用，切换页签时清掉。
 func (a *App) syncFeedback() {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.SyncError != "" {
 		ui.Row().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
 			ui.Icon(iconAlert).Style(s.FontSize(14), s.TextColor(theme.DangerInk))
@@ -359,19 +339,12 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 		restBg, hoverBg = theme.Accent, theme.AccentHover
 	}
 	if a.SyncBusy && !stoppable {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Style(s.Background(restBg))
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 		btn.Style(ui.LiveOpacity(0.5)).Style(s.Cursor(s.CursorDefault))
 	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		btn.Style(hoverFillRest(restBg, hoverBg))
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
 		btn.Style(s.Cursor(s.CursorPointer))
 		if !primary {
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			btn.Style(s.BorderWidth(1), s.BorderColor(theme.Border))
 		}
 		switch {
@@ -386,14 +359,21 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 		}
 	}
 
-	// 剖析要 30 秒，转圈说明不了还剩多久；文字直接倒计时。时间取构建帧的
-	// 时钟（c.Now()），Tester 才能用 Advance 把它推到想要的位置。
-	text := label
+	// 剖析要 30 秒，转圈说明不了还剩多久；文字直接倒计时。
+	//
+	// 用挂钟，不用构建帧的时钟。ProfStarted 是在**回调里**用 time.Now() 存的，
+	// 构建帧的时钟在 Tester 里跟它差几十年：left 恒被夹到 0，永远显示
+	// 「停止剖析 · 0s」。倒计时是给人看的真实时间，两头都用挂钟才对。
+	//
+	// 秒数读信号（publishProfSecs 每秒推一次）：视图只建一次，写死成建视图
+	// 那一刻的数字，按钮会永远停在「停止剖析 · 30s」。
+	text := func() string { return label }
 	if stoppable {
-		// 用挂钟，不用 c.Now()。ProfStarted 是在**回调里**用 time.Now() 存的，
-		// 构建帧的时钟在 Tester 里跟它差几十年：left 恒被夹到 0，永远显示
-		// 「停止剖析 · 0s」。倒计时是给人看的真实时间，两头都用挂钟才对。
-		text = profileStopLabel(a.ProfStarted, time.Now())
+		secs := a.ensureProfSecs()
+		text = func() string {
+			secs.Get()
+			return profileStopLabel(a.ProfStarted, time.Now())
+		}
 	}
 
 	btn.Children(func() {
@@ -411,8 +391,6 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 				ui.Icon(iconStop).Style(s.FontSize(13), ink)
 			case mine:
 				// 跑着的时候图标转起来，兼作进度提示
-				// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-				// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
 				ui.Icon(iconSync).Style(s.FontSize(14), ink).Style(s.Rotate(func() float32 { return spin.Get() * 360 }))
 			default:
 				ui.Icon(ico).Style(s.FontSize(14), ink)

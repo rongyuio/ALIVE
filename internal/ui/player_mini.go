@@ -136,14 +136,19 @@ func (a *App) MiniPlayer() {
 		// Video 必须画：MyGo 的播放器只在「窗口可见、并且这一帧把它画出来」
 		// 时推进，mpv 的画面也是那时才被取走。之前这里只有封面，主窗口一藏，
 		// 全应用就没有任何一帧在显示这个播放器，画面自然永远是静止的封面。
-		p := a.media.eng()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p != nil {
-			ui.Video(p).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
-		}
-		// 首帧到了封面就撤：Show 读的是播放器状态信号，盖到画面上不再靠
-		// 建视图那一刻的 Ready()。
-		ui.Show(func() bool { return p == nil || !p.Ready() }, func() {
+		//
+		// 播放器是换得来的（切房间、切平台、重连都会换一个），所以这一块
+		// 按它换代：读一次 a.media.eng() 写死，换了播放器之后小窗还在画
+		// 上一路的最后一帧。
+		stage := a.pl().stage
+		ui.DynamicOn(func() *ui.VideoPlayer { return stage.Get().player }, func(player *ui.VideoPlayer) {
+			if player != nil {
+				ui.Video(player).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
+			}
+		})
+		// 首帧到了封面就撤：两边都读舞台那一份投影，不读建视图那一刻的
+		// eng() / Ready()。
+		ui.Show(func() bool { s := stage.Get(); return s.player == nil || !s.ready }, func() {
 			// 封面分辨率只决定解哪一档图：细节档位差一档不影响画面正确性，
 			// 换窗口大小后下一次重建就对上。
 			w := c.Size().Peek().Width
@@ -171,17 +176,9 @@ func (a *App) MiniPlayer() {
 		bar.IgnoreInput(func() bool { return !hovered.Get() })
 
 		bar.Children(func() {
-			playIcon := iconPlay
-			if a.focusPlaying() {
-				playIcon = iconPause
-			}
-			playLabel := "播放"
-			if a.focusPlaying() {
-				playLabel = "暂停"
-			}
-			a.miniBtn(playIcon, playLabel, 20, func() {
-				a.setFocusPlaying(!a.focusPlaying())
-			})
+			// 播放/暂停读信号：小窗的视图只建一次，写死成建视图那一刻的
+			// 布尔，按键图标就永远停在进入小窗时的状态。
+			a.miniPlayBtn(20)
 
 			ui.Box().Style(s.Grow(1))
 
@@ -199,6 +196,9 @@ func (a *App) MiniPlayer() {
 	ui.OnFrame(func(ui.Frame) bool {
 		a.syncPlayer()
 		a.trackFirstFrame()
+		// 播放状态也要投影：主窗口收起时外壳那条帧循环不跑，小窗是唯一
+		// 在画的表面，这一份不推就没人在推。
+		a.publishPlayerState()
 		return true
 	})
 }
@@ -206,15 +206,26 @@ func (a *App) MiniPlayer() {
 // miniBtn 是小窗控制条上的一枚图标按钮：无底色，hover 才亮。
 func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Style(hoverFill(theme.MediaHair))
 	btn.OnClick(func() {
 		on()
 	})
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	btn.Children(func() {
 		ui.Icon(ico).Style(s.FontSize(size), hoverInk(theme.MediaTextBody, theme.White))
+	})
+}
+
+// miniPlayBtn 是播放/暂停那一枚：图标、名字、动作都跟着播放状态换代。
+//
+// 元素换不了图标，只能按身份重建这一枚；键是「在不在播」，所以只在状态
+// 真的翻面时重建一次，不是每帧。
+func (a *App) miniPlayBtn(size float32) {
+	ui.DynamicOn(func() bool { return a.pl().playing.Get() }, func(playing bool) {
+		ico, label := iconPlay, "播放"
+		if playing {
+			ico, label = iconPause, "暂停"
+		}
+		a.miniBtn(ico, label, size, func() { a.setFocusPlaying(!playing) })
 	})
 }
 
@@ -224,7 +235,6 @@ func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 // （pipOn 为真、Mini 为空），照样没有可以重画的对象。
 func (a *App) invalidateWindows() {
 	if a.Win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.Win.Invalidate()
 	}
 	if a.Mini != nil && !a.Mini.IsDestroyed() {
