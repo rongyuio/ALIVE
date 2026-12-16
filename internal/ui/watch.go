@@ -505,46 +505,48 @@ func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 		return a.watchVolume(key)
 	}, func(volume float32) {
 		ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
-		a.iconBtnSized(iconVolumeMute, m.iconSize, m.iconHit, false,
-			"在墙上听 "+room.Name, func() {
-				a.watchActivate(room)
+			a.iconBtnSized(iconVolumeMute, m.iconSize, m.iconHit, false,
+				"在墙上听 "+room.Name, func() {
+					a.watchActivate(room)
+				})
+			hot := ui.Box().Style(style.Width(m.volumeW), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("音量 " + room.Name)
+			hot.OnScroll(func(ev ui.ScrollEvent) bool {
+				if ev.DY == 0 {
+					return false
+				}
+				// 滚轮走同一套 1% 取整，但只落在这一格自己的值上。
+				// watchWheelStep 返回的是音量增量（上滚为负、下滚为正，与播放页
+				// 的 `volume - dy*k` 同一套）；所以这里是「加增量」。以前写成
+				// `volume - watchWheelStep` 等于取负两次，上滚变小、下滚变大。
+				//
+				// 读的是**此刻**的值，不是建这一帧时抓到的 volume：一帧里可能积了
+				// 好几个滚轮事件，它们都从同一个快照起算的话，只有最后一个落地。
+				a.setTileVolume(room, a.watchVolume(key)+watchWheelStep(ev.DY))
+				return true
 			})
-		// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		hot := ui.Box().Style(style.Width(m.volumeW), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("音量 " + room.Name)
-		hot.OnScroll(func(ev ui.ScrollEvent) bool {
-			if ev.DY == 0 {
-				return false
-			}
-			// 滚轮走同一套 1% 取整，但只落在这一格自己的值上。
-			// watchWheelStep 返回的是音量增量（上滚为负、下滚为正，与播放页
-			// 的 `volume - dy*k` 同一套）；所以这里是「加增量」。以前写成
-			// `volume - watchWheelStep` 等于取负两次，上滚变小、下滚变大。
-			//
-			// 读的是**此刻**的值，不是建这一帧时抓到的 volume：一帧里可能积了
-			// 好几个滚轮事件，它们都从同一个快照起算的话，只有最后一个落地。
-			a.setTileVolume(room, a.watchVolume(key)+watchWheelStep(ev.DY))
-			return true
-		})
-		// 点哪儿就设到哪儿：按下事件里的 X 就是这个盒子里的坐标。
-		hot.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind != ui.PointerPress || ev.Button != 0 {
-				return
-			}
-			v := min(1, max(0, ev.X/m.volumeW))
-			a.setTileVolume(room, float32(math.Round(float64(v)*100))/100)
-		})
-		hot.Children(func() {
-			// TODO(mygo 1.0): .Width(m.volumeW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			track := ui.Box().Style(style.Width(m.volumeW), style.Height(4), style.Radius(999), style.Background(theme.MediaTrack))
-			track.Children(func() {
+			// 点哪儿就设到哪儿：按下事件里的 X 就是这个盒子里的坐标。
+			hot.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind != ui.PointerPress || ev.Button != 0 {
+					return
+				}
+				v := min(1, max(0, ev.X/m.volumeW))
+				a.setTileVolume(room, float32(math.Round(float64(v)*100))/100)
 			})
+			hot.Children(func() {
+				track := ui.Box().Style(style.Width(m.volumeW), style.Height(4), style.Radius(999), style.Background(theme.MediaTrack))
+				track.Children(func() {
+					// 暗一档的 accent：这格设了这个音量，但现在没在响。音量 0
+					// 时宽度就是 0，不用另外分支。
+					ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(m.volumeW*volume), style.Radius(999), style.Background(theme.Accent.Mix(style.Transparent, 0.45)))
+				})
+			})
+			if m.showPercent {
+				// 玻璃条是恒定暗面，不能用跟配色走的 TextSecondary：
+				// 浅色主题里那是深墨，数字直接消失。
+				ui.Textf("%d%%", int(volume*100+0.5)).
+					Style(style.FontSize(theme.TextXS), style.TextColor(theme.MediaTextDim), style.FontFeatures("tnum"), style.Width(36), style.TextAlign(style.End))
+			}
 		})
-		if m.showPercent {
-			// 玻璃条是恒定暗面，不能用跟配色走的 TextSecondary：
-			// 浅色主题里那是深墨，数字直接消失。
-			ui.Textf("%d%%", int(volume*100+0.5)).
-				Style(style.FontSize(theme.TextXS), style.TextColor(theme.MediaTextDim), style.FontFeatures("tnum"), style.Width(36), style.TextAlign(style.End))
-		}
 	})
 }
 
