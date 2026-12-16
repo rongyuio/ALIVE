@@ -661,11 +661,10 @@ var highContrast bool
 // SetHighContrast 开关高对比配色。只在主线程调用。
 func SetHighContrast(on bool) { highContrast = on }
 
-// current 是当前生效的配色；零值时按墨白·夜处理。
-var current = &Palettes[0]
-
-// Current 返回当前配色。
-func Current() *Palette { return current }
+// Current 返回当前生效（可能正在混合）的配色。
+//
+// 读的是 shown 信号：视图里调用会订阅它，配色一变就在同一帧跟上。
+func Current() *Palette { return shown.Get() }
 
 // legacyIDs 把旧版落盘的配色 ID 迁到新族。
 //
@@ -734,9 +733,8 @@ func Side(dark bool) []*Palette {
 	return out
 }
 
-// Apply 切换配色。
-//
-// 包级颜色变量在每帧开头被重写一次，所以 view 里读到的永远是当前配色；
+// Apply 按配色 ID 切换配色（带高对比替换）。生产路径是 internal/ui 的
+// tickTheme 直接调 Show，写过渡中的调色板；这里给测试和初始化用。
 // 只在主线程调用（view 是主线程，和绘制同线程）。
 func Apply(id string) {
 	p := Find(id)
@@ -756,28 +754,7 @@ func Apply(id string) {
 // Apply 用它；主题过渡的中间帧也用它——中间帧的 Palette 由 Blend 生成，
 // 不在 Palettes 里。只在主线程调用。
 func Show(p *Palette) {
-	current = p
-
-	BgPrimary, BgSecondary, BgTertiary = p.BgPrimary, p.BgSecondary, p.BgTertiary
-	BgElevated = p.BgElevated
-	FillQuaternary, FillTertiary = p.FillQuaternary, p.FillTertiary
-	SurfaceChrome = p.SurfaceChrome
-	FillSecondary, HoverBg = p.FillSecondary, p.HoverBg
-	TextPrimary, TextSecondary = p.TextPrimary, p.TextSecondary
-	TextTertiary, TextMeta = p.TextTertiary, p.TextMeta
-	Accent, AccentHover, AccentActive = p.Accent, p.AccentHover, p.AccentActive
-	AccentText, AccentInk = p.AccentText, p.AccentInk
-	AccentLine = p.AccentLine
-	AccentOnInk = p.AccentOnInk
-	AccentSoft, AccentSofter, AccentGlow = p.AccentSoft, p.AccentSofter, p.AccentGlow
-	Border, BorderStrong, Separator = p.Border, p.BorderStrong, p.Separator
-	BorderFunctional = p.BorderFunctional
-	StatusOffline = p.StatusOffline
-	StatusOnline, StatusOnlineInk, StatusOnlineLine = p.StatusOnline, p.StatusOnlineInk, p.StatusOnlineLine
-	Success, SuccessInk, SuccessLine = p.Success, p.SuccessInk, p.SuccessLine
-	Danger, DangerInk, DangerLine = p.Danger, p.DangerInk, p.DangerLine
-	TopLight = p.TopLight
-	ShadowPanel, ShadowModal, ShadowContact = p.ShadowPanel, p.ShadowModal, p.ShadowContact
+	shown.Set(p)
 }
 
 // Blend 返回 from 到 to 之间 t 处的调色板，颜色都在 Oklab 里混。

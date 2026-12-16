@@ -102,7 +102,7 @@ func measureChips(names []string, size, weight, padH, gap, maxW float32) rowBox 
 // 位置、宽度、透明度三样都用同一支弹簧过渡：换选中项时它们一起走，
 // 滑块是一块连续移动的材质，不是三处各跑各的动画。宽度为 0（越界）时它
 // 收回去而不是停在错的地方。
-func sliderAt(key string, box rowBox, index func() int, h, radius float32, bg s.Color) ui.Element {
+func sliderAt[B s.ColorValue](key string, box rowBox, index func() int, h, radius float32, bg B) ui.Element {
 	at := func() (float32, float32) { return box.at(index()) }
 	// ZIndex(-1)：绝对定位的兄弟本来画在所有流元素之上，滑块会把选中项
 	// 的文字整块盖住。压到流元素下面，它就是一块底色。

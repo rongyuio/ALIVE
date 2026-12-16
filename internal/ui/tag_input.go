@@ -20,7 +20,7 @@ import (
 // 每次改动同时写回切片和信号。
 func danmuTagInput(tags *[]string, label, placeholder string, onChange func()) ui.Element {
 	c := ui.Current()
-	// 读一次：胶囊尺寸按当前配色算，配色换了外壳整棵树会重建。
+	// 读一次：胶囊尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
 
 	// 词表的可观察副本：初值拷一份，改动时两边一起写。

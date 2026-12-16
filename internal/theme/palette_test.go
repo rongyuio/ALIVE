@@ -55,14 +55,14 @@ func TestApplyEveryPalette(t *testing.T) {
 			// 关键令牌：地面、卡片、正文、次级文字、强调色、危险色。
 			// 零值的 ui.Color 是完全透明，画出来等于没有。
 			tokens := map[string]s.Color{
-				"BgPrimary":     BgPrimary,
-				"BgSecondary":   BgSecondary,
-				"BgElevated":    BgElevated,
-				"TextPrimary":   TextPrimary,
-				"TextSecondary": TextSecondary,
-				"Accent":        Accent,
-				"AccentInk":     AccentInk,
-				"Danger":        Danger,
+				"BgPrimary":     BgPrimary(),
+				"BgSecondary":   BgSecondary(),
+				"BgElevated":    BgElevated(),
+				"TextPrimary":   TextPrimary(),
+				"TextSecondary": TextSecondary(),
+				"Accent":        Accent(),
+				"AccentInk":     AccentInk(),
+				"Danger":        Danger(),
 			}
 			for name, c := range tokens {
 				if c == (s.Color{}) {
@@ -81,7 +81,7 @@ func TestApplyUnknownIDFallsBack(t *testing.T) {
 	if got := Current(); got.ID != Palettes[0].ID {
 		t.Errorf("未知 ID 之后 Current().ID = %q，应退回 %q", got.ID, Palettes[0].ID)
 	}
-	if BgPrimary == (s.Color{}) {
+	if BgPrimary() == (s.Color{}) {
 		t.Error("未知 ID 退回首套配色后 BgPrimary 是零值")
 	}
 }

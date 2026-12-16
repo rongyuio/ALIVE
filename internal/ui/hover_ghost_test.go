@@ -62,20 +62,20 @@ func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 
 	tt.MoveTo(ui.Point{X: cx, Y: cy})
 	tt.Advance(400 * time.Millisecond)
-	if c := probeColor(tt, px, py); !isClose(c, theme.FillTertiary) {
+	if c := probeColor(tt, px, py); !isClose(c, theme.FillTertiary()) {
 		t.Fatalf("悬停时取样点 %d,%d 是 %v，应为 FillTertiary %v——取样点不在胶囊里，后面两条判据都是空的",
-			px, py, c, theme.FillTertiary)
+			px, py, c, theme.FillTertiary())
 	}
 
 	tt.Press(ui.Point{X: cx, Y: cy}, 0)
 	tt.Release(ui.Point{X: cx, Y: cy})
 	// 松手那一帧滑块还在 B站（弹簧下一帧才起动），此时斗鱼这一格就该没有底了。
-	if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary) {
+	if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary()) {
 		t.Errorf("点中斗鱼的那一帧，它自己还铺着 hover 底：滑块同时往这一格走，两层颜色叠在一起")
 	}
 	for _, d := range []time.Duration{16 * time.Millisecond, 48 * time.Millisecond, 120 * time.Millisecond, 260 * time.Millisecond} {
 		tt.Advance(d)
-		if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary) {
+		if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary()) {
 			t.Errorf("点中斗鱼 %v 后它仍是 hover 底 %v：淡出盖在滑块上", d, c)
 		}
 	}
@@ -119,7 +119,7 @@ func TestGroupTabHoverFillSettlesWhileSelected(t *testing.T) {
 	click(hot)
 	for _, d := range []time.Duration{0, 16 * time.Millisecond, 48 * time.Millisecond, 120 * time.Millisecond} {
 		tt.Advance(d)
-		if c := probeColor(tt, px, py); isClose(c, theme.FillQuaternary) {
+		if c := probeColor(tt, px, py); isClose(c, theme.FillQuaternary()) {
 			t.Errorf("换到「热门」%v 后，「手游」那格还留着 hover 底 %v：选中期间色值没跟上去", d, c)
 		}
 	}

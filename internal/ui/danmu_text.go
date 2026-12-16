@@ -167,7 +167,7 @@ func (s danmuSpans) setWeight(w int) {
 //
 // 取图在构建期完成，绘制回调里只画：回调可能被反复调用（纯重绘帧会复用它），
 // 在里面取图会变成每帧一次缓存查询，甚至触发加载。
-func (s danmuSpans) richText(fontSize float32, color style.Color) ui.Element {
+func (s danmuSpans) richText(fontSize float32, color func() style.Color) ui.Element {
 	// 1.0 里内联对象就是元素本身：把它摆到字中间，RichText 按行排版。
 	// 取图仍在构建期完成，绘制时只画。
 	el := ui.RichText(func() {

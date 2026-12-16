@@ -26,7 +26,7 @@ import (
 // 抹成 0，拖回来就变成红色、色相条跟着跳。见 TestColorPlaneKeepsHSVAtZeroValue。
 func danmuColorView(value *style.Color, onChange func()) ui.Element {
 	c := ui.Current()
-	// 读一次：颜色面板整套尺寸都按当前配色算，配色换了整棵树会重建。
+	// 读一次：尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
 
 	hsv := ui.NewSignal(rgbToHSV(*value))
@@ -249,7 +249,7 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 // colorChannel 是一条 20 高的色带滑杆。值放在信号里，滑杆自己收发。
 func colorChannel(value *ui.Signal[float64], hi float64, label string, paint func(*ui.Painter, ui.Rect)) ui.Element {
 	c := ui.Current()
-	// 读一次：尺寸按当前配色算，配色换了整棵树会重建。
+	// 读一次：尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
 	d := t.Space(5)
 
@@ -311,7 +311,7 @@ func colorChannel(value *ui.Signal[float64], hi float64, label string, paint fun
 
 func colorField(draft *ui.Signal[string], label string, commit func(string)) ui.Element {
 	c := ui.Current()
-	// 读一次：尺寸按当前配色算，配色换了整棵树会重建。
+	// 读一次：尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
 	weight := float32(1)
 	if label == "#" {

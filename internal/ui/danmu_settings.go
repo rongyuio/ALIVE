@@ -113,7 +113,7 @@ func danmuTVIconOn(badge *ui.SVG, on func() bool) ui.Element {
 	box.Children(func() {
 		ink := func() s.Color {
 			if on() {
-				return theme.Accent
+				return colorNow(theme.Accent)
 			}
 			return playerIcon
 		}
@@ -152,7 +152,7 @@ func (a *App) danmuColorWell(label string, color *s.Color, open *ui.Signal[bool]
 	c := ui.Current()
 	well := ui.Box().Style(s.Width(danmuWellW), s.Height(danmuWellH), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer)).Focusable().
 		Label(label).Role(ui.RoleColorWell)
-	// 读一次：棋盘格与描边的圆角按当前配色算，配色换了整棵树会重建。
+	// 读一次：棋盘格与描边的圆角按当前窗口主题的度量算。
 	inner := ui.Untrack(c.Theme).Radius / 2
 	well.Draw(func(p *ui.Painter, r ui.Rect) {
 		// 棋盘格垫底：描边色可能带 alpha，没有它看不出深浅。不透明的颜色
@@ -218,13 +218,15 @@ func (a *App) danmuSwitchRow(label string, on *ui.Signal[bool]) {
 		kw := 1.3 * kh
 		travel := w - 2*in - kw
 
-		off := t.Border.Mix(t.Text, 0.15)
 		sw := ui.SwitchBase(on).
 			Style(s.Width(w), s.Height(h), s.Radius(h/2), s.Cursor(s.CursorPointer),
-				s.Background(off),
-				// 打开时底色滑到强调色：颜色过渡由样式层做，0→1 的进度
-				// 不再由键控动画喂。
-				s.Checked(s.Background(t.Border.Mix(t.Accent, 1))),
+				s.Dynamic(func() s.Attr {
+					off := colorNow(theme.Border).Mix(colorNow(theme.TextPrimary), 0.15)
+					// 打开时底色滑到强调色：颜色过渡由样式层做，0→1 的进度
+					// 不再由键控动画喂。
+					onCol := colorNow(theme.Border).Mix(colorNow(theme.Accent), 1)
+					return s.Of(s.Background(off), s.Checked(s.Background(onCol)))
+				}),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseInOut}, Colors: true})).
 			Label(label)
 
@@ -283,7 +285,7 @@ func (a *App) danmuSwitchRow(label string, on *ui.Signal[bool]) {
 // 念不出 20px，方向键按了也没反应——和音量条当年那个坑是同一个。
 func (a *App) danmuSliderRow(label string, value func() string, v *ui.Signal[float64], lo, hi, step float64) {
 	c := ui.Current()
-	// 读一次：滑杆的尺寸按当前配色算，配色换了整棵树会重建。
+	// 读一次：滑杆的尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
 	row := ui.Column().
 		Style(s.Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH),

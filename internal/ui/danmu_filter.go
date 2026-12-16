@@ -32,7 +32,7 @@ func (a *App) danmuFilterButton() {
 		// 面板开着时图标是强调色：色值交给函数，跟着开关走。
 		ink := s.TextColor(func() s.Color {
 			if open.Get() {
-				return theme.Accent
+				return colorNow(theme.Accent)
 			}
 			return playerIcon
 		})

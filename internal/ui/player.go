@@ -774,10 +774,12 @@ func (a *App) playerControlsBody(m controlMetrics) {
 		}
 		// 外层阴影和内侧高光是同一条 s.Shadow 的两次取值：一条元素只有一份
 		// 阴影表，后写的补进同一张表里。
-		bar.Style(s.Shadow(
-			s.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong},
-			s.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.TopLight, Inset: true},
-		))
+		bar.Style(s.Shadow(func() []s.BoxShadow {
+			return []s.BoxShadow{
+				{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong},
+				{X: 0, Y: 0, Blur: 0, Spread: 1, Color: colorNow(theme.TopLight), Inset: true},
+			}
+		}))
 
 		bar.Children(func() {
 			// ------------------------------ 左：播放 / 刷新 / 音量
@@ -1184,7 +1186,7 @@ func (a *App) playerDropdownItem(opt string, value string, open *ui.Signal[bool]
 	// --player-accent-strong = color-mix(in srgb, accent 24%, transparent)
 	// 注意用 Alpha 而不是 Mix(Transparent)：后者逐通道插值，会把 RGB 一起
 	// 压到 24%，选中底色变成一块发黑的东西。
-	strong := theme.Accent.Alpha(0.24)
+	strong := func() s.Color { return colorNow(theme.Accent).Alpha(0.24) }
 
 	row := ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12, 8, 12), s.Gap(12), s.Radius(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label("选项:" + opt)
 	// 选中和悬停用同一块底，但都要过渡：瞬间跳会和面板的淡入不同步。
@@ -1202,7 +1204,7 @@ func (a *App) playerDropdownItem(opt string, value string, open *ui.Signal[bool]
 		}
 	})
 	row.Children(func() {
-		col := theme.MediaTextBody
+		col := func() s.Color { return theme.MediaTextBody }
 		if active {
 			col = theme.Accent
 		}
@@ -1258,7 +1260,7 @@ func (a *App) iconBtnSizedLive(ico func() *ui.SVG, size, hit float32, active fun
 	if active != nil {
 		ink = s.Of(s.TextColor(func() s.Color {
 			if active() {
-				return theme.Accent
+				return colorNow(theme.Accent)
 			}
 			return playerIcon
 		}), s.Hover(s.TextColor(playerIconOn)), inkFade())

@@ -118,10 +118,14 @@ func (a *App) authButtonBody(auth live.Authenticator, k authViewKey) {
 
 	// 浮层开着时按钮是实心一档，指针经过是浅一档；开着压过悬停。
 	open := a.ensureAuthOpen()
-	btn.Style(s.Background(s.Transparent),
-		s.Hover(s.Background(theme.FillTertiary)),
-		s.When(open, s.Background(theme.FillSecondary)),
-		inkFade())
+	btn.Style(s.Dynamic(func() s.Attr {
+		return s.Of(
+			s.Background(s.Transparent),
+			s.Hover(s.Background(colorNow(theme.FillTertiary))),
+			s.When(open, s.Background(colorNow(theme.FillSecondary))),
+			inkFade(),
+		)
+	}))
 
 	btn.OnClick(func() {
 		next := !open.Peek()
@@ -153,10 +157,12 @@ func (a *App) authButtonBody(auth live.Authenticator, k authViewKey) {
 		// 阴影是 --shadow-lg：0 38px 72px -30px 的投影 + 一层 6/16 的接触阴影。
 		panel.Style(s.MinWidth(authPanelW), s.Padding(14), s.Radius(theme.RadiusXL),
 			s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border),
-			s.Shadow(
-				s.BoxShadow{Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal},
-				s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowContact},
-			)).
+			s.Shadow(func() []s.BoxShadow {
+				return []s.BoxShadow{
+					{Y: 38, Blur: 72, Spread: -30, Color: colorNow(theme.ShadowModal)},
+					{Y: 6, Blur: 16, Color: colorNow(theme.ShadowContact)},
+				}
+			})).
 			Label("登录浮层")
 		if k.loggedIn {
 			a.authAccountPanel(auth, st)

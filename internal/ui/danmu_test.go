@@ -222,7 +222,7 @@ func TestDanmuImageDoesNotCoverText(t *testing.T) {
 // 运气，不是这一层的不变量。任何新平台/新字段一透传原始字符串就是必崩，
 // 而且崩在构建路径上，整窗挂掉。
 func TestDanmuColorRejectsGarbage(t *testing.T) {
-	fallback := theme.TextPrimary
+	fallback := theme.TextPrimary()
 	for _, bad := range []string{"#GGGGGG", "red", "1", "#12345", "#1234567", "rgb(1,2,3)"} {
 		t.Run(bad, func(t *testing.T) {
 			defer func() {

@@ -114,7 +114,7 @@ func TestIslandCancelKeepsRest(t *testing.T) {
 
 // 「查看全部分区」是空态里的主入口，常态是品牌色。
 func TestEmptyClearButtonKeepsAccentRest(t *testing.T) {
-	assertRestColor(t, theme.Accent, func(el ui.Element) {
+	assertRestColor(t, theme.Accent(), func(el ui.Element) {
 		el.Style(hoverFillRest(theme.Accent, theme.AccentHover))
 	})
 }
@@ -123,7 +123,7 @@ func TestEmptyClearButtonKeepsAccentRest(t *testing.T) {
 func TestRetryAndLogoutKeepFillRest(t *testing.T) {
 	for _, name := range []string{"重试", "退出登录"} {
 		t.Run(name, func(t *testing.T) {
-			assertRestColor(t, theme.FillTertiary, func(el ui.Element) {
+			assertRestColor(t, theme.FillTertiary(), func(el ui.Element) {
 				el.Style(hoverFillRest(theme.FillTertiary, theme.FillSecondary))
 			})
 		})
@@ -149,8 +149,8 @@ func TestSyncPrimaryButtonSameInBothStates(t *testing.T) {
 // 选中态用 hoverFillRestOn 的「enabled=false ⇒ 永远是 rest」形态。
 func TestSelectedResultRowKeepsBackground(t *testing.T) {
 	draw := func(active bool) [3]uint8 {
-		return restPixelOver(t, theme.BgElevated, func(el ui.Element) {
-			rest := s.Transparent
+		return restPixelOver(t, theme.BgElevated(), func(el ui.Element) {
+			rest := func() s.Color { return s.Transparent }
 			if active {
 				rest = theme.FillQuaternary
 			}
@@ -163,12 +163,12 @@ func TestSelectedResultRowKeepsBackground(t *testing.T) {
 	if sel == unsel {
 		t.Fatal("选中和未选中的行像素完全相同：选中底色没画出来")
 	}
-	want := blend(theme.FillQuaternary, theme.BgElevated)
+	want := blend(theme.FillQuaternary(), theme.BgElevated())
 	if sel != want {
 		t.Errorf("选中行是 %v，应为 FillQuaternary 合成后 %v", sel, want)
 	}
-	if unsel != blend(s.Transparent, theme.BgElevated) {
-		t.Errorf("未选中行是 %v，应为面板底色 %v", unsel, blend(s.Transparent, theme.BgElevated))
+	if unsel != blend(s.Transparent, theme.BgElevated()) {
+		t.Errorf("未选中行是 %v，应为面板底色 %v", unsel, blend(s.Transparent, theme.BgElevated()))
 	}
 }
 
@@ -227,7 +227,7 @@ func TestWatchEmptyButtonKeepsBase(t *testing.T) {
 		t.Fatal("找不到空墙按钮")
 	}
 	r, g, b := pixelAt(tt.Image(), int(btn.X+btn.W/2), int(btn.Y+4))
-	want := theme.FillTertiary
+	want := theme.FillTertiary()
 	if r != want.R || g != want.G || b != want.B {
 		t.Errorf("空墙按钮底色 %d,%d,%d，应为 FillTertiary %d,%d,%d（抹成透明就是窗口底色）",
 			r, g, b, want.R, want.G, want.B)

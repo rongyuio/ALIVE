@@ -23,7 +23,9 @@ func spinner(size float32) ui.Element {
 const spinPeriod = 1400 * time.Millisecond
 
 // spinnerTint 是指定弧色的圆环，用于需要更安静的地方（比如封面占位）。
-func spinnerTint(size float32, base s.Color) ui.Element {
+//
+// base 可以是常量也可以是主题色令牌（读配色的函数）。
+func spinnerTint[B s.ColorValue](size float32, base B) ui.Element {
 	c := ui.Current()
 	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress).Range(0, 1, -1)
 	// ui.Loop 在视图建一次，之后每帧由它自己推进；0→1 就是一圈的进度。
@@ -41,7 +43,7 @@ func spinnerTint(size float32, base s.Color) ui.Element {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		var track ui.Path
 		track.Circle(cx, cy, rad)
-		p.StrokePath(&track, stroke, theme.Border)
+		p.StrokePath(&track, stroke, colorNow(theme.Border))
 
 		// Peek：Draw 不是绑定，每帧画完自己再要下一帧。
 		start := float32(-math.Pi/2) + spin.Peek()*2*math.Pi
@@ -50,7 +52,7 @@ func spinnerTint(size float32, base s.Color) ui.Element {
 		}
 		var arc ui.Path
 		arcTo(&arc, cx, cy, rad, float64(start), math.Pi/2)
-		p.StrokePath(&arc, stroke, base)
+		p.StrokePath(&arc, stroke, colorNow(base))
 		// 相位只在这里读：Draw 不是绑定，读一个 Animated 不会自己重画。
 		// 每帧画完再要下一帧，环才真的转起来（减动效下相位是定的，不要）。
 		if !reduce {

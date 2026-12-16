@@ -219,7 +219,7 @@ type App struct {
 	islandW *ui.Animated
 	// 下面这几枚是普通字段的可观察投影，见 projection.go。
 	// 视图只建一次，字段一变就得有人把它们搬到信号里。
-	shellKeySig    *ui.Signal[shellKey]      // 外壳整棵树的身份（配色 + 辅助设置）
+	shellKeySig    *ui.Signal[shellKey]      // 外壳整棵树的身份（系统辅助设置）
 	selSig         *ui.Signal[uiSel]         // 选中项（tab / 分区 / 筛选 / 页签）
 	catVer         *ui.Signal[int64]         // 分区树代次
 	catTreeSig     uint64                    // 上一帧核对过的分区表指纹
@@ -258,6 +258,14 @@ type App struct {
 	// systemDark 是最近一帧读到的系统外观，供「跟随系统」按钮当场使用，
 	// 不用等下一帧重新读窗口主题。
 	systemDark bool
+	// 配色过渡的状态（见 theme_transition.go 的 tickTheme）：从哪套混过来、
+	// 目标是哪套、起点时刻、是否正在过渡，以及上次核对过的高对比开关。
+	themeFrom     *theme.Palette
+	themeTo       *theme.Palette
+	themeTargetID string
+	themeHC       bool
+	themeActive   bool
+	themeStart    time.Time
 
 	// 登录：顶栏右上角的头像入口。
 	//
@@ -652,14 +660,13 @@ func (a *App) currentAuth() live.Authenticator {
 // feTurbulence 平铺、opacity 5%，原生侧暂时省掉（视觉上几乎不可见，
 // 而且每帧重绘一张噪点纹理不划算）。
 func (a *App) Shell() {
-	// 外壳整棵树按「配色 + 系统辅助设置」换代。颜色令牌（theme.BgPrimary 这些）
-	// 是构建期读的常量，1.0 的视图又只建一次：不换代的话，换配色只是把包级
-	// 变量改了，屏幕上什么都不动；玻璃、脉冲环、动效开关同理，全都只有构建
-	// 期那一次机会。
+	// 外壳整棵树按「系统辅助设置」换代：玻璃、脉冲环、动效开关这些只有
+	// 构建期那一次机会，只能变一代就重来一棵树。键由 tickShell 每帧投影
+	// （见 projection.go 的 publishShellKey）。
 	//
-	// 键由 tickShell 每帧投影（见 projection.go 的 publishShellKey），换一次
-	// 配色只重来一遍树，不是每帧。重来会丢掉这一棵里的一次性状态（列表滚动
-	// 位置、焦点）——换配色时归位，和「换一屏内容」是同一件事。
+	// 配色不在这里：颜色令牌是读 shown 信号的函数（internal/theme），
+	// tickTheme 每帧推进过渡，抓过令牌的样式在同一帧换色，不重建树——
+	// 列表滚动位置、焦点都不动。
 	ui.DynamicOn(func() shellKey { return a.ensureShellKey().Get() }, func(shellKey) {
 		a.shellBody()
 	})
@@ -692,9 +699,9 @@ func (a *App) shellBody() {
 
 	// 系统外观要在 SetTheme 之前读：SetTheme 之后 Context 返回的是我们这套
 	// 配色，就再也看不到系统是深色还是浅色了。
-	a.syncThemeMode(ui.Untrack(c.Theme).Dark)
-	// 根元素先建出来，颜色按当前配色给：换配色是换代重建，这一行每建一次
-	// 都读到当时那套令牌。
+	a.syncThemeMode(a.systemDarkNow())
+	// 根元素先建出来；配色在 applyTheme 里按当前目标直接写上（首帧直切），
+	// 之后 tickShell 的 tickTheme 每帧推进过渡。
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 	a.applyTheme()
 	c.SetTheme(theme.Theme())
@@ -906,20 +913,18 @@ func (a *App) retryLive() {
 // 尺寸与配色：padding 10 14、圆角 12、background color-mix(danger 8%, bg-secondary)，
 // 右侧一枚 30 高的重试按钮。
 func (a *App) errorBar(text string, onRetry func()) {
-	c := ui.Current()
-	ui.Row().Style(s.Padding(10, 14, 10, 14)).Style(s.Gap(12)).Style(s.Radius(theme.RadiusMD)).Style(s.Align(s.Center)).Style(s.Background(theme.BgSecondary.Mix(theme.Danger, 0.08))).
+	ui.Row().Style(s.Padding(10, 14, 10, 14)).Style(s.Gap(12)).Style(s.Radius(theme.RadiusMD)).Style(s.Align(s.Center)).Style(s.Background(func() s.Color { return colorNow(theme.BgSecondary).Mix(colorNow(theme.Danger), 0.08) })).
 		Children(func() {
 			ui.Text(text).Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextPrimary)).Style(s.Grow(1))
-			t := ui.Untrack(c.Theme)
 			// 底色的三态交给样式层：常态透明，指针经过是 SurfaceHover，
 			// 按下是 SurfacePressed，不再每帧问元素"现在什么样"。
 			retry := ui.Row().
 				Style(s.Height(30), s.Padding(0, 14, 0, 14), s.Gap(6), s.Radius(theme.RadiusFull),
 					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-					s.BorderWidth(1), s.BorderColor(t.Border)).
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
 				Style(s.Background(s.Transparent),
-					s.Hover(s.Background(t.SurfaceHover)),
-					s.Pressed(s.Background(t.SurfacePressed)),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+					s.Pressed(s.Background(s.Palette.SurfacePressed)),
 					inkFade()).
 				Label("重试")
 			if onRetry != nil {
@@ -1270,7 +1275,6 @@ func (a *App) gridFooter(view gridView, n int, avail float32) {
 // emptyGrid 是列表的空态：标题 + 提示 + 按钮。文案里的平台和按钮动作
 // 都跟着调用方的分区走，订阅分区不提供只属于首页的「查看全部分区」。
 func (a *App) emptyGrid(view gridView, platform string) {
-	c := ui.Current()
 	hint := "换个分区看看，或者稍后重试。"
 	if a.LiveMode {
 		if _, ok := live.ProviderFor(live.Platform(platform)); !ok {
@@ -1285,14 +1289,13 @@ func (a *App) emptyGrid(view gridView, platform string) {
 				// 品牌色底走 hoverSurfaceRest：先 Background(Accent) 再
 				// Background(hoverSurface(...)) 会把常态抹成透明，
 				// 这颗主按钮就只剩一行深色字浮在背景上。
-				t := ui.Untrack(c.Theme)
 				clear := ui.Row().
 					Style(s.Height(34), s.Padding(0, 16, 0, 16), s.Gap(6), s.Radius(theme.RadiusFull),
 						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 						s.BorderWidth(1)).
-					Style(s.Background(t.Accent), s.BorderColor(t.Accent),
-						s.Hover(s.Background(t.AccentHover), s.BorderColor(t.AccentHover)),
-						s.Pressed(s.Background(t.AccentPressed), s.BorderColor(t.AccentPressed)),
+					Style(s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent),
+						s.Hover(s.Background(s.Palette.AccentHover), s.BorderColor(s.Palette.AccentHover)),
+						s.Pressed(s.Background(s.Palette.AccentPressed), s.BorderColor(s.Palette.AccentPressed)),
 						inkFade()).
 					Label("查看全部分区")
 				// 换到「全部」是换了一份列表：必须重新取。
@@ -1302,15 +1305,20 @@ func (a *App) emptyGrid(view gridView, platform string) {
 				})
 			}
 
-			rt := ui.Untrack(c.Theme)
 			retry := ui.Row().
 				Style(s.Height(34), s.Padding(0, 16, 0, 16), s.Gap(6), s.Radius(theme.RadiusFull),
 					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-					s.BorderWidth(1), s.BorderColor(rt.Border)).
-				Style(s.Background(rt.Background.Mix(rt.Text, .08)),
-					s.Hover(s.Background(rt.Background.Mix(rt.Text, .12))),
-					s.Pressed(s.Background(rt.Background.Mix(rt.Text, .18))),
-					inkFade()).
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
+				Style(s.Dynamic(func() s.Attr {
+					bg := colorNow(theme.BgPrimary)
+					ink := colorNow(theme.TextPrimary)
+					return s.Of(
+						s.Background(bg.Mix(ink, .08)),
+						s.Hover(s.Background(bg.Mix(ink, .12))),
+						s.Pressed(s.Background(bg.Mix(ink, .18))),
+					)
+				})).
+				Style(inkFade()).
 				Label("重试")
 			if view.retry != nil {
 				retry.OnClick(view.retry)
@@ -1489,17 +1497,16 @@ func toastIcon(tone string) *ui.SVG {
 	return iconInfo
 }
 
-// toastIconColor 是图标颜色，用主题的状态色。
+// toastIconColor 是图标颜色，用主题的状态色。返回 theme 令牌，配色变了
+// 当场跟随。
 func toastIconColor(tone string) s.Color {
-	// 读一次：图标颜色只跟这枚图标自己的语义走，配色换了整棵树会重建。
-	t := ui.Untrack(ui.Current().Theme)
 	switch tone {
 	case toastSuccess:
-		return t.Success
+		return s.Palette.Success
 	case toastError:
-		return t.Danger
+		return s.Palette.Danger
 	}
-	return t.Accent
+	return s.Palette.Accent
 }
 
 // toastViewport 画窗口角上的通知。
@@ -1529,16 +1536,15 @@ func (a *App) toastViewport() {
 		}))
 		viewport.Style(s.Gap(t.Space(2)))
 	}, func(parts ui.ToastParts) {
-		// 每条通知都按当前配色画：换配色时这棵子树跟着外壳一起重建。
 		t := ui.Untrack(ui.Current().Theme)
 		padY := t.Space(3)
 		parts.Root.
 			Style(s.Width(s.Fill), s.Overflow(s.Clip),
 				s.Padding(padY, t.Space(2), padY, t.Space(4)), s.Radius(t.Radius*1.5),
-				s.TextColor(t.Text), s.BorderWidth(1), s.BorderColor(t.Border),
+				s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 				s.Shadow(s.BoxShadow{Y: t.Space(1), Blur: t.Space(4), Color: s.RGBA(0, 0, 0, .14)}),
 				ui.Animate(&ui.Transition{Animation: ui.Snappy, Colors: true, Size: true})).
-			Material(glass.Glass{Tint: t.Background.Alpha(.92)})
+			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)})
 		parts.Root.Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(t.Space(3))).Children(func() {
 				ui.Icon(toastIcon(parts.Type)).
@@ -1549,14 +1555,15 @@ func (a *App) toastViewport() {
 				if parts.Action != "" {
 					act := parts.ActionButton().
 						Style(s.Padding(t.Space(1.5), t.Space(3.5)), s.Shrink(0), s.Radius(t.Radius),
-							s.Background(t.Background.Mix(t.Text, .08)), s.TextColor(t.Text),
-							s.BorderWidth(1), s.BorderColor(t.Border))
+							s.Background(func() s.Color { return colorNow(theme.BgPrimary).Mix(colorNow(theme.TextPrimary), .08) }),
+							s.TextColor(s.Palette.Text),
+							s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 					act.Children(func() { ui.Text(parts.Action).Style(s.SingleLine(true)) })
 				}
 				size := t.Space(6)
 				close := parts.CloseButton().
 					Label("关闭").
-					Style(s.Width(size), s.Height(size), s.Padding(0), s.Shrink(0), s.TextColor(t.TextMuted))
+					Style(s.Width(size), s.Height(size), s.Padding(0), s.Shrink(0), s.TextColor(s.Palette.TextMuted))
 				close.Children(func() {
 					ui.Icon(iconX).Style(s.Width(t.Rem(.875)), s.Height(t.Rem(.875)))
 				})
@@ -1811,19 +1818,34 @@ func (a *App) platformTabs(tabW float32) {
 					// 用 FillTertiary，两种底各自的字色本来就定义好了。再压一层
 					// 投影说明它离开了原位，不用 Scale（会让文字重新栅格化，见
 					// press.go 那段）。
-					tab.Style(s.When(dragging.Get, s.Shadow(
-						s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowPanel},
-						s.BoxShadow{Y: 2, Blur: 6, Color: theme.ShadowContact},
-					)))
+					tab.Style(s.Dynamic(func() s.Attr {
+						if !dragging.Get() {
+							return s.Attr{}
+						}
+						return s.Shadow(
+							s.BoxShadow{Y: 6, Blur: 16, Color: colorNow(theme.ShadowPanel)},
+							s.BoxShadow{Y: 2, Blur: 6, Color: colorNow(theme.ShadowContact)},
+						)
+					}))
 					// 两条条件互斥，各读一次信号：选中态在拖动的这两帧里也可能
 					// 刚刚换了人，写成建视图期的分支就会给错底。
-					tab.Style(
-						s.When(func() bool { return dragging.Get() && isSel() }, s.Background(theme.Accent)),
-						s.When(func() bool { return dragging.Get() && !isSel() }, s.Background(theme.FillTertiary)),
-					)
+					tab.Style(s.Dynamic(func() s.Attr {
+						if !dragging.Get() {
+							return s.Attr{}
+						}
+						if isSel() {
+							return s.Background(colorNow(theme.Accent))
+						}
+						return s.Background(colorNow(theme.FillTertiary))
+					}))
 					// 拖到谁身上谁描一圈内边，落位前就看得见目标。
-					tab.Style(s.When(over.Get, s.Shadow(s.BoxShadow{
-						Spread: 1, Color: theme.Accent.Mix(s.Transparent, 0.35), Inset: true})))
+					tab.Style(s.Dynamic(func() s.Attr {
+						if over.Get() {
+							return s.Shadow(s.BoxShadow{
+								Spread: 1, Color: colorNow(theme.Accent).Mix(s.Transparent, 0.35), Inset: true})
+						}
+						return s.Attr{}
+					}))
 					// 字色与字重读同一枚信号：选中是压过悬停的强调色，其余常态
 					// 次级、指针经过提亮一档。写成布尔的话，点中的那一格字色会
 					// 停在旧的那一档，而滑块已经滑过来了。
@@ -1897,18 +1919,22 @@ func (a *App) caption(ico *ui.SVG, w float32, label string, danger bool, on func
 	h := chromeH
 	// 关闭键悬停是红，其余是浅底；按下再深一档。三态都交给样式层，
 	// 按下遮罩那层也由 s.Pressed 直接盖在按钮上，不再另建一个元素。
-	hoverBg, pressBg := theme.FillTertiary, theme.FillSecondary
 	ink, hoverInkCol := theme.TextSecondary, theme.TextPrimary
 	if danger {
-		hoverBg, pressBg = theme.MediaDangerInk, theme.MediaDangerInk
-		hoverInkCol = theme.White
+		hoverInkCol = func() s.Color { return theme.White }
 	}
 	btn := ui.Box().
 		Style(s.Width(w), s.Height(h), s.Radius(theme.RadiusFull),
 			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Style(s.Background(s.Transparent),
-			s.Hover(s.Background(hoverBg)),
-			s.Pressed(s.Background(pressBg)),
+			s.Dynamic(func() s.Attr {
+				hoverBg, pressBg := colorNow(theme.FillTertiary), colorNow(theme.FillSecondary)
+				if danger {
+					hoverBg = colorNow(theme.MediaDangerInk)
+					pressBg = hoverBg
+				}
+				return s.Of(s.Hover(s.Background(hoverBg)), s.Pressed(s.Background(pressBg)))
+			}),
 			inkFade()).
 		Label(label)
 	btn.OnClick(on)
@@ -1921,6 +1947,9 @@ func (a *App) caption(ico *ui.SVG, w float32, label string, danger bool, on func
 // 以及后台写盘失败那一次提醒。1.0 里它由 Shell 挂的 ui.OnFrame 驱动，
 // 不再是"视图重建时顺手跑"。
 func (a *App) tickShell() {
+	// 配色过渡每帧推进一次：目标变了起 190ms EaseOut 交叉淡入，停稳后不再
+	// 碰令牌，也不再 SetTheme。
+	a.tickTheme()
 	// 进出播放页、离开墙的一次性收尾：以前它们挨着构建跑，1.0 里这一层就是
 	// 「构建之前」——OnFrame 在每帧布局之前跑，而且这里是处理函数的角色，
 	// 清拖拽状态、写信号都不用再绕。
@@ -1969,7 +1998,7 @@ func (a *App) tickShell() {
 	a.pollCategoryTree()
 	a.pollWatchRooms()
 	a.syncCategoryQuery()
-	// 外壳的身份（配色 + 系统辅助设置）每帧核对一次：变了就换一棵树。
+	// 外壳的身份（系统辅助设置）每帧核对一次：变了就换一棵树。
 	a.publishShellKey()
 	// 内容列表与两份加载档位同样每帧投影一次：房间、关注、订阅的写口撒在
 	// 后台回包和缓存命中里，网格只建一次，不投影就永远停在第一帧。

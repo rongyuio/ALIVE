@@ -281,17 +281,17 @@ func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected f
 			// 当前这一家：实底。选中 chip 里用强调字 + 强调底，
 			// 其余用次级底 + 主文字。
 			if selected() {
-				return style.Of(style.Background(theme.AccentText), style.TextColor(theme.Accent))
+				return style.Of(style.Background(colorNow(theme.AccentText)), style.TextColor(colorNow(theme.Accent)))
 			}
-			return style.Of(style.Background(theme.FillSecondary), style.TextColor(theme.TextPrimary))
+			return style.Of(style.Background(colorNow(theme.FillSecondary)), style.TextColor(colorNow(theme.TextPrimary)))
 		case selected():
 			// 选中 chip 里的胶囊：常态就是强调字，指针经过反过来用强调底。
-			return style.Of(style.Background(style.Transparent), style.TextColor(theme.AccentText),
-				style.Hover(style.Background(theme.AccentText), style.TextColor(theme.Accent)),
+			return style.Of(style.Background(style.Transparent), style.TextColor(colorNow(theme.AccentText)),
+				style.Hover(style.Background(colorNow(theme.AccentText)), style.TextColor(colorNow(theme.Accent))),
 				inkFade())
 		}
-		return style.Of(style.Background(style.Transparent), style.TextColor(theme.TextTertiary),
-			style.Hover(style.Background(theme.FillSecondary), style.TextColor(theme.TextPrimary)),
+		return style.Of(style.Background(style.Transparent), style.TextColor(colorNow(theme.TextTertiary)),
+			style.Hover(style.Background(colorNow(theme.FillSecondary)), style.TextColor(colorNow(theme.TextPrimary))),
 			inkFade())
 	}))
 	// 放大走样式过渡：原点在中心，指针进来才变大。

@@ -25,9 +25,14 @@ func (a *App) paletteButton() {
 	btn := ui.Box().
 		Style(s.Width(chromeH), s.Height(chromeH), s.Radius(theme.RadiusFull),
 			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
-		Style(s.Background(s.Transparent),
-			s.Hover(s.Background(theme.FillTertiary)),
-			s.When(open.Get, s.Background(theme.FillTertiary))).
+		Style(s.Dynamic(func() s.Attr {
+			ft := colorNow(theme.FillTertiary)
+			return s.Of(
+				s.Background(s.Transparent),
+				s.Hover(s.Background(ft)),
+				s.When(open.Get, s.Background(ft)),
+			)
+		})).
 		Style(inkFade()).
 		Label("配色面板")
 	btn.OnClick(func() { a.paletteFlag().Toggle() })
@@ -35,7 +40,12 @@ func (a *App) paletteButton() {
 		ui.Icon(iconPalette).
 			Style(s.FontSize(18)).
 			Style(hoverInk(theme.TextSecondary, theme.TextPrimary)).
-			Style(s.When(open.Get, s.TextColor(theme.TextPrimary)))
+			Style(s.Dynamic(func() s.Attr {
+				if open.Get() {
+					return s.TextColor(colorNow(theme.TextPrimary))
+				}
+				return s.Attr{}
+			}))
 
 		// 小色点：用 1.5px 的地面色描边充当 box-shadow 的那圈隔离
 		ui.Box().Style(s.Position(s.Absolute), s.Right(9), s.Bottom(8), s.Width(6), s.Height(6), s.Radius(theme.RadiusFull), s.Background(theme.Accent), s.BorderWidth(1.5), s.BorderColor(theme.BgPrimary))
@@ -44,10 +54,12 @@ func (a *App) paletteButton() {
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		panel.Style(s.Width(palettePanelW), s.Padding(12), s.Radius(theme.RadiusXL),
 			s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border),
-			s.Shadow(
-				s.BoxShadow{Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal},
-				s.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowContact},
-			)).
+			s.Shadow(func() []s.BoxShadow {
+				return []s.BoxShadow{
+					{Y: 38, Blur: 72, Spread: -30, Color: colorNow(theme.ShadowModal)},
+					{Y: 6, Blur: 16, Color: colorNow(theme.ShadowContact)},
+				}
+			})).
 			Label("配色浮层")
 		a.palettePanel()
 	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 10})
@@ -111,8 +123,6 @@ func (a *App) syncThemeMode(systemDark bool) {
 // 布局：352 宽、两列、每格上方一条三色预览带，
 // 下面写配色名和明暗；选中项用强调色描边 + 右上角一枚勾。
 func (a *App) palettePanel() {
-	dark := theme.Current().Dark
-
 	ui.Column().Style(s.Gap(10)).Children(func() {
 		// ---- 标题行：左边标题，右边夜 / 日 / 跟随系统
 		ui.Row().Style(s.Padding(2, 4, 8, 4), s.Align(s.Center)).Children(func() {
@@ -122,10 +132,13 @@ func (a *App) palettePanel() {
 		})
 
 		// ---- 两列配色格：只列当前这一侧的三套，日夜由上面的按钮决定
+		// 夜间 / 日间在面板开着时切换，这半边要跟着换（配色变了不重建外壳）。
 		ui.Box().Style(s.Width(palettePanelW-24), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(6)).Children(func() {
-			for _, p := range theme.Side(dark) {
-				a.paletteItem(p)
-			}
+			ui.DynamicOn(func() bool { return theme.Current().Dark }, func(dark bool) {
+				for _, p := range theme.Side(dark) {
+					a.paletteItem(p)
+				}
+			})
 		})
 	})
 }

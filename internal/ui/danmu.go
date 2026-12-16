@@ -155,17 +155,27 @@ func danmuHeightEstimate(d danmuLine, font float32) float32 {
 // 飞屏还行，面板在浅色主题下会变成白字压白底。所以白一律换算成 fallback——
 // 飞屏传设置里的字色，面板传主题正文色。
 func danmuColor(d danmuLine, colorful bool, fallback s.Color) s.Color {
+	if c, ok := danmuHexColor(d, colorful); ok {
+		return c
+	}
+	return fallback
+}
+
+// danmuHexColor 返回平台下发的正文色（彩色弹幕开着、不是默认白、合法十六进制），
+// 以及它是否适用。
+//
+// s.Hex 遇到坏值会 panic，而 d.Color 是平台下发的原始字符串。现在四个
+// 平台都把它规整成 #RRGGBB，所以打不崩；但那是"上游替你校验"的运气，
+// 不是这一层的不变量。任何新平台/新字段一透传原始字符串就是必崩。
+// 同一个仓里 SC 背景色早就先过 validHexRGB 了（danmu_panel.go）。
+func danmuHexColor(d danmuLine, colorful bool) (s.Color, bool) {
 	if !colorful || d.Color == "" || strings.EqualFold(d.Color, "#ffffff") {
-		return fallback
+		return s.Color{}, false
 	}
-	// s.Hex 遇到坏值会 panic，而 d.Color 是平台下发的原始字符串。现在四个
-	// 平台都把它规整成 #RRGGBB，所以打不崩；但那是"上游替你校验"的运气，
-	// 不是这一层的不变量。任何新平台/新字段一透传原始字符串就是必崩。
-	// 同一个仓里 SC 背景色早就先过 validHexRGB 了（danmu_panel.go）。
 	if !validHexRGB(d.Color) {
-		return fallback
+		return s.Color{}, false
 	}
-	return theme.HexColor(d.Color)
+	return theme.HexColor(d.Color), true
 }
 
 // danmuStickerScale 是纯图弹幕（房间表情、收藏集表情贴纸）相对字号的倍率。
@@ -640,7 +650,7 @@ func (a *App) drawDanmu() {
 			if rs.hasEmote {
 				// 表情和文字在同一行里混排：走 RichText，表情画在内联对象上。
 				// 描边和纯文本时一样保留，飘在画面上要压得住背景。
-				rs.richText(a.DanmuFont, fg).Style(s.FontWeight(s.Weight(danmuFlyWeight)), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
+				rs.richText(a.DanmuFont, func() s.Color { return fg }).Style(s.FontWeight(s.Weight(danmuFlyWeight)), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				continue
 			}
 

@@ -137,7 +137,9 @@ func (a *App) watchTile(room Streamer, r watch.Rect) {
 		// 上报状态、不改外观（Selected 会把格子染成强调色）。
 		Role(ui.RoleListItem).AccessSelected(active).
 		Label(watchTileLabel(room))
-	tile.Style(style.Shadow(style.BoxShadow{Y: 1, Color: theme.TopLight, Inset: true}))
+	tile.Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{Y: 1, Color: colorNow(theme.TopLight), Inset: true}
+	}))
 	// 底栏的显隐：指针与键盘焦点各写一枚信号，读的地方只有一处。
 	shown := ui.NewSignal(false)
 	tile.OnHover(func(in bool) { shown.Set(in) })
@@ -258,7 +260,7 @@ func (a *App) watchDropZone(r watch.Rect, n int, over bool) {
 	if over {
 		alpha = 0.34
 	}
-	zone := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Background(theme.Accent.Mix(style.Transparent, alpha))).
+	zone := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Background(func() style.Color { return colorNow(theme.Accent).Mix(style.Transparent, alpha) })).
 		Label(fmt.Sprintf("第 %d 格", n)).
 		IgnoreInput(true)
 	zone.Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -367,7 +369,9 @@ func (a *App) watchControlBar(room Streamer, active bool, w float32) {
 	} else {
 		bar.Material(glass.Glass{Style: glass.Regular, Tint: playerBarBg})
 	}
-	bar.Style(style.Shadow(style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: theme.TopLight, Inset: true}))
+	bar.Style(style.Shadow(style.BoxShadow{X: 0, Y: 18, Blur: 44, Spread: -20, Color: theme.MediaShadowStrong})).Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: colorNow(theme.TopLight), Inset: true}
+	}))
 
 	bar.Children(func() {
 		// 左：播放 / 重新加载 / 音量（音量带滑条和百分比）。
@@ -537,7 +541,7 @@ func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 				track.Children(func() {
 					// 暗一档的 accent：这格设了这个音量，但现在没在响。音量 0
 					// 时宽度就是 0，不用另外分支。
-					ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(m.volumeW*volume), style.Radius(999), style.Background(theme.Accent.Mix(style.Transparent, 0.45)))
+					ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(m.volumeW*volume), style.Radius(999), style.Background(func() style.Color { return colorNow(theme.Accent).Mix(style.Transparent, 0.45) }))
 				})
 			})
 			if m.showPercent {
@@ -551,16 +555,16 @@ func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 }
 
 // platformBrand 是平台胶囊的底色；认不出来的平台退到中性填充。
-func platformBrand(id string) style.Color {
+func platformBrand(id string) func() style.Color {
 	switch id {
 	case "bilibili":
-		return theme.BrandBilibili
+		return func() style.Color { return theme.BrandBilibili }
 	case "douyu":
-		return theme.BrandDouyu
+		return func() style.Color { return theme.BrandDouyu }
 	case "huya":
-		return theme.BrandHuya
+		return func() style.Color { return theme.BrandHuya }
 	case "douyin":
-		return theme.BrandDouyin
+		return func() style.Color { return theme.BrandDouyin }
 	}
 	return theme.FillTertiary
 }

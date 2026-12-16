@@ -51,7 +51,7 @@ func (a *App) syncOverlay() {
 	// 穿透到 Shell 末尾的 shellKeys，对背后正在播的那一路生效。
 	// Esc 也由这一层自己消费，和 PopoverBase / DialogBase 的层级一致，
 	// 不再依赖 handleEscape 恰好先看 SyncOpen。
-	// 读一次：内距按当前配色算，配色换了外壳整棵树会重建。
+	// 读一次：内距按当前窗口主题的度量算。
 	t := ui.Untrack(ui.Current().Theme)
 	bg := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, .18)), s.Align(s.Center), s.Padding(t.Space(5))).Modal().Label("关闭数据同步")
 	// 点遮罩与 Esc 都只是「关掉」，挂成回调而不是每帧问一次。
@@ -64,10 +64,14 @@ func (a *App) syncOverlay() {
 
 	bg.Children(func() {
 		ui.Box().Style(s.Grow(1))
-		panel := ui.Column().Style(s.Width(syncDialogW), s.Radius(theme.RadiusMD), s.Padding(t.Space(5)), s.Gap(t.Space(3)), s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{X:
+		panel := ui.Column().Style(s.Width(syncDialogW), s.Radius(theme.RadiusMD), s.Padding(t.Space(5)), s.Gap(t.Space(3)), s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(func() []s.BoxShadow {
 
-		// --shadow-lg：0 38px 72px -30px rgba(0,0,0,.85)
-		0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal}, s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Label("数据同步")
+			// --shadow-lg：0 38px 72px -30px rgba(0,0,0,.85)
+			return []s.BoxShadow{
+				{X: 0, Y: 38, Blur: 72, Spread: -30, Color: colorNow(theme.ShadowModal)},
+				{X: 0, Y: 6, Blur: 16, Spread: 0, Color: colorNow(theme.ShadowContact)},
+			}
+		})).Label("数据同步")
 
 		// 点面板本身不该把它关掉
 		panel.OnClick(func() {
@@ -282,7 +286,7 @@ func (a *App) syncPlanCard(p *importPlan) {
 }
 
 // syncChangeLine 是清单里的一行：左侧一枚短标签，右侧具体内容。
-func syncChangeLine(tag, text string, tint s.Color) {
+func syncChangeLine[T s.ColorValue](tag, text string, tint T) {
 	ui.Row().Style(s.Gap(theme.Space2), s.Align(s.Start)).Children(func() {
 		ui.Text(tag).Style(s.FontSize(theme.Text2XS), s.FontWeight(600), s.TextColor(tint), s.Width(24), s.SingleLine(true))
 		ui.Text(text).Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextSecondary), s.Grow(1))

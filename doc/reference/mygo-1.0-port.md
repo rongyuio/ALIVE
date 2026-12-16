@@ -112,7 +112,7 @@ btn.Style(s.Background(theme.FillSecondary), s.Hover(s.Background(theme.FillTert
 
 | 投影 | 管什么 |
 |---|---|
-| `shellKey` | 配色 + 三种系统辅助设置；变了整棵树换代（`Shell` 的 `DynamicOn`） |
+| `shellKey` | 三种系统辅助设置；变了整棵树换代（`Shell` 的 `DynamicOn`） |
 | `uiSel` | 顶栏 tab / 一二级分区 / 关注页筛选 / 订阅 chip / 同步页签 / 分区搜索高亮 |
 | `catVer` | 二级分区表（FNV 指纹，`pollCategoryTree`） |
 | `watchVer` | 墙上房间表（`watchRoomsSig` 指纹，`pollWatchRooms`） |
@@ -128,16 +128,22 @@ btn.Style(s.Background(theme.FillSecondary), s.Hover(s.Background(theme.FillTert
 `ui.Current()`；视图侧只负责把宽度信号喂进去。
 
 **重建树时缓存动画要置 nil。** `ui.NewAnimated` 的帧循环挂在建它的那棵树上，
-配色换代整棵树收掉时它也一起没了：`shellBody()` 里必须把 `islandW` /
+外壳按辅助设置换代整棵树收掉时它也一起没了：`shellBody()` 里必须把 `islandW` /
 `chromeFadeAnim` 置 nil 重建，否则它们停在旧值上再也不动。
 
-**`shellKey` 读目标配色，不读 `theme.Current()`。** 令牌是 `applyTheme` 在
-构建时写的；键若读 `Current()`，「键不变 → 不重建 → 不换令牌 → 键永远不变」
-会互锁。探针实测过这条。
+**配色令牌是活的，换配色不换代。** `internal/theme` 的颜色令牌是读 `shown`
+信号的 `func() s.Color`，1.0 的 `ColorValue` 绑定天然跟随；`internal/ui/livecolor.go`
+的 `colorNow` 负责在动态层里取当前值。换配色时 `tickTheme`（`tickShell` 开头）
+每帧推进与升级前 `root.AnimateTo(themeMixKey, 1, anim)` 同一条曲线：190ms
+EaseOut、Oklab 混合、`NonMotion`（减少动效时照做）。首帧与高对比变化直切；
+换目标时 `themeFrom` 取当前已混合的调色板，颜色从当前位置继续。每帧写中间
+调色板并 `SetTheme(theme.Theme())`，`s.Palette` 令牌与内置控件跟着同一份走。
+列表滚动位置与焦点不再被清。
 
-**换配色是硬切。** 190ms 交叉淡入在 1.0 里要「每帧重写令牌 + 每帧重建整棵树」，
-代价是列表滚动位置与焦点被清十几次。要淡入得先把 `theme.X` 全部改成响应式，
-那是另一个量级。
+**`s.Hover` / `s.When` 只收常量。** 含颜色令牌的悬停/按下层用 `s.Dynamic`
+包一层（`hover.go` 的助手自动处理）；不要在 `s.When` 里塞函数或 `s.Dynamic`。
+`ui.Theme` 的颜色字段（构建期 `ui.Untrack(c.Theme).SurfaceHover` 之类）是快照，
+不在令牌体系里：需要的写 `s.Palette.*`，混色写 `func() s.Color` / `s.Dynamic`。
 
 ## 判据
 
@@ -158,9 +164,9 @@ btn.Style(s.Background(theme.FillSecondary), s.Hover(s.Background(theme.FillTert
   `colorConst` / `evalColor`）见到 `!IsSet()` 就整条丢掉。弹幕字色、取色器、
   配置导入三条路都因此静默失效过；现在统一走 `colorFromBytes` / `style.RGB` /
   `style.RGBA` / `style.Hex`。
-- **`s.When` 内层属性表是常量。** 在 `s.When` 里再套一层 `s.When` 会 panic；
-  两个条件要用 `s.When(func() bool { return a && b }, …)`，或者用
-  `s.Dynamic(func() s.Attr { … })`。
+- **`s.When` 内层属性表是常量。** 在 `s.When` 里再套一层 `s.When` 或
+  `s.Dynamic` 会 panic；两个条件要用 `s.When(func() bool { return a && b }, …)`，
+  或者用 `s.Dynamic(func() s.Attr { … })` 整体包一层，里面只放常量属性。
 - **`Draw` 里读信号不订阅。** 用 `Peek()`，画完自己 `p.RepaintNext()`；`Get()`
   在 Draw 里只会让静态检查报警，不会让画面跟着动。
 - **元素的图标/文字换不了。** `ui.Icon(ico)` 的 `ico` 是建视图那一刻的值：

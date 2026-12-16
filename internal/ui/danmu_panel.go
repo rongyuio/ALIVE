@@ -54,7 +54,12 @@ func (a *App) danmuPanel() {
 			return width.Get()
 		})).
 		Style(ui.Animate(&ui.Transition{Animation: theme.Chrome(), Width: true})).
-		Style(style.When(open.Get, style.Background(theme.BgSecondary))).
+		Style(style.Dynamic(func() style.Attr {
+			if open.Get() {
+				return style.Background(colorNow(theme.BgSecondary))
+			}
+			return style.Attr{}
+		})).
 		Label("弹幕列表")
 
 	panel.Children(func() {
@@ -125,7 +130,9 @@ func (a *App) danmuResizer() {
 			// 必须是 Alpha 而不是 Mix(Transparent, …)：Mix 是逐通道不预乘
 			// 插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见的
 			// 暗线。
-			style.Hover(style.Background(theme.Accent.Alpha(0.46)))).
+			style.Dynamic(func() style.Attr {
+				return style.Hover(style.Background(colorNow(theme.Accent).Alpha(0.46)))
+			})).
 		Label("拖动调整弹幕面板宽度")
 
 	// 拖动状态：按下那一帧记下起点宽度与起点 X，之后按位移改宽度。
@@ -375,7 +382,10 @@ func (a *App) danmuPanelItem(d danmuLine) {
 	item.Children(func() {
 		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
 			if d.Level > 0 {
-				a.danmuChip(fmt.Sprintf("Lv.%d", d.Level), levelChipColor(d.Platform, d.Level), style.Color{})
+				// 斗鱼的等级色表分深浅两套，按当前配色明暗取；换日/夜时重建这一枚。
+				ui.DynamicOn(func() bool { return theme.Current().Dark }, func(bool) {
+					a.danmuChip(fmt.Sprintf("Lv.%d", d.Level), levelChipColor(d.Platform, d.Level), style.Color{})
+				})
 			}
 			// 粉丝牌：名称 + 牌子等级。名称过长时截断——牌子名可以很长，
 			// 不能把昵称挤没。
@@ -413,7 +423,12 @@ func (a *App) danmuPanelItem(d danmuLine) {
 		//
 		// 正文颜色跟「彩色弹幕」开关走：开了用平台下发的原生字色（白映射回
 		// 主题正文色，浅色主题下才是白字压白底），关了统一用主题正文色。
-		fg := danmuColor(d, a.DanmuColorful, theme.TextPrimary)
+		fg := func() style.Color {
+			if c, ok := danmuHexColor(d, a.DanmuColorful); ok {
+				return c
+			}
+			return colorNow(theme.TextPrimary)
+		}
 		if rs := buildDanmuSpans(d.Platform, d.Text, d.Emotes, theme.TextSM); rs.hasEmote {
 			rs.richText(theme.TextSM, fg).Style(style.LineHeight(1.5))
 			return
@@ -486,11 +501,11 @@ var chipOpticalLift = sync.OnceValue(func() float32 {
 // 有平台底色：纯白，不描边、不按亮度换深字——底色是平台定的，网页端
 // 也是白字直铺，我们自己加描边只会在 11px 中文笔画间糊出黑框。
 // 没有平台配色（中性胶囊）时退一档灰，不抢平台上真牌子的位置。
-func chipTextColor(bg style.Color) style.Color {
+func chipTextColor(bg style.Color) func() style.Color {
 	if bg.A == 0 {
 		return theme.TextSecondary
 	}
-	return theme.White
+	return func() style.Color { return theme.White }
 }
 
 // validHexRGB 检查平台下发的是不是合法的 #RRGGBB。

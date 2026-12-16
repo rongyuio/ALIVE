@@ -184,7 +184,11 @@ func (a *App) islandBody(open bool, winW float32) {
 	//
 	// 岛是唯一一直悬在内容上方的元素，影子必须像"离地几毫米"：一层散的
 	// 环境光加一层贴着边的接触影。
-	island.Style(style.Shadow(style.BoxShadow{X: 0, Y: 24, Blur: 56, Spread: -28, Color: theme.ShadowModal})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: theme.ShadowContact})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.IslandTopLight, Inset: true}))
+	island.Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{X: 0, Y: 24, Blur: 56, Spread: -28, Color: colorNow(theme.ShadowModal)}
+	})).Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: colorNow(theme.ShadowContact)}
+	})).Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.IslandTopLight, Inset: true}))
 
 	island.Children(func() {
 		// 光面必须**每一帧都画**：它就是岛的墨底本身。不画的话岛就只剩
@@ -445,7 +449,8 @@ func (a *App) playerIsland(w float32) {
 	}
 	btn := ui.Box().Style(style.Position(style.Absolute), style.Left(followX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
 	if followed {
-		btn.Style(style.Background(theme.StatusOnline.Alpha(0.16))).Style(style.BorderWidth(1), style.BorderColor(theme.StatusOnline.Alpha(0.34)))
+		btn.Style(style.Background(func() style.Color { return colorNow(theme.StatusOnline).Alpha(0.16) })).
+			Style(style.BorderWidth(1), style.BorderColor(func() style.Color { return colorNow(theme.StatusOnline).Alpha(0.34) }))
 	} else {
 		// 岛是墨底，不能用相对地面推导的 Fill/Border：浅色主题里那是近白的
 		// 填充，白星压上去就没了。用「压在图上的墨」那一族。
@@ -454,7 +459,7 @@ func (a *App) playerIsland(w float32) {
 	btn.OnClick(func() {
 		a.toggleFollow(s)
 	})
-	col := theme.MediaText
+	col := func() style.Color { return theme.MediaText }
 	if followed {
 		col = theme.StatusOnlineInk
 	}
@@ -835,7 +840,7 @@ func islandGlowStops() []ui.GradientStop {
 		}
 	}
 
-	hot := theme.AccentOnInk
+	hot := colorNow(theme.AccentOnInk)
 	stops := make([]ui.GradientStop, 0, len(pos))
 	for _, p := range pos {
 		c := islandRingAlphaAt(p)

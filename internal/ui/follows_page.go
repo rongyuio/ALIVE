@@ -211,7 +211,9 @@ func (a *App) moveFollowsSection(dragID, targetID string) {
 // 三行之间 gap 10），这样从平台页切到关注页正文起点不跳。
 func (a *App) followsPanel() {
 	panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
-	panel.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight}))
+	panel.Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: colorNow(theme.TopLight)}
+	}))
 
 	// 两行都在面板里：构建上下文靠 Children 切换，直接平铺在函数体里的话
 	// 它们是外层 Column 的兄弟，面板本身成了一个空盒子——屏幕上就是一条
@@ -306,15 +308,33 @@ func (a *App) followsSectionTab(id string, selected func() bool) {
 		Style(hoverFillWhenNot(selected, theme.FillQuaternary)).
 		// 拖动中的那一格必须带着自己的底色走：选中态平时由兄弟节点上的滑块
 		// 画，文字一旦离开它，AccentInk 就落在面板底上，夜间那几套会黑叠黑。
-		Style(style.When(dragging.Get, style.Shadow(
-			style.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowPanel},
-			style.BoxShadow{Y: 2, Blur: 6, Color: theme.ShadowContact},
-		), style.Background(theme.FillQuaternary))).
+		Style(style.Dynamic(func() style.Attr {
+			if !dragging.Get() {
+				return style.Attr{}
+			}
+			return style.Of(
+				style.Shadow(
+					style.BoxShadow{Y: 6, Blur: 16, Color: colorNow(theme.ShadowPanel)},
+					style.BoxShadow{Y: 2, Blur: 6, Color: colorNow(theme.ShadowContact)},
+				),
+				style.Background(colorNow(theme.FillQuaternary)),
+			)
+		})).
 		// selected 是建视图期的常量，所以两条一起写在条件里：s.When 里再套
 		// s.When 会 panic（内层的属性表是常量）。
-		Style(style.When(func() bool { return dragging.Get() && selected() }, style.Background(theme.AccentSoft))).
+		Style(style.Dynamic(func() style.Attr {
+			if dragging.Get() && selected() {
+				return style.Background(colorNow(theme.AccentSoft))
+			}
+			return style.Attr{}
+		})).
 		// 拖到谁身上谁描一圈内边，落位前就看得见目标。
-		Style(style.When(over.Get, style.Shadow(style.BoxShadow{Spread: 1, Color: theme.Accent.Mix(style.Transparent, .35), Inset: true}))).
+		Style(style.Dynamic(func() style.Attr {
+			if over.Get() {
+				return style.Shadow(style.BoxShadow{Spread: 1, Color: colorNow(theme.Accent).Mix(style.Transparent, .35), Inset: true})
+			}
+			return style.Attr{}
+		})).
 		Label(name)
 	// 用 OnClick 推迟：selectFollowsSection 改的是分区，而这一帧后面的内容区
 	// 正是按它建的。内联改会让滑块（按旧值算的选中位）和内容错开一帧。
@@ -414,7 +434,7 @@ func (a *App) followsActions() {
 		// 边框的颜色闭包里要读自己有没有焦点，所以样式放在元素拿到名字之后。
 		search.Style(style.BorderColor(func() style.Color {
 			if search.FocusWithin() {
-				return theme.AccentInk
+				return colorNow(theme.AccentInk)
 			}
 			return style.Transparent
 		})).
@@ -759,10 +779,10 @@ func refreshRing(p *ui.Painter, r ui.Rect, v float32) {
 	rad := followsRingSize/2 - followsRingStroke/2
 
 	track := arcPath(cx, cy, rad, 0, 1)
-	p.StrokePath(&track, followsRingStroke, theme.TextSecondary.Alpha(0.26))
+	p.StrokePath(&track, followsRingStroke, colorNow(theme.TextSecondary).Alpha(0.26))
 	if v > 0 {
 		arc := arcPath(cx, cy, rad, 0, v)
-		p.StrokePath(&arc, followsRingStroke, theme.AccentInk)
+		p.StrokePath(&arc, followsRingStroke, colorNow(theme.AccentInk))
 	}
 }
 

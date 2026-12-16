@@ -66,10 +66,14 @@ func (a *App) searchButton() {
 	btn := ui.Box().
 		Style(style.Width(chromeH), style.Height(chromeH), style.Radius(theme.RadiusFull),
 			style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
-		Style(style.Background(style.Transparent),
-			style.Hover(style.Background(theme.FillTertiary)),
-			style.When(open.Get, style.Background(theme.FillSecondary))).
-		Style(inkFade()).
+		Style(style.Dynamic(func() style.Attr {
+			return style.Of(
+				style.Background(style.Transparent),
+				style.Hover(style.Background(colorNow(theme.FillTertiary))),
+				style.When(open.Get, style.Background(colorNow(theme.FillSecondary))),
+				inkFade(),
+			)
+		})).
 		Label("搜索")
 	btn.OnClick(func() { a.searchFlag().Toggle() })
 
@@ -77,7 +81,12 @@ func (a *App) searchButton() {
 		ui.Icon(iconSearch).
 			Style(style.FontSize(18)).
 			Style(hoverInk(theme.TextSecondary, theme.TextPrimary)).
-			Style(style.When(open.Get, style.TextColor(theme.AccentInk)))
+			Style(style.Dynamic(func() style.Attr {
+				if open.Get() {
+					return style.TextColor(colorNow(theme.AccentInk))
+				}
+				return style.Attr{}
+			}))
 	})
 
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
@@ -85,10 +94,12 @@ func (a *App) searchButton() {
 			style.Width(func() style.Length { return style.Px(a.searchPanelWidth()) }), style.Padding(8), style.Gap(6),
 			style.Radius(theme.RadiusMD), style.Background(theme.BgElevated),
 			style.BorderWidth(1), style.BorderColor(theme.Border),
-			style.Shadow(
-				style.BoxShadow{Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel},
-				style.BoxShadow{Y: 4, Blur: 12, Color: theme.ShadowContact},
-			))
+			style.Shadow(func() []style.BoxShadow {
+				return []style.BoxShadow{
+					{Y: 22, Blur: 56, Spread: -22, Color: colorNow(theme.ShadowPanel)},
+					{Y: 4, Blur: 12, Color: colorNow(theme.ShadowContact)},
+				}
+			}))
 		a.searchPopover()
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 10})
 	// 点外部关掉浮层时把词也清掉：下一次打开是干净的。
@@ -120,7 +131,9 @@ func (a *App) searchPopover() {
 			style.Radius(theme.RadiusXS), style.Background(theme.FillQuaternary),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.BorderWidth(1), style.BorderColor(style.Transparent),
-			style.Focused(style.BorderColor(theme.AccentInk)),
+			style.Dynamic(func() style.Attr {
+				return style.Focused(style.BorderColor(colorNow(theme.AccentInk)))
+			}),
 			ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 
 	field.Children(func() {
@@ -217,7 +230,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	// 选中与悬停共用一处赋值：Background 是赋值不是叠加，先写选中色再被
 	// 悬停底覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
 	// 会跳到一条看不见的项上。常态色（选中色 / 透明）当场传进去。
-	rest := style.Transparent
+	rest := func() style.Color { return style.Transparent }
 	if active {
 		rest = theme.FillQuaternary
 	}
@@ -239,7 +252,9 @@ func (a *App) searchItem(i int, hit searchHit) {
 		dot := ui.Box().Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(theme.StatusOffline))
 		if hit.S.Live {
 			dot.Style(style.Background(theme.StatusOnline))
-			dot.Style(style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: theme.StatusOnline.Mix(style.Transparent, 0.82)}))
+			dot.Style(style.Shadow(func() style.BoxShadow {
+				return style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 2, Color: colorNow(theme.StatusOnline).Mix(style.Transparent, 0.82)}
+			}))
 		}
 	})
 }

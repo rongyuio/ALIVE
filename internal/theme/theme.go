@@ -14,18 +14,40 @@ import (
 
 // ---------------------------------------------------------------- 表面色阶
 
-// 这四组颜色由 palette.go 的 specs 推导，init 时按默认配色填一遍。
+// 配色令牌是活的：每枚是一个读 shown 的函数，不是一份快照。
+//
+// style 的颜色属性收 func() style.Color，元素绑定它、跟着它变；所以
+// 换配色（Show 写 shown）时每枚抓过令牌的样式在同一帧换色，不必重建
+// 视图——1.0 的 retained 树里重建会丢列表滚动位置与焦点。
+// 读值的地方（画布、对比度计算、测试）调用一次令牌，例如 theme.BgPrimary()。
+var shown = ui.NewSignal[*Palette](nil)
+
+// live 把「取调色板里哪个字段」包成一枚颜色令牌函数。
+func live(pick func(p *Palette) s.Color) func() s.Color {
+	return func() s.Color { return pick(shown.Get()) }
+}
+
+// 这些颜色由 palette.go 的 specs 推导，Show 写进 shown。
 // 这里不再写十六进制：一份颜色只能有一个来源，否则两套说法迟早对不上。
 var (
 	// 窗口地面 / 卡片、顶栏、浮层底 / 封面占位、更深一档 / 弹层
-	BgPrimary, BgSecondary, BgTertiary, BgElevated s.Color
+	BgPrimary   = live(func(p *Palette) s.Color { return p.BgPrimary })
+	BgSecondary = live(func(p *Palette) s.Color { return p.BgSecondary })
+	BgTertiary  = live(func(p *Palette) s.Color { return p.BgTertiary })
+	BgElevated  = live(func(p *Palette) s.Color { return p.BgElevated })
 	// 顶栏里那类「装一排控件」的托盘：地和卡片的正中间，比地高、比卡片低。
-	SurfaceChrome s.Color
+	SurfaceChrome = live(func(p *Palette) s.Color { return p.SurfaceChrome })
 	// 填充四档，从最浅到最深
-	FillQuaternary, FillTertiary, FillSecondary, HoverBg s.Color
+	FillQuaternary = live(func(p *Palette) s.Color { return p.FillQuaternary })
+	FillTertiary   = live(func(p *Palette) s.Color { return p.FillTertiary })
+	FillSecondary  = live(func(p *Palette) s.Color { return p.FillSecondary })
+	HoverBg        = live(func(p *Palette) s.Color { return p.HoverBg })
 
 	// 文字四档：正文 / 次级 / 三级 / 元数据
-	TextPrimary, TextSecondary, TextTertiary, TextMeta s.Color
+	TextPrimary   = live(func(p *Palette) s.Color { return p.TextPrimary })
+	TextSecondary = live(func(p *Palette) s.Color { return p.TextSecondary })
+	TextTertiary  = live(func(p *Palette) s.Color { return p.TextTertiary })
+	TextMeta      = live(func(p *Palette) s.Color { return p.TextMeta })
 
 	// 强调色：填充、悬停、按下、上面的字、当字用、当线条用
 	Accent, AccentHover, AccentActive, AccentText s.Color
@@ -35,23 +57,32 @@ var (
 	//
 	// 前两支都对 FillSecondary 推导：浅色主题里它们被压深去当字/当线，压到墨底上
 	// 就什么都不剩。环要像光，就得有一支只对墨底负责的颜色。
-	AccentOnInk s.Color
+	AccentOnInk = live(func(p *Palette) s.Color { return p.AccentOnInk })
 
 	// 描边与分隔。BorderFunctional 是可点控件的形状边界，对卡片 ≥3:1；
 	// 公共 Border 只管分隔和浮层，不承担"这里能点"。
-	Border, BorderStrong, BorderFunctional, Separator s.Color
+	Border           = live(func(p *Palette) s.Color { return p.Border })
+	BorderStrong     = live(func(p *Palette) s.Color { return p.BorderStrong })
+	BorderFunctional = live(func(p *Palette) s.Color { return p.BorderFunctional })
+	Separator        = live(func(p *Palette) s.Color { return p.Separator })
 )
 
 // 状态色三支：fill 用于点、底色和低透明度叠加；ink 用于文字和图标；
 // line 用于边框、指示器。成功 / 危险由 Apply 按当前配色写入——色相是语义，
 // 明度跟着日夜和配色推导。在线绿是固定值，日夜同一支。
 var (
-	StatusOnline, StatusOnlineInk, StatusOnlineLine s.Color
-	Success, SuccessInk, SuccessLine                s.Color
-	Danger, DangerInk, DangerLine                   s.Color
+	StatusOnline     = live(func(p *Palette) s.Color { return p.StatusOnline })
+	StatusOnlineInk  = live(func(p *Palette) s.Color { return p.StatusOnlineInk })
+	StatusOnlineLine = live(func(p *Palette) s.Color { return p.StatusOnlineLine })
+	Success          = live(func(p *Palette) s.Color { return p.Success })
+	SuccessInk       = live(func(p *Palette) s.Color { return p.SuccessInk })
+	SuccessLine      = live(func(p *Palette) s.Color { return p.SuccessLine })
+	Danger           = live(func(p *Palette) s.Color { return p.Danger })
+	DangerInk        = live(func(p *Palette) s.Color { return p.DangerInk })
+	DangerLine       = live(func(p *Palette) s.Color { return p.DangerLine })
 
 	// 离线态的点：无彩色，明度跟着文字元数据走。
-	StatusOffline s.Color
+	StatusOffline = live(func(p *Palette) s.Color { return p.StatusOffline })
 )
 
 func init() { Apply(Palettes[0].ID) }
@@ -202,17 +233,17 @@ var (
 // ---------------------------------------------------------------- 半透明叠加
 
 var (
-	// 平涂表面顶部那 1px 受光边：切换配色时由 Apply 按明暗换成合适的值。
-	TopLight s.Color
+	// 平涂表面顶部那 1px 受光边：随配色明暗取合适的值。
+	TopLight = live(func(p *Palette) s.Color { return p.TopLight })
 
 	// 阴影阶梯：两级一层——大而散的环境光 + 小而实的接触影。
 	//
 	// 单层阴影只能选"浮不起来"或"像贴纸"：0 22 56 -22 这样的散影在白底上
 	// 几乎看不见，压重了又没有接触感。Apple 的影子一直是两层。
 	// ShadowPanel 是下拉和气泡，ShadowModal 是面板、登录层和灵动岛。
-	ShadowPanel   s.Color
-	ShadowModal   s.Color
-	ShadowContact s.Color
+	ShadowPanel   = live(func(p *Palette) s.Color { return p.ShadowPanel })
+	ShadowModal   = live(func(p *Palette) s.Color { return p.ShadowModal })
+	ShadowContact = live(func(p *Palette) s.Color { return p.ShadowContact })
 )
 
 // ---------------------------------------------------------------- 尺度
@@ -297,20 +328,21 @@ func SlideFar() ui.Animation {
 
 // Theme 按当前配色返回控件主题：窗口背景、正文色与控件度量。
 func Theme() *ui.Theme {
+	p := shown.Peek()
 	t := ui.DarkTheme()
-	if current != nil && !current.Dark {
+	if p != nil && !p.Dark {
 		t = ui.LightTheme()
 	}
-	t.Background = BgPrimary
-	t.Text = TextPrimary
-	t.TextMuted = TextTertiary
-	t.Surface = BgSecondary
-	t.SurfaceHover = HoverBg
-	t.Border = Border
-	t.Accent = Accent
-	t.AccentHover = AccentHover
-	t.AccentPressed = AccentActive
-	t.AccentText = AccentText
+	t.Background = p.BgPrimary
+	t.Text = p.TextPrimary
+	t.TextMuted = p.TextTertiary
+	t.Surface = p.BgSecondary
+	t.SurfaceHover = p.HoverBg
+	t.Border = p.Border
+	t.Accent = p.Accent
+	t.AccentHover = p.AccentHover
+	t.AccentPressed = p.AccentActive
+	t.AccentText = p.AccentText
 	t.Radius = RadiusMD
 	t.Spacing = 4 // 4px 基线
 	t.FontSize = TextMD
@@ -322,9 +354,9 @@ func Theme() *ui.Theme {
 		ThumbWidth: 3,
 		MinLength:  24,
 		Flush:      true,
-		Thumb:      TextPrimary.Alpha(0.18),
-		Hover:      Accent,
-		Active:     Accent,
+		Thumb:      p.TextPrimary.Alpha(0.18),
+		Hover:      p.Accent,
+		Active:     p.Accent,
 	}
 	return t
 }

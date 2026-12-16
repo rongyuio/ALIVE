@@ -30,7 +30,7 @@ func TestPendingCoverPaintsNothing(t *testing.T) {
 			applyPalette(t, palette)
 
 			pts := samplePendingCover(t)
-			t.Logf("配色 %s：封面区三点 = %v，卡片底 = %v", palette, pts, theme.BgSecondary)
+			t.Logf("配色 %s：封面区三点 = %v，卡片底 = %v", palette, pts, theme.BgSecondary())
 
 			// 1) 平：三个取样点必须一样。画了色块或柔光，这里就会散开。
 			for i := 1; i < len(pts); i++ {
@@ -42,7 +42,7 @@ func TestPendingCoverPaintsNothing(t *testing.T) {
 			}
 
 			// 2) 等于卡片底：不画，露出的就是卡片自己的底色。
-			bg := theme.BgSecondary
+			bg := theme.BgSecondary()
 			want := [3]uint8{bg.R, bg.G, bg.B}
 			for c := 0; c < 3; c++ {
 				if d := int(pts[0][c]) - int(want[c]); d > 8 || d < -8 {

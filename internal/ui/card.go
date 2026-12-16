@@ -66,7 +66,9 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 
 	card := ui.Column().Style(style.Width(w), style.Radius(theme.RadiusMD))
 	// inset 0 1px 0 rgba(255,255,255,.04)：顶部受光边，让平涂表面有厚度
-	card.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight, Inset: true}))
+	card.Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: colorNow(theme.TopLight), Inset: true}
+	}))
 
 	// 悬停是卡片自己的一张状态：封面缩放、关注键与播放键的淡入都读它。
 	// 1.0 里视图只建一次，所以它必须先是信号，再用函数属性去读。
@@ -77,9 +79,13 @@ func Card(s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch 
 	card.Label("直播间:" + s.Name)
 	// 悬停色 color-mix(bg-secondary 88%, bg-tertiary)，交给样式层。
 	// 悬停底色和昵称着色同一族动效：底色瞬间跳、文字在弹是两种反馈。
-	card.Style(style.Background(theme.BgSecondary),
-		style.Hover(style.Background(theme.BgSecondary.Mix(theme.BgTertiary, 0.12))),
-		inkFade())
+	card.Style(style.Dynamic(func() style.Attr {
+		return style.Of(
+			style.Background(colorNow(theme.BgSecondary)),
+			style.Hover(style.Background(colorNow(theme.BgSecondary).Mix(colorNow(theme.BgTertiary), 0.12))),
+			inkFade(),
+		)
+	}))
 	if onOpen != nil {
 		card.OnClick(onOpen)
 	}

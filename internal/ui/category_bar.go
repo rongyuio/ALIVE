@@ -212,7 +212,9 @@ func (a *App) categoryBar() {
 	}, func(catBarKey) {
 		panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
 		// 面板是浮在内容上的一层：一层受光边说明它比地面高一点点。
-		panel.Style(style.Shadow(style.BoxShadow{Y: 1, Color: theme.TopLight}))
+		panel.Style(style.Shadow(func() style.BoxShadow {
+			return style.BoxShadow{Y: 1, Color: colorNow(theme.TopLight)}
+		}))
 
 		panel.Children(func() {
 			a.primaryRow()
@@ -317,7 +319,9 @@ func (a *App) categorySearch() {
 	// 聚焦时描边变成强调色，宽度跟着展开状态伸缩：两条都是样式层的
 	// 状态 + 过渡，不用每帧问元素或喂动画。
 	field.Style(style.BorderWidth(1), style.BorderColor(style.Transparent),
-		style.Focused(style.BorderColor(theme.AccentInk)),
+		style.Dynamic(func() style.Attr {
+			return style.Focused(style.BorderColor(colorNow(theme.AccentInk)))
+		}),
 		ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 	field.Style(style.Width(func() float32 {
 		if open.Get() || query.Get() != "" {
@@ -376,10 +380,12 @@ func (a *App) categorySearch() {
 			}
 			panel.Style(style.Width(catPanelW), style.Padding(6), style.Radius(theme.RadiusMD),
 				style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
-				style.Shadow(
-					style.BoxShadow{Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel},
-					style.BoxShadow{Y: 4, Blur: 12, Color: theme.ShadowContact},
-				))
+				style.Shadow(func() []style.BoxShadow {
+					return []style.BoxShadow{
+						{Y: 22, Blur: 56, Spread: -22, Color: colorNow(theme.ShadowPanel)},
+						{Y: 4, Blur: 12, Color: colorNow(theme.ShadowContact)},
+					}
+				}))
 			a.categorySearchPanel()
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8})
@@ -506,7 +512,7 @@ func (a *App) categorySearchItem(i int, h categoryHit) {
 	// 指针只影响绘制，不写模型：指针停在列表上时每帧写 CategoryHit 会把
 	// 键盘 ↑↓ 刚改好的选中项覆盖掉。
 	row.Style(style.Dynamic(func() style.Attr {
-		rest := style.Transparent
+		rest := func() style.Color { return style.Transparent }
 		if picked() {
 			rest = theme.FillQuaternary
 		}
@@ -642,23 +648,34 @@ func (a *App) moreButton(row ui.Element) {
 			style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center),
 			style.Cursor(style.CursorPointer)).
 		Style(hoverFill(theme.FillTertiary)).
-		Style(style.When(open.Get, style.Background(theme.AccentSoft))).
+		Style(style.Dynamic(func() style.Attr {
+			if open.Get() {
+				return style.Background(colorNow(theme.AccentSoft))
+			}
+			return style.Attr{}
+		})).
 		Label("更多分区")
 	btn.OnClick(func() { a.moreFlag().Toggle() })
 
-	ink := hoverInk(theme.TextSecondary, theme.TextPrimary)
-	inkOpen := hoverInk(theme.AccentInk, theme.AccentInk)
+	// 墨水随「开着」在强调色与次级/悬停两档之间切：两种状态和颜色令牌都在
+	// 一个 s.Dynamic 里算（s.When 里只收常量，不能包 hoverInk 的动态层）。
+	ink := func() style.Attr {
+		return style.Dynamic(func() style.Attr {
+			if open.Get() {
+				return hoverInk(colorNow(theme.AccentInk), colorNow(theme.AccentInk))
+			}
+			return hoverInk(colorNow(theme.TextSecondary), colorNow(theme.TextPrimary))
+		})
+	}
 
 	btn.Children(func() {
 		ui.Text("全部").
 			Style(style.FontSize(theme.TextSM), style.FontWeight(500)).
-			Style(ink).
-			Style(style.When(open.Get, inkOpen))
+			Style(ink())
 		// 展开时箭头掉头：角度走样式过渡，触发器只写信号。
 		ui.Icon(iconChevron).
 			Style(style.FontSize(12)).
-			Style(ink).
-			Style(style.When(open.Get, inkOpen)).
+			Style(ink()).
 			Style(style.Rotate(func() float32 {
 				if open.Get() {
 					return 180
@@ -673,10 +690,12 @@ func (a *App) moreButton(row ui.Element) {
 		panel.Style(style.Width(func() style.Length { return style.Px(a.morePanelWidth()) }))
 		panel.Style(style.Padding(16), style.Radius(theme.RadiusXL),
 			style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
-			style.Shadow(
-				style.BoxShadow{Y: 22, Blur: 56, Spread: -22, Color: theme.ShadowPanel},
-				style.BoxShadow{Y: 4, Blur: 12, Color: theme.ShadowContact},
-			))
+			style.Shadow(func() []style.BoxShadow {
+				return []style.BoxShadow{
+					{Y: 22, Blur: 56, Spread: -22, Color: colorNow(theme.ShadowPanel)},
+					{Y: 4, Blur: 12, Color: colorNow(theme.ShadowContact)},
+				}
+			}))
 		// 列数只跟宽度走：跨过一格的最小宽时才重排。
 		ui.DynamicOn(func() int { return morePanelCols(a.morePanelWidth()) }, func(cols int) {
 			a.morePanel(cols)

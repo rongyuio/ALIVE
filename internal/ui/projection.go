@@ -184,30 +184,23 @@ func (a *App) syncCategoryQuery() {
 	}
 }
 
-// shellKey 是外壳这一整棵树的身份：当前配色，加上系统要的那三种辅助设置。
+// shellKey 是外壳这一整棵树的身份：系统要的辅助设置。
 //
-// 1.0 的视图只建一次，而颜色令牌（theme.BgPrimary 这些）是构建期读的常量，
-// 玻璃、脉冲环、动效开关也只有构建期那一次机会。所以这四样一起变一代：
-// Shell 的 ui.DynamicOn 按它换代，换一次整棵树重来一遍。
+// 1.0 的视图只建一次，而玻璃、脉冲环、动效开关只有构建期那一次机会，
+// 所以它们变一代、Shell 的 ui.DynamicOn 就换一棵树。配色 / 高对比不在键
+// 里：颜色令牌是读 shown 信号的函数，tickTheme 每帧推进过渡，不重建树
+// （重建会丢列表滚动位置与焦点）。
 //
 // 键里只有可比较的值，同值不 Set，所以「什么都没变」的帧只花一次比较。
 type shellKey struct {
-	theme              string
-	highContrast       bool
 	reduceMotion       bool
 	reduceTransparency bool
 }
 
 // shellKeyNow 是这一刻的外壳身份。
-//
-// 配色取的是**目标**（a.PaletteID 归一过的那个），不是 theme.Current()：
-// 令牌由 applyTheme 在构建时写，读 Current() 会让键和构建互相等——键不变
-// 就不重建，不重建就不换令牌，键永远不变。
 func (a *App) shellKeyNow() shellKey {
 	p := ui.Current().Preferences()
 	return shellKey{
-		theme:              themeTargetID(a.PaletteID),
-		highContrast:       p.HighContrast,
 		reduceMotion:       p.ReduceMotion,
 		reduceTransparency: p.ReduceTransparency,
 	}
