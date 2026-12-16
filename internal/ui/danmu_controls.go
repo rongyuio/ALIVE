@@ -61,7 +61,7 @@ func (a *App) danmuToggleButton() {
 			return iconDanmuBadgeOff
 		}, func() s.Color {
 			if on.Get() {
-				return theme.Accent
+				return colorNow(theme.Accent)
 			}
 			return playerIcon
 		})

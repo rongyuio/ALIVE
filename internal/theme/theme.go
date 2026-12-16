@@ -50,9 +50,15 @@ var (
 	TextMeta      = live(func(p *Palette) s.Color { return p.TextMeta })
 
 	// 强调色：填充、悬停、按下、上面的字、当字用、当线条用
-	Accent, AccentHover, AccentActive, AccentText s.Color
-	AccentInk, AccentLine                         s.Color
-	AccentSoft, AccentSofter, AccentGlow          s.Color
+	Accent       = live(func(p *Palette) s.Color { return p.Accent })
+	AccentHover  = live(func(p *Palette) s.Color { return p.AccentHover })
+	AccentActive = live(func(p *Palette) s.Color { return p.AccentActive })
+	AccentText   = live(func(p *Palette) s.Color { return p.AccentText })
+	AccentInk    = live(func(p *Palette) s.Color { return p.AccentInk })
+	AccentLine   = live(func(p *Palette) s.Color { return p.AccentLine })
+	AccentSoft   = live(func(p *Palette) s.Color { return p.AccentSoft })
+	AccentSofter = live(func(p *Palette) s.Color { return p.AccentSofter })
+	AccentGlow   = live(func(p *Palette) s.Color { return p.AccentGlow })
 	// AccentOnInk 是强调色压在灵动岛的墨底上那一版。
 	//
 	// 前两支都对 FillSecondary 推导：浅色主题里它们被压深去当字/当线，压到墨底上

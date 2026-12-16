@@ -29,12 +29,12 @@ import (
 //
 // 透明那一端明写 s.Transparent 而不是"不设置"：颜色过渡需要两端都有值才能
 // 插值，缺席的那一端按透明算。
-func hoverFill(on s.Color) s.Attr {
+func hoverFill[C s.ColorValue](on C) s.Attr {
 	return hoverFillRest(s.Transparent, on)
 }
 
 // hoverFillRest 是带常态色的版本：指针不在时 rest，经过时 on。
-func hoverFillRest(rest, on s.Color) s.Attr {
+func hoverFillRest[R, O s.ColorValue](rest R, on O) s.Attr {
 	return hoverFillRestOn(true, rest, on)
 }
 
@@ -42,11 +42,23 @@ func hoverFillRest(rest, on s.Color) s.Attr {
 //
 // enabled 为假时始终取 rest：选中项不叠 hover 底（否则会盖住它自己的滑块／
 // 选中色），这是「结果列表里键盘 ↑↓ 选中的那一条」用的形态。
-func hoverFillRestOn(enabled bool, rest, on s.Color) s.Attr {
+//
+// rest/on 可以是常量，也可以是主题色令牌（读配色的函数）。后者要等配色
+// 变了重算才能换色，而 s.Hover 的状态里只收常量属性，所以走 s.Dynamic：
+// 读令牌时它订阅了 shown 信号，换配色就把它整个重算一遍。
+func hoverFillRestOn[R, O s.ColorValue](enabled bool, rest R, on O) s.Attr {
 	if !enabled {
-		return s.Background(rest)
+		if colorConst(rest) {
+			return s.Background(colorNow(rest))
+		}
+		return s.Background(func() s.Color { return colorNow(rest) })
 	}
-	return s.Of(s.Background(rest), s.Hover(s.Background(on)), inkFade())
+	if colorConst(rest) && colorConst(on) {
+		return s.Of(s.Background(colorNow(rest)), s.Hover(s.Background(colorNow(on))), inkFade())
+	}
+	return s.Dynamic(func() s.Attr {
+		return s.Of(s.Background(colorNow(rest)), s.Hover(s.Background(colorNow(on))), inkFade())
+	})
 }
 
 // hoverFillWhenNot 是 hoverFillOn 的活条件版：selected() 读信号，选中项一变
@@ -57,9 +69,17 @@ func hoverFillRestOn(enabled bool, rest, on s.Color) s.Attr {
 // 旧值往透明淡出，接下来二百多毫秒它就压在正滑过来的滑块上——屏幕上看起来
 // 是两个选中项。底色整块来、整块去，字色那一层（pickInk）照旧走过渡，读起来
 // 是「这一格亮了」，不是两套反馈。
-func hoverFillWhenNot(selected func() bool, on s.Color) s.Attr {
-	return s.Of(s.Background(s.Transparent),
-		s.When(func() bool { return !selected() }, s.Hover(s.Background(on))))
+func hoverFillWhenNot[O s.ColorValue](selected func() bool, on O) s.Attr {
+	if colorConst(on) {
+		return s.Of(s.Background(s.Transparent),
+			s.When(func() bool { return !selected() }, s.Hover(s.Background(colorNow(on)))))
+	}
+	return s.Dynamic(func() s.Attr {
+		if selected() {
+			return s.Background(s.Transparent)
+		}
+		return s.Of(s.Background(s.Transparent), s.Hover(s.Background(colorNow(on))))
+	})
 }
 
 // pickInk 是「这一格是不是选中项」的墨色：选中压过悬停，其余常态次级、指针
@@ -67,12 +87,20 @@ func hoverFillWhenNot(selected func() bool, on s.Color) s.Attr {
 //
 // 读信号而不是建视图那一刻的布尔：1.0 的视图只建一次，写成布尔的话点中的
 // 那一格字色永远停在旧的那一档，而滑块已经滑过来了。
-func pickInk(selected func() bool, rest, on, picked s.Color) s.Attr {
+func pickInk[R, O, P s.ColorValue](selected func() bool, rest R, on O, picked P) s.Attr {
+	if colorConst(rest) && colorConst(on) && colorConst(picked) {
+		return s.Dynamic(func() s.Attr {
+			if selected() {
+				return hoverInk(colorNow(picked), colorNow(picked))
+			}
+			return hoverInk(colorNow(rest), colorNow(on))
+		})
+	}
 	return s.Dynamic(func() s.Attr {
 		if selected() {
-			return hoverInk(picked, picked)
+			return s.Of(s.TextColor(colorNow(picked)), s.Hover(s.TextColor(colorNow(picked))), inkFade())
 		}
-		return hoverInk(rest, on)
+		return s.Of(s.TextColor(colorNow(rest)), s.Hover(s.TextColor(colorNow(on))), inkFade())
 	})
 }
 
@@ -91,8 +119,13 @@ func pickWeight(selected func() bool) s.Attr {
 //
 // 和 hoverFill 同一族动效：同一枚控件上底色与文字必须同步，否则一半在弹、
 // 一半在跳。rest 是常态色，on 是悬停色。
-func hoverInk(rest, on s.Color) s.Attr {
-	return s.Of(s.TextColor(rest), s.Hover(s.TextColor(on)), inkFade())
+func hoverInk[R, O s.ColorValue](rest R, on O) s.Attr {
+	if colorConst(rest) && colorConst(on) {
+		return s.Of(s.TextColor(colorNow(rest)), s.Hover(s.TextColor(colorNow(on))), inkFade())
+	}
+	return s.Dynamic(func() s.Attr {
+		return s.Of(s.TextColor(colorNow(rest)), s.Hover(s.TextColor(colorNow(on))), inkFade())
+	})
 }
 
 // hoverBorder 是边框色的悬停写法：常态 rest，指针经过 on。
@@ -100,8 +133,13 @@ func hoverInk(rest, on s.Color) s.Attr {
 // 和 hoverInk 是一族，只是落在边框上。1.0 之前两者是同一类返回
 // ui.Color 的取色函数，迁移时把边框那几处错接到了 hoverInk——它现在只设
 // 字色，边框色整条丢失（订阅按钮、岛上的 X 与关注、取消订阅、播放页收起）。
-func hoverBorder(rest, on s.Color) s.Attr {
-	return s.Of(s.BorderColor(rest), s.Hover(s.BorderColor(on)), inkFade())
+func hoverBorder[R, O s.ColorValue](rest R, on O) s.Attr {
+	if colorConst(rest) && colorConst(on) {
+		return s.Of(s.BorderColor(colorNow(rest)), s.Hover(s.BorderColor(colorNow(on))), inkFade())
+	}
+	return s.Dynamic(func() s.Attr {
+		return s.Of(s.BorderColor(colorNow(rest)), s.Hover(s.BorderColor(colorNow(on))), inkFade())
+	})
 }
 
 // inkFade 是颜色过渡本身。1.0 把它挂在元素样式上一次性交给引擎，

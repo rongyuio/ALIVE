@@ -31,7 +31,9 @@ func danmuTagInput(tags *[]string, label, placeholder string, onChange func()) u
 	e.Style(style.Background(style.Palette.Surface.Alpha(0.5)), style.BorderWidth(1),
 		style.BorderColor(style.Palette.Border),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
-		style.Hover(style.BorderColor(t.Border.Mix(t.Text, 0.25))),
+		style.Dynamic(func() style.Attr {
+			return style.Hover(style.BorderColor(colorNow(theme.Border).Mix(colorNow(theme.TextPrimary), 0.25)))
+		}),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160e6}, Colors: true}))
 
 	line := ui.ShapeText("Ag", style.Of(style.FontSize(theme.TextSM)), 0).Height
@@ -63,7 +65,9 @@ func danmuTagInput(tags *[]string, label, placeholder string, onChange func()) u
 			chip := ui.Row().Style(style.Height(height), style.MinWidth(0), style.MaxWidth(style.Percent(100)),
 				style.NoShrink(true), style.Align(style.Center), style.Gap(t.Space(.5)),
 				style.PaddingStart(t.Space(2.25)), style.PaddingEnd(t.Space(.75)),
-				style.Radius(height/2), style.Background(t.Background.Mix(t.Text, .05)),
+				style.Radius(height/2), style.Background(func() style.Color {
+					return colorNow(theme.BgPrimary).Mix(colorNow(theme.TextPrimary), .05)
+				}),
 				style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 				style.Cursor(style.CursorDefault)).KeepFocus()
 			chip.Children(func() {
