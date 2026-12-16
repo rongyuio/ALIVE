@@ -101,18 +101,27 @@ func measureChips(names []string, size, weight, padH, gap, maxW float32) rowBox 
 //
 // key 在同一行里要唯一——三行分区共用一套组件，各自的 key 前缀不同。
 func slider(key string, box rowBox, index int, h, radius float32, bg s.Color) ui.Element {
-	x, w := box.at(index)
+	return sliderAt(key, box, func() int { return index }, h, radius, bg)
+}
+
+// sliderAt 是滑块跟着信号走的版本：1.0 的视图只建一次，选中项变了要让
+// 滑块自己挪过去，所以索引是一枚读信号的函数，不是建视图那一刻算出的数。
+//
+// 位置、宽度、透明度三样都用同一支弹簧过渡：换选中项时它们一起走，
+// 滑块是一块连续移动的材质，不是三处各跑各的动画。宽度为 0（越界）时它
+// 收回去而不是停在错的地方。
+func sliderAt(key string, box rowBox, index func() int, h, radius float32, bg s.Color) ui.Element {
+	at := func() (float32, float32) { return box.at(index()) }
 	// ZIndex(-1)：绝对定位的兄弟本来画在所有流元素之上，滑块会把选中项
 	// 的文字整块盖住。压到流元素下面，它就是一块底色。
-	//
-	// 位置、宽度、透明度三样都用同一支弹簧过渡：换选中项时它们一起走，
-	// 滑块是一块连续移动的材质，不是三处各跑各的动画。
-	anim := slideFor(box)
-	tr := &ui.Transition{Animation: anim, Position: true, Width: true, Opacity: true}
+	tr := &ui.Transition{Animation: slideFor(box), Position: true, Width: true, Opacity: true}
 	el := ui.Box().
 		Style(s.Position(s.Absolute), s.Top(0), s.Height(h), s.Radius(radius),
 			s.Background(bg), s.ZIndex(-1)).
-		Style(s.Left(x), s.Width(w), s.Opacity(boolF(w != 0)), ui.Animate(tr))
+		Style(s.Left(func() float32 { x, _ := at(); return x }),
+			s.Width(func() float32 { _, w := at(); return w }),
+			s.Opacity(func() float32 { _, w := at(); return boolF(w != 0) }),
+			ui.Animate(tr))
 	return el
 }
 
@@ -136,7 +145,3 @@ func (a *App) tabIDs() []string {
 	ids = append(ids, "follows")
 	return append(ids, a.PlatformOrder...)
 }
-
-// navFeedKey 是首页内容层的身份：换代就换 key，换到的是一棵全新的子树。
-// 它必须跟着 navSeq 走，不能跟着数据走——数据刷新不该换代。
-func (a *App) navFeedKey() string { return navKey("feed", a.navSeq) }

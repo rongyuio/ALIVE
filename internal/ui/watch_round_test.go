@@ -163,7 +163,7 @@ func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 底栏只有 hover 时才吃输入。
-	tt.Move(160, 90)
+	tt.MoveTo(ui.Point{X: 160, Y: 90})
 	tt.Frame()
 	r, ok := tt.Find("音量 " + room.Name)
 	if !ok {
@@ -171,8 +171,8 @@ func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	}
 	x, y := r.X+r.W/2, r.Y+r.H/2
 
-	tt.Scroll(x, y, 0, -40)
-	tt.Scroll(x, y, 0, -40)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -40)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -40)
 
 	want := 0.5 + 2*watchWheelStep(-40)
 	if math.Abs(float64(s.volume-want)) > 1e-6 {
@@ -183,7 +183,7 @@ func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	// 这正是那半个缺陷的形状：处理函数手里的是建帧时那份快照，读快照就会把
 	// 这中间改的值整个盖掉。
 	a.setTileVolume(room, 0.8)
-	tt.Scroll(x, y, 0, -40)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -40)
 
 	want = 0.8 + watchWheelStep(-40)
 	if math.Abs(float64(s.volume-want)) > 1e-6 {

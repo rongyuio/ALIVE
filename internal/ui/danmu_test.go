@@ -421,14 +421,14 @@ func TestDanmuOffDropsFlight(t *testing.T) {
 // 缺陷是带表情的弹幕按默认字重量、按 700 画：量出来偏窄，弹幕走到左边缘时
 // 尾巴还在画面里，整条先被丢掉。字重只能有一处来源，两处各写一份就会漂。
 func TestDanmuFlyWeightMatchesMeasurement(t *testing.T) {
-	body := funcBody(t, "danmu.go", "func (a *App) danmuLayer(c *ui.Context) {")
+	body := funcBody(t, "danmu.go", "func (a *App) drawDanmu() {")
 	if strings.Contains(body, "FontWeight(700)") || strings.Contains(body, "FontWeight(400)") {
-		t.Error("danmuLayer 里又写死了字重：量宽和画字各写一份就会漂")
+		t.Error("drawDanmu 里又写死了字重：量宽和画字各写一份就会漂")
 	}
 	if !strings.Contains(body, "setWeight(danmuFlyWeight)") {
 		t.Error("量宽前没把 spans 的字重钉成画上去的那个")
 	}
-	if !strings.Contains(body, "FontWeight(danmuFlyWeight)") {
+	if !strings.Contains(body, "FontWeight(s.Weight(danmuFlyWeight))") {
 		t.Error("画字没读 danmuFlyWeight")
 	}
 }

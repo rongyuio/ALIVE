@@ -117,12 +117,11 @@ func TestInjectedLoader(t *testing.T) {
 	})
 	t.Cleanup(func() { SetLoaderForTest(nil) })
 
-	// TODO(mygo 1.0): Image reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	if got := Image("https://example.invalid/a.jpg", 100); got != bmp {
+	// 1.0 起这一层返回 Reader：值要从 Get 里读，直接比 Reader 什么都比不出来。
+	if got := Image("https://example.invalid/a.jpg", 100); got == nil || got.Get() != ui.ImageSource(bmp) {
 		t.Errorf("Image = %v, want injected bitmap", got)
 	}
-	// TODO(mygo 1.0): Avatar reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	if got := Avatar("https://example.invalid/a.jpg"); got != bmp {
+	if got := Avatar("https://example.invalid/a.jpg"); got == nil || got.Get() != ui.ImageSource(bmp) {
 		t.Errorf("Avatar = %v, want injected bitmap", got)
 	}
 }

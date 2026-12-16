@@ -219,32 +219,32 @@ func TestPlatformSwitchUsesWarmCache(t *testing.T) {
 	}
 }
 
-// 列表在保留的 ListState 下变短，不能拿上一帧的可见范围去索引。
+// 列表滚到深处之后变短，不能拿上一帧的可见范围去索引。
 //
-// Visible 给的是上一帧的范围：关注列表从几百条刷回第一屏时 first 还停在大行
-// 号上，list[first] 越界。框架的帧循环没有 recover，这一下是整个进程崩掉。
+// 关注列表从几百条刷回第一屏时，可见范围还停在靠后的行号上，`list[first]`
+// 就越界，而框架的帧循环没有 recover，这一下是整个进程崩掉。1.0 的可见范围
+// 住在列表自己手里、按行身份对齐，换代时整棵子树重来；这条钉的是后果：
+// 滚深处再换一份短列表，不许 panic。
 func TestGridSurvivesListShrinkingUnderView(t *testing.T) {
 	a := newApp()
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	ls := &ui.ListState{}
 	list := convertRooms(roomsN(0, 400))
+	gen := ui.NewSignal(0)
 	tt := ui.NewTesterWith(func() {
-		a.grid(list, ls, nil)
+		ui.DynamicOn(gen.Get, func(int) {
+			a.grid(func() []Streamer { return list }, nil)
+		})
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 先滚到深处，让可见范围落在靠后的行号上。
-	tt.Wheel(450, 400, 0, 12000)
-	first, last := ls.Visible()
-	if first < 10 {
-		t.Fatalf("前提不成立：滚动后可见范围还在顶部 %d..%d", first, last)
-	}
-	// 列表变短：上一帧的 first 落在新长度之外。
+	tt.Wheel(ui.Point{X: 450, Y: 400}, 0, 12000, false, 0)
+
+	// 列表变短：上一帧的可见范围落在新长度之外。
 	list = convertRooms(roomsN(0, 6))
+	gen.Set(1)
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				t.Fatalf("列表变短后重建网格 panic 了（first=%d，新长度 %d）：%v",
-					first, len(list), r)
+				t.Fatalf("列表变短后重建网格 panic 了（新长度 %d）：%v", len(list), r)
 			}
 		}()
 		tt.Frame()

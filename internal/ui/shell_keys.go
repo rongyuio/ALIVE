@@ -26,7 +26,7 @@ func (a *App) shellKeys() {
 	})
 
 	// 播放页没有输入框，但浮层里的控件可能出现；有焦点在文本上时一律让开
-	if a.Router.Path() != routePlayer || c.FocusTakesText() {
+	if a.routePath() != routePlayer || c.FocusTakesText() {
 		return
 	}
 
@@ -36,7 +36,7 @@ func (a *App) shellKeys() {
 	// 先调 Shortcut 再读它。提前读出来拿到的是本帧更早的快捷（或上一帧）
 	// 留下的状态，通常恒为 false，闸门形同虚设：按住空格时每个自动重复
 	// 都会被当成一次新按下。
-	if a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		return
 	}
 	a.onceKeys()
@@ -56,7 +56,7 @@ func (a *App) handleEscape(wasFull bool) {
 	if a.Router == nil {
 		return
 	}
-	if a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		// 第二档：结束这一路——和岛上那颗 X 同一个动作。焦点在观测墙里时
 		// 只收声、格子留成静音预览；不在墙上就连引擎一起关。没有焦点时
 		// closeFocus 什么都不做。

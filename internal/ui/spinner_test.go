@@ -20,7 +20,7 @@ func TestSpinnerKeepsFramesComing(t *testing.T) {
 	}
 	tt := ui.NewTester(view, 40, 40)
 	tt.Frame()
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("spinner 没有请求下一帧——环转不起来")
 	}
 	first := tt.Image()

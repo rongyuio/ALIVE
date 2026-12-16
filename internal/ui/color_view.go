@@ -26,7 +26,8 @@ import (
 // 抹成 0，拖回来就变成红色、色相条跟着跳。见 TestColorPlaneKeepsHSVAtZeroValue。
 func danmuColorView(value *style.Color, onChange func()) ui.Element {
 	c := ui.Current()
-	t := c.Theme()
+	// 读一次：颜色面板整套尺寸都按当前配色算，配色换了整棵树会重建。
+	t := ui.Untrack(c.Theme)
 
 	hsv := ui.NewSignal(rgbToHSV(*value))
 	format := ui.NewSignal(0)
@@ -248,7 +249,8 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 // colorChannel 是一条 20 高的色带滑杆。值放在信号里，滑杆自己收发。
 func colorChannel(value *ui.Signal[float64], hi float64, label string, paint func(*ui.Painter, ui.Rect)) ui.Element {
 	c := ui.Current()
-	t := c.Theme()
+	// 读一次：尺寸按当前配色算，配色换了整棵树会重建。
+	t := ui.Untrack(c.Theme)
 	d := t.Space(5)
 
 	var e ui.Element
@@ -297,7 +299,8 @@ func colorChannel(value *ui.Signal[float64], hi float64, label string, paint fun
 		if e.FocusVisible() {
 			e.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				d := c.Theme().Space(5)
-				k := ui.Rect{X: r.X + d/2 + (r.W-d)*float32(value.Get()/hi) - 4, Y: r.Y + d/2 - 4, W: 8, H: 8}
+				// Peek：Draw 不是绑定，外面那条 Effect 读同一个信号并 Repaint。
+				k := ui.Rect{X: r.X + d/2 + (r.W-d)*float32(value.Peek()/hi) - 4, Y: r.Y + d/2 - 4, W: 8, H: 8}
 				p.FocusRing(k, 4)
 			})
 		}
@@ -308,7 +311,8 @@ func colorChannel(value *ui.Signal[float64], hi float64, label string, paint fun
 
 func colorField(draft *ui.Signal[string], label string, commit func(string)) ui.Element {
 	c := ui.Current()
-	t := c.Theme()
+	// 读一次：尺寸按当前配色算，配色换了整棵树会重建。
+	t := ui.Untrack(c.Theme)
 	weight := float32(1)
 	if label == "#" {
 		weight = 2

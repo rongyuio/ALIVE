@@ -1,36 +1,9 @@
 package ui
 
-import (
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-
-	"alive/internal/theme"
-)
-
-// 按下反馈。
+// pressDimAlpha 是按下那一层压暗的浓度：控件内部盖一层黑 16%，
+// 让「按下去了」和「只是悬停」在同一帧里分得开。
 //
-// 全应用以前只有 hover 变色，按下时零反应：按下去和没按下去长得一样，只有
-// 松开之后才有结果。Apple 那条「按下即响应」说的就是这件事——延迟一出现，
-// 直接感就掉一档。
-//
-// 做法只有一层压暗，没有动画：按下是二值的，它要的是"立刻"。给它一段
-// 过渡反而会让快速连点看起来像卡顿。松开时遮罩直接消失，和 CSS 的
-// :active 同一条语义。
-//
-// 不用 Scale：MyGo 的缩放会让文字重新栅格化，40 高的按钮在 0.97 下按一下
-// 会整块抖一次。亮度只动颜色，不碰排版。
+// 1.0 里这不再是插在 Children 最后的一个绝对定位遮罩元素，而是元素样式
+// 的一个状态：style.Pressed(style.Background(theme.Black.Alpha(pressDimAlpha)))。
+// 遮罩那套要自己算圆角、还要 PassThrough 让指针穿过去，样式层两样都省了。
 const pressDimAlpha float32 = 0.16
-
-// pressDim 在控件内部盖一层按下遮罩，调用点必须写在 Children 的最后。
-//
-// 遮罩 PassThrough：它只是装饰，压在按钮上不能把点击吃掉——否则按下去
-// 的那一下反而落不到按钮上。
-//
-// radius 传控件自己的圆角，遮罩才不会在四角露出直边。
-func pressDim(down bool, radius float32) {
-	if !down {
-		return
-	}
-	// TODO(mygo 1.0): .Background(theme.Black.Alpha(pressDimAlpha)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Radius(radius), s.Background(theme.Black.Alpha(pressDimAlpha))).PassThrough(true)
-}

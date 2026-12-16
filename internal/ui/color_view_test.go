@@ -28,17 +28,17 @@ func TestColorPlaneKeepsHSVAtZeroValue(t *testing.T) {
 	cx := plane.X + plane.W*.5
 
 	// 拖到底边：v 掉到 0，颜色变成黑。
-	tt.Press(cx, plane.Y+plane.H-1)
+	tt.Press(ui.Point{X: cx, Y: plane.Y + plane.H - 1}, 0)
 	tt.Frame()
-	tt.Release(cx, plane.Y+plane.H-1)
+	tt.Release(ui.Point{X: cx, Y: plane.Y + plane.H - 1})
 	if got := rgbToHSV(value).v; got > .02 {
 		t.Fatalf("拖到底边之后明度 = %.2f，应为 0", got)
 	}
 
 	// 拖回中间：色相还是原来那一支，不是 0（红）。
-	tt.Press(cx, plane.Y+plane.H*.5)
+	tt.Press(ui.Point{X: cx, Y: plane.Y + plane.H*.5}, 0)
 	tt.Frame()
-	tt.Release(cx, plane.Y+plane.H*.5)
+	tt.Release(ui.Point{X: cx, Y: plane.Y + plane.H*.5})
 	tt.Frame()
 
 	if value.R == 0 && value.G == 0 && value.B == 0 {

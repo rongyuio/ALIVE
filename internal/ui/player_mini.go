@@ -123,8 +123,6 @@ func (a *App) MiniPlayer() {
 	//   syncPlayer    暂停键翻了焦点会话的播放意图之后真的要推给播放器
 	//   trackFirstFrame  首帧预算、地址到期、断流看门狗
 	c := ui.Current()
-	a.syncPlayer()
-	a.trackFirstFrame()
 
 	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Black), s.Overflow(s.Clip))
 	// 指针在不在小窗里：控制条据此淡入淡出，所以要先是信号。
@@ -143,13 +141,16 @@ func (a *App) MiniPlayer() {
 		if p != nil {
 			ui.Video(p).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p == nil || !p.Ready() {
-			w := c.Size().Get().Width
+		// 首帧到了封面就撤：Show 读的是播放器状态信号，盖到画面上不再靠
+		// 建视图那一刻的 Ready()。
+		ui.Show(func() bool { return p == nil || !p.Ready() }, func() {
+			// 封面分辨率只决定解哪一档图：细节档位差一档不影响画面正确性，
+			// 换窗口大小后下一次重建就对上。
+			w := c.Size().Peek().Width
 			if src := images.Image(a.currentCover(), w); src != nil {
 				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 			}
-		}
+		})
 
 		// 拖动区：铺满整个画面。控制条后画，所以仍然可点。
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).DragWindow()
@@ -192,7 +193,14 @@ func (a *App) MiniPlayer() {
 	//
 	// 小窗里没有「播放页」可以挂观察：主窗口收起时这一份就是唯一在画的
 	// 表面，所以续帧也挂成每帧的循环，和外壳那条同一个时机。
-	_ = c
+	//
+	// 播放意图和首帧预算同样每帧推一次：它们以前在构建里跑，视图只建一次
+	// 之后就成了「进小窗那一帧跑一次」。
+	ui.OnFrame(func(ui.Frame) bool {
+		a.syncPlayer()
+		a.trackFirstFrame()
+		return true
+	})
 }
 
 // miniBtn 是小窗控制条上的一枚图标按钮：无底色，hover 才亮。

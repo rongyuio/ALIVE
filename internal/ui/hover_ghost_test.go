@@ -60,15 +60,15 @@ func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 	b, _ := tt.Find("斗鱼")
 	cx, cy := b.X+b.W/2, b.Y+b.H/2
 
-	tt.Move(cx, cy)
+	tt.MoveTo(ui.Point{X: cx, Y: cy})
 	tt.Advance(400 * time.Millisecond)
 	if c := probeColor(tt, px, py); !isClose(c, theme.FillTertiary) {
 		t.Fatalf("悬停时取样点 %d,%d 是 %v，应为 FillTertiary %v——取样点不在胶囊里，后面两条判据都是空的",
 			px, py, c, theme.FillTertiary)
 	}
 
-	tt.Press(cx, cy)
-	tt.Release(cx, cy)
+	tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	tt.Release(ui.Point{X: cx, Y: cy})
 	// 松手那一帧滑块还在 B站（弹簧下一帧才起动），此时斗鱼这一格就该没有底了。
 	if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary) {
 		t.Errorf("点中斗鱼的那一帧，它自己还铺着 hover 底：滑块同时往这一格走，两层颜色叠在一起")
@@ -105,10 +105,10 @@ func TestGroupTabHoverFillSettlesWhileSelected(t *testing.T) {
 		t.Fatal("找不到「热门」分区 tab")
 	}
 	click := func(b ui.Rect) {
-		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		tt.Advance(400 * time.Millisecond)
-		tt.Press(b.X+b.W/2, b.Y+b.H/2)
-		tt.Release(b.X+b.W/2, b.Y+b.H/2)
+		tt.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
+		tt.Release(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	}
 
 	// 先选中「手游」，让它带着 hover 底进入选中态。

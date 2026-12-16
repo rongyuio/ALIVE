@@ -90,7 +90,7 @@ func (a *App) searchButton() {
 
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		panel.Style(
-			style.Width(a.searchPanelWidth()), style.Padding(8), style.Gap(6),
+			style.Width(func() style.Length { return style.Px(a.searchPanelWidth()) }), style.Padding(8), style.Gap(6),
 			style.Radius(theme.RadiusMD), style.Background(theme.BgElevated),
 			style.BorderWidth(1), style.BorderColor(theme.Border),
 			style.Shadow(
@@ -108,9 +108,8 @@ func (a *App) searchButton() {
 }
 
 func (a *App) searchPanelWidth() float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w := c.Size().Get().Width
+	// Peek：面板宽度按当下窗口算，跟着窗口走的活值由绑定的函数承担。
+	w := ui.Current().Size().Peek().Width
 	if w-24 < searchPanelW {
 		return w - 24
 	}

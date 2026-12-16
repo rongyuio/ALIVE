@@ -58,23 +58,50 @@ func hoverFillRestOn(enabled bool, rest, on s.Color) s.Attr {
 	return s.Of(s.Background(rest), s.Hover(s.Background(on)), inkFade())
 }
 
+// hoverFillWhenNot 是 hoverFillOn 的活条件版：selected() 读信号，选中项一变
+// 整层悬停样式当场挂上或摘掉。
+//
+// 为什么这一档不带颜色过渡：这些控件的选中态由滑块画，而滑块要跑满一根弹簧。
+// 点中的那一帧滑块还停在上一格、选中态却已经交出去了；这块 hover 底如果从
+// 旧值往透明淡出，接下来二百多毫秒它就压在正滑过来的滑块上——屏幕上看起来
+// 是两个选中项。底色整块来、整块去，字色那一层（pickInk）照旧走过渡，读起来
+// 是「这一格亮了」，不是两套反馈。
+func hoverFillWhenNot(selected func() bool, on s.Color) s.Attr {
+	return s.Of(s.Background(s.Transparent),
+		s.When(func() bool { return !selected() }, s.Hover(s.Background(on))))
+}
+
+// pickInk 是「这一格是不是选中项」的墨色：选中压过悬停，其余常态次级、指针
+// 经过提亮一档。
+//
+// 读信号而不是建视图那一刻的布尔：1.0 的视图只建一次，写成布尔的话点中的
+// 那一格字色永远停在旧的那一档，而滑块已经滑过来了。
+func pickInk(selected func() bool, rest, on, picked s.Color) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if selected() {
+			return hoverInk(picked, picked)
+		}
+		return hoverInk(rest, on)
+	})
+}
+
+// pickWeight 是选中项的加粗。宽度按 600 量（见 labelWeight），所以字重变了
+// 不会把格子撑开。
+func pickWeight(selected func() bool) s.Attr {
+	return s.FontWeight(func() s.Weight {
+		if selected() {
+			return 600
+		}
+		return 500
+	})
+}
+
 // hoverInk 是"指针经过时字色变一下"的统一写法。
 //
 // 和 hoverFill 同一族动效：同一枚控件上底色与文字必须同步，否则一半在弹、
 // 一半在跳。rest 是常态色，on 是悬停色。
 func hoverInk(rest, on s.Color) s.Attr {
 	return s.Of(s.TextColor(rest), s.Hover(s.TextColor(on)), inkFade())
-}
-
-// hoverBorderInk 是「常态颜色不变，指针经过换色」的一层：底色和文字都
-// 由调用方先给，这一层只补悬停那一档。
-func hoverBorderInk(on s.Color) s.Attr {
-	return s.Of(s.Hover(s.TextColor(on)), inkFade())
-}
-
-// hoverBorder 是边框的悬停色，用法同 hoverInk。
-func hoverBorder(rest, on s.Color) s.Attr {
-	return s.Of(s.BorderColor(rest), s.Hover(s.BorderColor(on)), inkFade())
 }
 
 // inkFade 是颜色过渡本身。1.0 把它挂在元素样式上一次性交给引擎，

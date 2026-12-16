@@ -51,9 +51,9 @@ func (a *App) syncOverlay() {
 	// 穿透到 Shell 末尾的 shellKeys，对背后正在播的那一路生效。
 	// Esc 也由这一层自己消费，和 PopoverBase / DialogBase 的层级一致，
 	// 不再依赖 handleEscape 恰好先看 SyncOpen。
-	c := ui.Current()
-	// TODO(mygo 1.0): .Padding(c.Theme().Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bg := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, .18)), s.Align(s.Center), s.Padding(c.Theme().Space(5))).Modal().Label("关闭数据同步")
+	// 读一次：内距按当前配色算，配色换了外壳整棵树会重建。
+	t := ui.Untrack(ui.Current().Theme)
+	bg := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, .18)), s.Align(s.Center), s.Padding(t.Space(5))).Modal().Label("关闭数据同步")
 	// 点遮罩与 Esc 都只是「关掉」，挂成回调而不是每帧问一次。
 	closeSync := func() {
 		a.syncFlag().Set(false)
@@ -64,9 +64,7 @@ func (a *App) syncOverlay() {
 
 	bg.Children(func() {
 		ui.Box().Style(s.Grow(1))
-		// TODO(mygo 1.0): .Padding(c.Theme().Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(c.Theme().Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		panel := ui.Column().Style(s.Width(syncDialogW), s.Radius(theme.RadiusMD), s.Padding(c.Theme().Space(5)), s.Gap(c.Theme().Space(3)), s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{X:
+		panel := ui.Column().Style(s.Width(syncDialogW), s.Radius(theme.RadiusMD), s.Padding(t.Space(5)), s.Gap(t.Space(3)), s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(s.BoxShadow{X:
 
 		// --shadow-lg：0 38px 72px -30px rgba(0,0,0,.85)
 		0, Y: 38, Blur: 72, Spread: -30, Color: theme.ShadowModal}, s.BoxShadow{X: 0, Y: 6, Blur: 16, Spread: 0, Color: theme.ShadowContact})).Label("数据同步")

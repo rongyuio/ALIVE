@@ -196,28 +196,16 @@ func (a *App) danmuPanelHandle(open *ui.Signal[bool]) {
 }
 
 func (a *App) danmuPanelList() {
-	// 贴底由 ListState.FollowEnd 自己管：贴底时新弹幕把底推上来，用户上滑就脱离、
-	// 滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。这里只负责在脱离时累计
-	// 「N 条新弹幕」。
-	n := a.panelNewDanmu()
-	if a.panelList == nil || a.panelList.AtEnd() {
-		a.panelPending = 0
-	} else if n > 0 {
-		a.panelPending += n
-	}
-
-	// 数据层只产出 chat 和 SC，这里不用再过滤——礼物、进场、公告
-	// 根本不会进 DanmuLog。只按上限截断。
-	list := a.DanmuLog
-	if len(list) > danmuPanelMaxLines {
-		list = list[len(list)-danmuPanelMaxLines:]
-	}
 	// 行的身份是 Seq，不是位置：日志被截断、前面的行挤掉时，剩下每行的
 	// 身份不会跟着漂。列表自己按身份对齐，滚动位置也由它保持。
 	//
+	// 项目给的是**读得出来的东西**：1.0 的视图只建一次，直接把切片传进去
+	// 等于把建它的那一帧的历史定死，之后新弹幕照进，面板再也不长。版本号
+	// 每长一条推一格，列表才重新取一次切片。
+	//
 	// 空列表不画占位文案：连接状态在后台，界面根本拿不到「正在连接」
 	// 这个事实——连上了只是没人在说话，也会一直挂着那行字。
-	a.panelList = ui.List(list, func(d danmuLine) uint64 { return d.Seq }, func(d danmuLine, _ ui.ListRow) {
+	a.panelList = ui.List(a.panelLines, func(d danmuLine) uint64 { return d.Seq }, func(d danmuLine, _ ui.ListRow) {
 		a.danmuPanelItem(d)
 	}).
 		// 贴底：新弹幕把底推上来，用户上滑就脱离、滑回底部又跟上，
@@ -225,26 +213,93 @@ func (a *App) danmuPanelList() {
 		FollowEnd().
 		Style(style.Grow(1), style.Padding(12, 10, 16, 10), style.Gap(danmuPanelListGap))
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.panelPending > 0 {
+	// 「N 条新弹幕」：计数本身仍是普通字段（同一个真相），信号是它给界面
+	// 的那一面——tickDanmuPanel 每帧把字段写进去。
+	pending := a.ensurePanelPending()
+	ui.Show(func() bool { return pending.Get() > 0 }, func() {
 		pill := ui.Row().Style(style.Height(28), style.Padding(0, 12, 0, 12), style.Gap(5), style.Radius(theme.RadiusFull), style.Background(theme.Accent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Attach(
 
 			style.AnchorBottom, style.AnchorBottom), style.Bottom(12)).Label("回到最新弹幕")
 
-		// TODO(mygo 1.0): this handler changes a.panelPending, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		pill.OnClick(func() {
 			if a.panelList != nil {
 				a.panelList.ScrollToEnd()
 			}
 			a.panelPending = 0
+			pending.Set(0)
 		})
 		pill.Children(func() {
 			// 胶囊前面有一枚 ArrowDown（12px / 2.6）
 			ui.Icon(iconArrowDown).Style(style.FontSize(12), style.TextColor(theme.AccentText))
-			ui.Textf("%d 条新弹幕", a.panelPending).
+			ui.Textf("%d 条新弹幕", pending).
 				Style(style.FontSize(theme.TextXS), style.FontWeight(600), style.TextColor(theme.AccentText))
 		})
+	})
+}
+
+// panelLines 是面板要显示的那一段历史，尾部截断到 danmuPanelMaxLines。
+//
+// 先读一下版本号：ui.List 的项目就是绑在这个读数上的，日志每长一条，
+// 版本号推一格，列表才重新取一次切片。
+func (a *App) panelLines() []danmuLine {
+	a.danmuLogVersion().Get()
+	list := a.DanmuLog
+	if len(list) > danmuPanelMaxLines {
+		list = list[len(list)-danmuPanelMaxLines:]
 	}
+	return list
+}
+
+// danmuLogVersion 是弹幕历史的版本号。
+//
+// 1.0 的视图只建一次，切片是值不是读口：换了切片没有任何人会醒来。
+// 增删历史的两条路（appendDanmuLog / clearDanmuLog）都从这里推一格。
+func (a *App) danmuLogVersion() *ui.Signal[int] {
+	if a.danmuLogSeq == nil {
+		a.danmuLogSeq = ui.NewSignal(0)
+	}
+	return a.danmuLogSeq
+}
+
+// appendDanmuLog 记一条历史，并推一格版本号。
+func (a *App) appendDanmuLog(d danmuLine) {
+	a.DanmuLog = append(a.DanmuLog, d)
+	if len(a.DanmuLog) > danmuLogMax {
+		a.DanmuLog = a.DanmuLog[len(a.DanmuLog)-danmuLogMax:]
+	}
+	a.danmuLogVersion().Update(func(v int) int { return v + 1 })
+}
+
+// clearDanmuLog 清空历史（换台、离开播放页），同样推一格版本号。
+func (a *App) clearDanmuLog() {
+	a.DanmuLog = nil
+	a.danmuLogVersion().Update(func(v int) int { return v + 1 })
+}
+
+// ensurePanelPending 是「N 条新弹幕」给界面的那一面。
+func (a *App) ensurePanelPending() *ui.Signal[int] {
+	if a.panelPendingSig == nil {
+		a.panelPendingSig = ui.NewSignal(0)
+	}
+	return a.panelPendingSig
+}
+
+// tickDanmuPanel 每帧结算一次面板的未读计数，由播放页的帧循环调用。
+//
+// 结算本身（panelNewDanmu）读的是普通字段，所以必须有地方每帧调一次：
+// 1.0 的视图只建一次，把它写在视图里等于只算建视图那一帧。
+func (a *App) tickDanmuPanel() {
+	if !a.ensurePanelOpen().Peek() {
+		return
+	}
+	n := a.panelNewDanmu()
+	atEnd := a.panelList == nil || ui.Untrack(func() bool { return a.panelList.AtEnd() })
+	if atEnd {
+		a.panelPending = 0
+	} else if n > 0 {
+		a.panelPending += n
+	}
+	a.ensurePanelPending().Set(a.panelPending)
 }
 
 // panelLineMark 是「上次结算时最后看到的那一条」的身份。

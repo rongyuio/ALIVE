@@ -24,9 +24,7 @@ import (
 // 放到顶栏做成一个 tab 之后它就是普通页面：和首页同一层级、同一套正文
 // padding，切过去看、切回来内容还在。
 func (a *App) FollowsPage() {
-	pad := a.bodyPadX()
-	// TODO(mygo 1.0): .Padding(pad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(style.Grow(1), style.Padding(0, pad, 0, pad), style.Gap(12)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.PaddingX(func() float32 { return a.bodyPadX() }), style.Gap(12)).Children(func() {
 		a.followsPanel()
 		// 换分区就是换了一份列表，和首页换分区同一个语法：换代换 key，
 		// 新旧内容直接交换。分区面板留在原地，它是这一屏的边框。
@@ -262,7 +260,9 @@ func (a *App) followsSectionTab(id string, selected bool) {
 			style.BoxShadow{Y: 6, Blur: 16, Color: theme.ShadowPanel},
 			style.BoxShadow{Y: 2, Blur: 6, Color: theme.ShadowContact},
 		), style.Background(theme.FillQuaternary))).
-		Style(style.When(dragging.Get, style.When(selected, style.Background(theme.AccentSoft)))).
+		// selected 是建视图期的常量，所以两条一起写在条件里：s.When 里再套
+		// s.When 会 panic（内层的属性表是常量）。
+		Style(style.When(func() bool { return dragging.Get() && selected }, style.Background(theme.AccentSoft))).
 		// 拖到谁身上谁描一圈内边，落位前就看得见目标。
 		Style(style.When(over.Get, style.Shadow(style.BoxShadow{Spread: 1, Color: theme.Accent.Mix(style.Transparent, .35), Inset: true}))).
 		Label(name)
@@ -480,10 +480,11 @@ func (a *App) followsGrid(list []Streamer) {
 		if len(a.followStreamers()) == 0 {
 			empty = "还没有关注的主播"
 		}
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		w := c.Size().Get().Width
-		// TODO(mygo 1.0): .Width(w - 2*a.bodyPadX() - theme.ScrollbarW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(w-2*a.bodyPadX()-theme.ScrollbarW), style.Padding(64, 20, 64, 20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		// 空态铺正文宽度：宽度交给函数，跟着窗口变。
+		ui.Box().Style(style.Width(func() style.Length {
+			w := c.Size().Get().Width
+			return style.Px(w - 2*bodyPadXFor(w) - theme.ScrollbarW)
+		}), style.Padding(64, 20, 64, 20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			ui.Text(empty).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
 		})
 		return
@@ -573,7 +574,7 @@ func (a *App) followsRow(key string, s Streamer) {
 				// 播完一次就停在末值（环会扩满后透明，看起来只剩绿点）。
 				ring := ui.Box().Key(dotKey+"-ring").
 					Style(style.Position(style.Absolute), style.Right(-1), style.Bottom(-1), style.Width(15), style.Height(15), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline), style.Origin(.5, .5))
-				if c.Preferences().ReduceMotion {
+				if ui.Untrack(c.Preferences).ReduceMotion {
 					// reduced motion 下关掉脉冲，只留静态绿点
 					ring.Style(style.Opacity(0))
 				} else {
@@ -652,7 +653,8 @@ func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float
 	}
 	ring := ui.AnimateTo(func() float32 { return ringTarget }, theme.EaseOut(followsRingDur))
 	if busy && progress >= 0 {
-		btn.Draw(func(p *ui.Painter, r ui.Rect) { refreshRing(p, r, ring.Get()) })
+		// Draw 读的是 Peek：它不是绑定，读一个动画值不会自己重画。
+		btn.Draw(func(p *ui.Painter, r ui.Rect) { refreshRing(p, r, ring.Peek()) })
 		// 画的内容读的是动画值，值变了得让引擎重画这一块。
 		ui.Watch(ring.Get, func(_, _ float32) { btn.Repaint() })
 	}
@@ -679,8 +681,6 @@ const (
 	followsRingStroke float32 = 2
 	// .indicator 的 transition: stroke-dashoffset 220ms var(--ease-out)
 	followsRingDur = theme.MotionToggle
-	// --dur-2：.panelCard / .panelName / .panelFilter 的 hover 与选中态过渡
-	followsDur2 = theme.MotionChrome
 )
 
 // followsSpinStop 是 .actionBtn svg 的 transition：

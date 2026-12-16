@@ -89,6 +89,19 @@ func (a *App) onWatchWall() bool {
 		a.FollowsSection == followsSectionWatch
 }
 
+// ensureIslandWidth 是岛宽那条弹簧：目标一变就往那儿走，过冲自己回来。
+//
+// 1.0 的元素没有键控动画了，动画值是 App 上的状态：宽度与左边缘都从
+// 它算，视图只负责把当前目标告诉它。
+func (a *App) ensureIslandWidth(target float32) *ui.Animated {
+	if a.islandW == nil {
+		a.islandW = ui.NewAnimated(target, ui.Snappy)
+	} else if a.islandW.Target() != target {
+		a.islandW.Animate(target, ui.Snappy)
+	}
+	return a.islandW
+}
+
 // Island 是顶部居中的「灵动岛」，两种形态：
 //
 //	空闲（没有活动）  24 小时制数字时钟
@@ -103,13 +116,37 @@ func (a *App) onWatchWall() bool {
 // 源元素自己也会飞（third_party/mygo/ui/match.go:794）——那正是「点岛进
 // 直播间，岛自己也朝舞台飞」的机器层原因。画面在舞台与岛之间的搬运交给
 // 飞行层（surface_flight.go），岛只负责在原地收窄 / 展开自己的形状。
+// islandKey 是岛的身份：形态（时钟 / 主播信息）和窗口宽度。
+//
+// 宽度在身份里而不是在样式闭包里读：岛的宽度上限按顶栏两端的固定占宽钳，
+// 窗口一窄它就换一套上限，内容也得跟着重排。
+type islandKey struct {
+	open bool
+	winW float32
+}
+
 func (a *App) Island() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW := c.Size().Get().Width
-	form := a.islandFormOf()
-	open := form == islandOpen
+	size := c.Size()
+	// 岛自己也在观察形态：a.focus 只该通过 setFocus / closeFocus 改，但测试
+	// 会直接写这个字段，而「有没有活动」是岛的唯一判据（见 activityKey）。
+	//
+	// 帧循环只在动效开着时留着：岛的光面本来就按刷新率出帧（见 islandGlow），
+	// 所以这里不多花一帧；reduced motion 下不额外空转，形态由 tickShell 每帧
+	// 投影（见 publishSel 那一段）。
+	// 读一次：这枚帧循环活多久只跟当下那档设置有关，设置变了外壳整棵树会重建。
+	reduce := ui.Untrack(c.Preferences).ReduceMotion
+	ui.OnFrame(func(ui.Frame) bool {
+		a.ensureIslandOpen().Set(a.activityKey() != "")
+		return !reduce
+	})
+	ui.DynamicOn(func() islandKey {
+		return islandKey{open: a.ensureIslandOpen().Get(), winW: size.Get().Width}
+	}, func(k islandKey) { a.islandBody(k.open, k.winW) })
+}
 
+// islandBody 按一份形态与宽度把岛建出来，形态一变就整棵换掉。
+func (a *App) islandBody(open bool, winW float32) {
 	showX := open
 	// 首页不量：那时岛上没有主播信息，量出来也没人用。
 	openW := float32(theme.IslandW)
@@ -134,16 +171,14 @@ func (a *App) Island() {
 	island := ui.Box().Key("island").Label("灵动岛").Style(style.Position(style.Absolute), style.Top(islandTop), style.Height(theme.IslandH), style.Radius(theme.RadiusFull)).DragWindow()
 
 	// 弹簧跑宽度：过冲是超出目标（岛比目标宽一点再回来），内容居中，
-	// 裁不到任何东西，回弹正是「灵动」的来源。
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	w := island.AnimateTo("island-w", targetW, ui.Snappy)
+	// 裁不到任何东西，回弹正是「灵动」的来源。1.0 里它是 App 上的一条
+	// 动画值：宽度与左边缘都从它算，取整之后岛每次只挪一整像素。
+	w := a.ensureIslandWidth(targetW)
 	// 岛自己的左边缘也取整。宽度是亚像素的，Left 按 (winW-w)/2 每帧只挪
-	// 零点几像素；岛在窗口里不在整像素上，挂在上面的内容也跟着抖。取整
-	// 之后岛每次只挪一整像素。
-	x := roundDIP((winW - w) / 2)
-	// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-	island.Style(style.Width(w)).Left(x)
+	// 零点几像素；岛在窗口里不在整像素上，挂在上面的内容也跟着抖。
+	island.Style(style.Width(w.Get),
+		style.Left(func() float32 { return roundDIP((winW - w.Get()) / 2) }),
+		ui.Animate(&ui.Transition{Animation: ui.Snappy, Position: true, Width: true}))
 
 	// ---------- 投影：走主题的两级阶梯。
 	//
@@ -160,12 +195,14 @@ func (a *App) Island() {
 
 		// ---------- 本体：从环的内沿接上，和环做成兄弟节点
 		body := ui.Box().Style(style.Position(style.Absolute), style.Top(islandBodyInset), style.Left(islandBodyInset), style.Right(islandBodyInset), style.Bottom(islandBodyInset), style.Radius(theme.RadiusFull-islandBodyInset), style.Background(theme.IslandInk))
-		// TODO(mygo 1.0): ClipInset is an attribute now: s.ClipInset(s.Inset{Top, Right, Bottom, Left})
-		body.ClipInset(0, 0, 0, 0, theme.RadiusFull-islandBodyInset)
+		body.Style(style.ClipInset(style.Inset{Radius: theme.RadiusFull - islandBodyInset}))
 
 		body.Children(func() {
 			if open {
-				a.playerIsland(w)
+				// 内容按弹簧**当前**宽度排，不按目标宽度：展开那几百毫秒里
+				// 沿还在往两边长（见 playerIsland 的注释）。目标宽度只是给
+				// 弹簧的，动画值是这里读的这一枚。
+				ui.DynamicOn(w.Get, func(cur float32) { a.playerIsland(cur) })
 			} else {
 				a.islandPill()
 			}
@@ -378,7 +415,7 @@ func (a *App) playerIsland(w float32) {
 	// 顺序因此是 文字 → 头像 → 热区 → 按钮。
 	{
 		hitLabel := "打开直播间"
-		if a.Router != nil && a.Router.Path() == routePlayer {
+		if a.routePath() == routePlayer {
 			hitLabel = "收起到后台"
 		}
 		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
@@ -408,11 +445,10 @@ func (a *App) playerIsland(w float32) {
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	cancelDown := cancel.Pressed()
+	// 按下遮罩是样式层的一档：s.Pressed 自己开关，不用再问元素。
+	cancel.Style(style.Pressed(style.Background(theme.Black.Alpha(pressDimAlpha))))
 	cancel.Children(func() {
 		ui.Icon(iconX).Style(style.FontSize(15), style.TextColor(theme.MediaText))
-		pressDim(cancelDown, theme.RadiusFull)
 	})
 
 	// 关注：纯图标，不带文字。头像右下角那个绿点已经说明在播，这里
@@ -443,15 +479,13 @@ func (a *App) playerIsland(w float32) {
 	if followed {
 		col = theme.StatusOnlineInk
 	}
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	followDown := btn.Pressed()
+	btn.Style(style.Pressed(style.Background(theme.Black.Alpha(pressDimAlpha))))
 	btn.Children(func() {
 		ico := iconStar
 		if followed {
 			ico = iconStarFilled
 		}
 		ui.Icon(ico).Style(style.FontSize(15), style.TextColor(col))
-		pressDim(followDown, theme.RadiusFull)
 	})
 }
 
@@ -494,49 +528,61 @@ func (a *App) islandAvatar(s Streamer, size float32) {
 	// TODO(mygo 1.0): .Left(ringLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Top(ringLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ring := ui.Box().Key(ringKey).Style(style.Position(style.Absolute), style.Left(ringLeft), style.Top(ringLeft), style.Width(ringSize), style.Height(ringSize), style.Radius(theme.RadiusFull), style.BorderWidth(2), style.BorderColor(theme.StatusOnline))
-	if c.Preferences().ReduceMotion {
+	if ui.Untrack(c.Preferences).ReduceMotion {
 		// reduced motion 下关掉脉冲，只留静态绿点
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		ring.Style(s.Opacity(0))
+		ring.Style(style.Opacity(0))
 	} else {
-		// 相位用 Loop 驱动：这版 MyGo 的 Keyframes + RepeatForever 播完一次
-		// 就停在末值，环会扩满后透明，看起来只剩一颗绿点。
-		// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-		p := ring.Loop(ringKey+"-pulse", 2*time.Second, ui.Linear)
-		scale, alpha := livePulse(p)
-		// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-		ring.Style(s.ScaleX(scale), s.ScaleY(scale))
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		ring.Style(s.Opacity(alpha))
+		// 相位仍由 Loop 推进，值在样式闭包里取：scale 与 alpha 走同一支
+		// 循环，环扩满即透明。
+		pulse := ui.Loop(2*time.Second, ui.Linear)
+		ring.Style(style.Origin(.5, .5),
+			style.ScaleX(func() float32 { sc, _ := livePulse(pulse.Get()); return sc }),
+			style.ScaleY(func() float32 { sc, _ := livePulse(pulse.Get()); return sc }),
+			style.Opacity(func() float32 { _, al := livePulse(pulse.Get()); return al }))
 	}
 	ui.Box().Style(style.Position(style.Absolute), style.Left(size-d+1), style.Top(size-d+1), style.Width(d), style.Height(d), style.Radius(d/2), style.Background(theme.StatusOnline), style.BorderWidth(2), style.BorderColor(theme.IslandInk))
 }
 
 // islandPill 是首页态：一枚 24 小时制的数字时钟，hover 不改变任何内容。
 //
-// 每秒换一次显示，用 c.After 请求下一帧——岛上的流光本来就在持续请求帧，
-// 但时钟不能依赖它：reduced motion 下流光停了，时间还得走。
+// 「现在几点」是一枚信号：1.0 的视图只建一次，构建期读到的时间会永远停在
+// 那一刻——时钟不走，翻牌也永远不会来。信号里存的是纳秒：翻牌那 160ms 里
+// 进度是按亚秒算的，只存整秒的话每一格都从「刚开始翻」起步。
+//
+// 采样按需排：翻牌期间每 clockRollStep 采一格（要看见滚动），其余时间到
+// 下一秒再采。一秒最多五格，窗口其余时间一帧都不多出。
 //
 // 每一位数字各自一个裁剪窗，只有值变的那一位翻牌：旧数字向上滚出、
 // 新数字从下方滚入。秒位每秒翻一次，分位每 60 秒，时位每小时——
 // 整串一起动会显得整块在抖，逐位翻才是翻页钟的手感。
 func (a *App) islandPill() {
 	// 统一用 c.Now()：生产里就是系统时钟，Tester 里是它自己的时钟，
-	// 显示的秒数和「下一帧」的等待必须同一时基，否则测试里时间不走。
+	// 显示的秒数和「下一次采样」的等待必须同一时基，否则测试里时间不走。
 	c := ui.Current()
-	now := c.Now()
-	next := time.Second - now.Sub(now.Truncate(time.Second))
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
-	c.After(next, func() {})
+	clock := a.ensureIslandClock(c.Now())
+	ui.DynamicOn(clock.Get, func(ns int64) {
+		now := time.Unix(0, ns)
+		since := now.Sub(now.Truncate(time.Second))
+		next := time.Second - since
+		if since < clockRollDur {
+			next = clockRollStep
+		}
+		if next <= 0 {
+			next = clockRollStep
+		}
+		// 1.0 的 After 要回调：这一格排完，由回调把时钟推到下一格。
+		c.After(next, func() {
+			a.ensureIslandClock(c.Now()).Set(c.Now().UnixNano())
+		})
 
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		h, m, sec := now.Hour(), now.Minute(), now.Second()
-		a.clockDigits(now, fmt.Sprintf("%02d", h), "h")
-		clockColon()
-		a.clockDigits(now, fmt.Sprintf("%02d", m), "m")
-		clockColon()
-		a.clockDigits(now, fmt.Sprintf("%02d", sec), "s")
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			h, m, sec := now.Hour(), now.Minute(), now.Second()
+			a.clockDigits(now, fmt.Sprintf("%02d", h), "h")
+			clockColon()
+			a.clockDigits(now, fmt.Sprintf("%02d", m), "m")
+			clockColon()
+			a.clockDigits(now, fmt.Sprintf("%02d", sec), "s")
+		})
 	})
 }
 
@@ -562,6 +608,10 @@ const (
 // 看起来像字没对齐。160ms 占一秒的 16%，翻得出来又不碍事。
 const clockRollDur = 160 * time.Millisecond
 
+// clockRollStep 是翻牌期间的采样间隔：160ms 分四格，滚动看得出是滚动，
+// 又不是每帧都重排这一块。
+const clockRollStep = 40 * time.Millisecond
+
 // clockDigits 画一组数字（两位或一位），每一位独立翻牌。
 func (a *App) clockDigits(now time.Time, text, slot string) {
 	c := ui.Current()
@@ -571,8 +621,7 @@ func (a *App) clockDigits(now time.Time, text, slot string) {
 		ui.Box().Style(style.Width(clockDigitW), style.Height(clockDigitH), style.Overflow(style.ClipY)).Children(func() {
 			// 两层：旧数字向上滚出，新数字从下方滚入。只用一个文本做位移
 			// 看起来是「整块滑进来」，不是翻牌。
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if c.Preferences().ReduceMotion {
+			if ui.Untrack(c.Preferences).ReduceMotion {
 				ui.Text(ch).Style(style.Font(FontClock), style.FontSize(clockFontSize), style.FontWeight(600), style.TextColor(theme.MediaText), style.SingleLine(true))
 				return
 			}
@@ -689,7 +738,8 @@ func (a *App) islandGlow(r float32) {
 	// 会在构建里请求下一帧），于是那道光让整棵视图每秒重建 60 次——首页不
 	// 操作任何东西也是 60 帧/秒的建树加布局。画面不变：同一时刻同一个角度、
 	// 同一条色带、同样按刷新率出帧。
-	reduce := c.Preferences().ReduceMotion
+	// 读一次：转不转是当下那档设置，设置变了外壳整棵树会重建。
+	reduce := ui.Untrack(c.Preferences).ReduceMotion
 	ring.Draw(func(p *ui.Painter, box ui.Rect) {
 		angle := islandRingRestAngle
 		if !reduce {

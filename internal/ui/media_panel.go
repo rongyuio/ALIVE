@@ -17,7 +17,8 @@ import (
 // 玻璃就只是贵一点的实色。这里用 0.72，字靠模糊后的背景仍然压得住。
 func mediaPanel(el ui.Element) ui.Element {
 	c := ui.Current()
-	if c.Preferences().ReduceTransparency {
+	// 读一次：玻璃还是实色是当下那档设置，设置变了外壳整棵树会重建。
+	if ui.Untrack(c.Preferences).ReduceTransparency {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		return el.Style(s.Background(theme.MediaPanel))
 	}

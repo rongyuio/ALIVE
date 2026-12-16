@@ -29,10 +29,13 @@ func (a *App) danmuFilterButton() {
 	btn.OnClick(func() { a.danmuFilterFlag().Toggle() })
 	btn.Children(func() {
 		// 面板开着时图标是强调色，和别的控制条按钮同一套语言。
-		ink := s.TextColor(playerIcon)
-		if open.Get() {
-			ink = s.TextColor(theme.Accent)
-		}
+		// 面板开着时图标是强调色：色值交给函数，跟着开关走。
+		ink := s.TextColor(func() s.Color {
+			if open.Get() {
+				return theme.Accent
+			}
+			return playerIcon
+		})
 		box := ui.Box().Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 		box.Children(func() {
 			ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize), ink)

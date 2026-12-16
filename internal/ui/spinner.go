@@ -28,7 +28,8 @@ func spinnerTint(size float32, base s.Color) ui.Element {
 	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress).Range(0, 1, -1)
 	// ui.Loop 在视图建一次，之后每帧由它自己推进；0→1 就是一圈的进度。
 	spin := ui.Loop(spinPeriod, ui.Linear)
-	reduce := c.Preferences().ReduceMotion
+	// 读一次：转不转是当下那档设置，设置变了外壳整棵树会重建。
+	reduce := ui.Untrack(c.Preferences).ReduceMotion
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		d := min(r.W, r.H)
@@ -42,13 +43,19 @@ func spinnerTint(size float32, base s.Color) ui.Element {
 		track.Circle(cx, cy, rad)
 		p.StrokePath(&track, stroke, theme.Border)
 
-		start := float32(-math.Pi/2) + spin.Get()*2*math.Pi
+		// Peek：Draw 不是绑定，每帧画完自己再要下一帧。
+		start := float32(-math.Pi/2) + spin.Peek()*2*math.Pi
 		if reduce {
 			start = float32(-math.Pi/2) + 0.25*2*math.Pi
 		}
 		var arc ui.Path
 		arcTo(&arc, cx, cy, rad, float64(start), math.Pi/2)
 		p.StrokePath(&arc, stroke, base)
+		// 相位只在这里读：Draw 不是绑定，读一个 Animated 不会自己重画。
+		// 每帧画完再要下一帧，环才真的转起来（减动效下相位是定的，不要）。
+		if !reduce {
+			p.RepaintNext()
+		}
 	})
 	return el
 }

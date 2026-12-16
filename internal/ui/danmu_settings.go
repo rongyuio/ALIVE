@@ -131,7 +131,6 @@ func danmuRow() ui.Element {
 }
 
 func danmuLabel(text string) ui.Element {
-	// TODO(mygo 1.0): .TextColor(theme.White.Alpha(danmuLabelAlp)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	return ui.Text(text).Style(s.FontSize(theme.TextXS), s.TextColor(theme.White.Alpha(danmuLabelAlp)))
 }
 
@@ -153,7 +152,8 @@ func (a *App) danmuColorWell(label string, color *s.Color, open *ui.Signal[bool]
 	c := ui.Current()
 	well := ui.Box().Style(s.Width(danmuWellW), s.Height(danmuWellH), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer)).Focusable().
 		Label(label).Role(ui.RoleColorWell)
-	inner := c.Theme().Radius / 2
+	// 读一次：棋盘格与描边的圆角按当前配色算，配色换了整棵树会重建。
+	inner := ui.Untrack(c.Theme).Radius / 2
 	well.Draw(func(p *ui.Painter, r ui.Rect) {
 		// 棋盘格垫底：描边色可能带 alpha，没有它看不出深浅。不透明的颜色
 		// 会把格子全盖住，那就不画。
@@ -168,7 +168,7 @@ func (a *App) danmuColorWell(label string, color *s.Color, open *ui.Signal[bool]
 	})
 	well.OnClick(func() { open.Set(!open.Peek()) })
 	ui.PopoverBase(well, open, func(panel ui.Element) {
-		t := c.Theme()
+		t := ui.Untrack(c.Theme)
 		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
@@ -220,7 +220,7 @@ func (a *App) danmuSwitchRow(label string, on *ui.Signal[bool]) {
 	row := danmuRow()
 	row.Children(func() {
 		danmuLabel(label).Style(s.Grow(1))
-		t := c.Theme()
+		t := ui.Untrack(c.Theme)
 		w, h := t.Space(10), t.Space(5)
 		in := t.Space(0.5)
 		kh := h - 2*in
@@ -282,13 +282,6 @@ func (a *App) danmuSwitchRow(label string, on *ui.Signal[bool]) {
 	})
 }
 
-func boolToFloat(b bool) float32 {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 // danmuSliderRow 是一行滑杆：标题 + 右侧当前值 + 4px 轨道（accent 进度 + 白色拇指）。
 //
 // 滑杆本身用 MyGo 的 ui.SliderBase——「没有外观的滑杆」（third_party/mygo/ui/base.go:182）。
@@ -299,7 +292,8 @@ func boolToFloat(b bool) float32 {
 // 念不出 20px，方向键按了也没反应——和音量条当年那个坑是同一个。
 func (a *App) danmuSliderRow(label string, value func() string, v *ui.Signal[float64], lo, hi, step float64) {
 	c := ui.Current()
-	t := c.Theme()
+	// 读一次：滑杆的尺寸按当前配色算，配色换了整棵树会重建。
+	t := ui.Untrack(c.Theme)
 	row := ui.Column().
 		Style(s.Padding(danmuRowPadV, danmuRowPadH, danmuRowPadV, danmuRowPadH),
 			s.Gap(danmuRowGap), s.Radius(danmuRowRad),
@@ -374,7 +368,8 @@ func (a *App) danmuSliderRow(label string, value func() string, v *ui.Signal[flo
 		grow.Get()
 		if track.FocusVisible() {
 			track.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				cur := v.Get()
+				// Peek：Draw 不是绑定，外面那条 Effect 读同一个信号并 Repaint。
+				cur := v.Peek()
 				frac := float32(0)
 				if hi > lo {
 					frac = float32(max(0, min(1, (cur-lo)/(hi-lo))))

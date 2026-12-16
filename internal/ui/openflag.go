@@ -51,13 +51,14 @@ func (a *App) danmuSettingsFlag() *openFlag {
 	return a.flag(&a.DanmuSettingsOpen, &a.flags.danmuSettings)
 }
 func (a *App) qualityFlag() *openFlag   { return a.flag(&a.QualityOpen, &a.flags.quality) }
+func (a *App) lineFlag() *openFlag      { return a.flag(&a.LineOpen, &a.flags.line) }
 func (a *App) shortcutsFlag() *openFlag { return a.flag(&a.ShortcutsOpen, &a.flags.shortcuts) }
 func (a *App) searchFlag() *openFlag    { return a.flag(&a.SearchOpen, &a.flags.search) }
 func (a *App) syncFlag() *openFlag      { return a.flag(&a.SyncOpen, &a.flags.sync) }
 
 // flags 是上面那些门面的住所：一个开关一份，跨帧稳定。
 type appFlags struct {
-	categorySearch, more, palette, danmuFilter, danmuSettings, quality, shortcuts, search, sync *openFlag
+	categorySearch, more, palette, danmuFilter, danmuSettings, quality, line, shortcuts, search, sync *openFlag
 }
 
 func (a *App) flag(field *bool, slot **openFlag) *openFlag {

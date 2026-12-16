@@ -495,22 +495,53 @@ const danmuFlyWeight = 700
 // 轨道与位移都在这里算：
 // 区域为画面上方 50%（DanmuArea），通道高 字号×1.5（danmuLaneH）；
 // 滚动时长 DanmuDur，默认 10s 穿过整屏。
+// danmuLayer 把飞屏层挂到画面上：关着就整层不建，开着就跟着帧号重建。
+//
+// 位置每帧都在变，所以这一层必须是「每帧重建」的：帧循环（tickDanmuLayer）
+// 推进弹幕时钟并把帧号加一，DynamicOn 看到新帧号就重画一遍。关掉时不建、
+// 也不加帧号，一帧都不花。
 func (a *App) danmuLayer() {
-	c := ui.Current()
 	if !a.DanmuOn {
-		// 关掉的这一段时钟不走（这里直接返回、推动器也停了），留着这批弹幕
-		// 就等于把它们的位置冻在切换那一刻；重新打开时它们从半路复活，
-		// 和面板里已经往下滚了一大截的 DanmuLog 对不上。轨道表同样作废：
-		// 它记的是弹幕时钟里的时刻，时钟停过之后那些时刻已经没有意义。
-		a.Danmu = nil
-		a.danmuLanes = nil
+		// 关掉的这一段时钟不走（推动器也停了），留着这批弹幕等于把位置冻在
+		// 切换那一刻；重新打开时它们从半路复活，和面板里已经往下滚了一大截
+		// 的 DanmuLog 对不上。轨道表同样作废：它记的是弹幕时钟里的时刻。
+		a.dropDanmuFlight()
 		return
 	}
-	// 位置每帧重算。33ms 的 tick 只负责补充与清理；如果时钟只在 tick 里
-	// 推进，弹幕就是 30Hz，配 60fps 的画面看起来像掉帧。
+	ui.DynamicOn(func() int { return a.pl().danmuSeq.Get() }, func(int) { a.drawDanmu() })
+}
+
+// dropDanmuFlight 把飞屏上这一批丢掉，并让绘制层重画一次（画成空的）。
+func (a *App) dropDanmuFlight() {
+	if a.Danmu == nil && a.danmuLanes == nil {
+		return
+	}
+	a.Danmu = nil
+	a.danmuLanes = nil
+	if a.pstate.danmuSeq != nil {
+		a.pstate.danmuSeq.Update(func(v int) int { return v + 1 })
+	}
+}
+
+// tickDanmuLayer 是飞屏层的推动器，由播放页的帧循环每帧调一次。
+//
+// 33ms 的 ticker 只负责补充与清理；如果时钟也只在 tick 里推进，弹幕就是
+// 30Hz，配 60fps 的画面看起来像掉帧。所以时钟在帧循环里走。
+func (a *App) tickDanmuLayer() {
+	if !a.DanmuOn {
+		// 弹幕是中途关掉的：飞屏这一批和轨道表一起作废，别把位置冻住。
+		a.dropDanmuFlight()
+		return
+	}
 	a.advanceDanmuClock()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	sz := c.Size().Get()
+	a.pl().danmuSeq.Update(func(v int) int { return v + 1 })
+}
+
+// drawDanmu 画这一帧的飞屏弹幕。位置全由弹幕时钟算，所以每帧都要重来。
+func (a *App) drawDanmu() {
+	// 尺寸读 Peek：这是每帧重建的绘制路径，订阅它没有意义（而且会让
+	// DynamicOn 把「窗口大小」当成重建条件）。
+	sz := ui.Current().Size().Peek()
 	w, h := sz.Width, sz.Height
 	// 画面矩形 = 窗口 − 顶栏（全屏时没有顶栏）− 左右 padding（全屏时没有）
 	// − 右侧弹幕面板。面板在系统全屏下不画（见 PlayerPage），宽度也就不能扣。

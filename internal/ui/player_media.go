@@ -239,9 +239,6 @@ const stalledThreshold = 1500 * time.Millisecond
 // streamFetchBudget 是取流的预算。取流只管到拿到地址为止；首帧等待不占这个预算。
 const streamFetchBudget = 40 * time.Second
 
-// firstFramePollInterval 只在等待首帧时驱动画面检查，首帧后交还播放器调度。
-const firstFramePollInterval = time.Second / 30
-
 // playbackHealthPollInterval 是首帧之后驱动画面健康检查的节拍。
 //
 // 播放器停帧不会主动报错，只靠用户操作触发帧会漏掉它，所以首帧后按这个
@@ -581,7 +578,7 @@ var engineOf = func(p *ui.VideoPlayer) videoTrack {
 // 转场期间 Router 会重建上一页，这里每帧被问到也不会开第二路——判据是
 // 会话自己的状态，不是"上一次构建是不是播放页"。
 func (a *App) ensureFocusMedia() {
-	if a.Router == nil || a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		return
 	}
 	s := a.focus
@@ -686,7 +683,7 @@ func (a *App) adoptLiveSession(s *roomSession) {
 	// 首帧只按「这一路到底出没出图」写：墙格刚挂上引擎、还没出图时
 	// Ready() 是 false，写死 true 会让 needFirstFrameTimeout 永久失效、
 	// 死地址无限停在「正在拉取直播流…」上（播放页那条 spinner 没有重试按钮）。
-	m.setFirstFrame(s.player.Ready())
+	m.setFirstFrame(ui.Untrack(s.player.Ready))
 	m.setOpened(time.Now())
 	m.pauseStarted = time.Time{}
 	m.pausedFor = 0
@@ -1847,7 +1844,7 @@ func (a *App) closeDanmaku() { a.media.closeDanmaku() }
 // resetDanmuHistory 清掉聊天记录与面板游标。换房间、离开播放页都走它：
 // 弹幕只属于当前这一段，串台比空白更糟。
 func (a *App) resetDanmuHistory() {
-	a.DanmuLog = nil
+	a.clearDanmuLog()
 	a.Danmu = nil
 	a.panelSeen = 0
 	a.panelPending = 0
@@ -1877,7 +1874,7 @@ func (m *playerMedia) closeDanmaku() {
 // 弹幕只属于播放页：观测墙不连，离开播放页就断；从墙上接管过来的同一路画面
 // 进播放页时也要重新连一条新的。失败后退避 30 秒，避免每帧重连。
 func (a *App) ensureDanmaku() {
-	if a.Router == nil || a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		return
 	}
 	s := a.current()
@@ -2026,13 +2023,11 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 		Dur:              a.DanmuDur,
 	}
 
-	// 历史：收到就留，和飞行无关
+	// 历史：收到就留，和飞行无关。走 appendDanmuLog 而不是直接 append：
+	// 面板的列表要跟着这份历史长，1.0 里那是版本号推信号的事。
 	a.danmu.seq++
 	line.Seq = a.danmu.seq
-	a.DanmuLog = append(a.DanmuLog, line)
-	if len(a.DanmuLog) > danmuLogMax {
-		a.DanmuLog = a.DanmuLog[len(a.DanmuLog)-danmuLogMax:]
-	}
+	a.appendDanmuLog(line)
 
 	// 画面：只有聊天弹幕上屏，且要开着弹幕、在播放
 	if !a.DanmuOn || !a.focusPlaying() || kind != danmuChat {
@@ -2064,7 +2059,7 @@ func (a *App) syncPlayer() {
 		return
 	}
 	// 已报错的播放器交给回退或重试处理，Play 可能清掉错误并掩盖故障。
-	if p.Err() == nil && a.focusPlaying() != p.Playing() {
+	if ui.Untrack(p.Err) == nil && a.focusPlaying() != p.Playing() {
 		if a.focusPlaying() {
 			p.Play()
 		} else {

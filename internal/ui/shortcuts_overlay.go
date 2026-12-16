@@ -29,7 +29,8 @@ func (a *App) shortcutsOverlay() {
 	// 只有点遮罩一条路。
 	c := ui.Current()
 	// TODO(mygo 1.0): .Padding(c.Theme().Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bg := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(style.RGBA(0, 0, 0, .18)), style.Align(style.Center), style.Padding(c.Theme().Space(5))).Modal().Label("关闭快捷键说明")
+	// 读一次：遮罩内距按当前配色算，配色换了外壳整棵树会重建。
+	bg := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(style.RGBA(0, 0, 0, .18)), style.Align(style.Center), style.Padding(ui.Untrack(c.Theme).Space(5))).Modal().Label("关闭快捷键说明")
 	// 点遮罩与两个快捷键都只是「关掉」，挂成回调而不是每帧问一次。
 	bg.OnClick(func() { a.shortcutsFlag().Set(false) })
 	bg.OverlayShortcut(0, ui.KeyEscape, func() { a.shortcutsFlag().Set(false) })

@@ -133,10 +133,10 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 	tt.Frame()
 
 	// 尺子：最宽处（1300）所有 chip 都完整在画面里，量最后一枚的完整宽。
-	tt.SetSize(1300, 700)
+	tt.Resize(1300, 700)
 	tt.Frame()
 	tt.Frame()
-	full, ok := tt.Find("分类:" + names[len(names)-1])
+	full, ok := visibleBox(tt, "分类:"+names[len(names)-1])
 	if !ok {
 		t.Fatal("1300 处找不到最后一枚 chip")
 	}
@@ -147,15 +147,15 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 
 	checkedOverflow, checkedFit := 0, 0
 	for w := 700; w <= 1300; w += 8 {
-		tt.SetSize(w, 700)
+		tt.Resize(float32(w), 700)
 		tt.Frame()
 		tt.Frame()
 
-		sub, ok := tt.Find("订阅分区")
+		sub, ok := visibleBox(tt, "订阅分区")
 		if !ok {
 			t.Fatalf("w=%d：找不到订阅按钮", w)
 		}
-		last, ok := tt.Find("分类:" + names[len(names)-1])
+		last, ok := visibleBox(tt, "分类:"+names[len(names)-1])
 		if !ok {
 			t.Fatalf("w=%d：找不到最后一枚 chip", w)
 		}
@@ -183,6 +183,21 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 		t.Fatalf("这组宽度没有同时覆盖装得下与装不下两种情形：overflow=%d fit=%d",
 			checkedOverflow, checkedFit)
 	}
+}
+
+// visibleBox 是元素**画出来**的那一块（裁掉的部分不算）。
+//
+// 1.0 的 Tester.Find 给的是布局盒子：被滚动容器裁掉的 chip 仍然报完整宽，
+// 拿它量「有没有被裁」永远量不出来。按其文档，裁过的是无障碍树里的
+// Bounds（cut as paint cuts it），这里走那一个。
+func visibleBox(tt *ui.Tester, name string) (ui.Rect, bool) {
+	info, ok := tt.AccessNamed(name)
+	if !ok {
+		// 完全在窗外时无障碍树仍有一项，Bounds 的 W/H 为 0；查不到就退回
+		// 布局盒子，至少让「找不到」这条判据还能报出来。
+		return tt.Find(name)
+	}
+	return info.Bounds, true
 }
 
 // Esc 收起分区搜索之后，焦点还在输入框里；再打字必须能把面板重新打开。

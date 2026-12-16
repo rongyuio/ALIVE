@@ -10,10 +10,11 @@ import (
 	"alive/internal/theme"
 )
 
-// 底色是赋值不是叠加：`Element.Background` 在 MyGo 里就是 `e.bg = c`，
-// 最后一次生效（third_party/mygo/ui/element.go）。而 hoverSurface 系列在
-// 指针不在上面时返回 Transparent。所以「先给常态底色、再 Background(hover
-// 层)」会把常态色抹成透明——这不是九个小 bug，是一个机制被复制了九次。
+// 底色是赋值不是叠加：同一层里后写的 s.Background 覆盖先写的，1.0 的样式
+// 依然是「最后一次生效」。而 hoverFill 系列在条件为假时只写常态色，指针不
+// 在上面时也不会补别人的色。所以「先给常态底色、再补一层悬停样式」必须走
+// hoverFillRest —— 它一次把两端都给出去，「常态色 + 悬停色」分成两次写就会
+// 把常态色抹成透明。这条曾经在 9 处同时犯。
 //
 // 这一组测试量的是像素：常态下那块底是不是常态色。把任何一个调用点改回
 // 旧写法，对应那条必红。
@@ -72,9 +73,7 @@ func blend(c, base s.Color) [3]uint8 {
 // 和"没胶囊"，变异测试会放过它。
 func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 	got := restPixelOver(t, theme.MediaOverlayScrim, func(el ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(hoverSurfaceRest(el, "k", false,
-			theme.White, theme.MediaOverlayBtnHover))
+		el.Style(hoverFillRest(theme.White, theme.MediaOverlayBtnHover))
 	})
 	want := blend(theme.White, theme.MediaOverlayScrim)
 	if got != want {
@@ -90,9 +89,7 @@ func TestOverlayButtonKeepsWhiteRest(t *testing.T) {
 // 它实际铺在视频上（近黑），不是铺在白窗口上。合成式 c*a + base*(1-a)。
 func TestPlayerBackButtonKeepsCapsuleRest(t *testing.T) {
 	got := restPixelOver(t, theme.Black, func(el ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(hoverSurfaceRest(el, "k", false,
-			theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))
+		el.Style(hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover))
 	})
 	want := blend(theme.MediaCapsuleBg, theme.Black)
 	if got != want {
@@ -106,9 +103,7 @@ func TestPlayerBackButtonKeepsCapsuleRest(t *testing.T) {
 // 必须铺在墨底上量：白 5% 铺白底和"什么都没有"看不出区别，变异测试会放过它。
 func TestIslandCancelKeepsRest(t *testing.T) {
 	got := restPixelOver(t, theme.IslandInk, func(el ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(hoverSurfaceRest(el, "k", false,
-			theme.MediaRow, theme.MediaHair))
+		el.Style(hoverFillRest(theme.MediaRow, theme.MediaHair))
 	})
 	want := blend(theme.MediaRow, theme.IslandInk)
 	if got != want {
@@ -120,9 +115,7 @@ func TestIslandCancelKeepsRest(t *testing.T) {
 // 「查看全部分区」是空态里的主入口，常态是品牌色。
 func TestEmptyClearButtonKeepsAccentRest(t *testing.T) {
 	assertRestColor(t, theme.Accent, func(el ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(hoverSurfaceRest(el, "k", false,
-			theme.Accent, theme.AccentHover))
+		el.Style(hoverFillRest(theme.Accent, theme.AccentHover))
 	})
 }
 
@@ -131,24 +124,20 @@ func TestRetryAndLogoutKeepFillRest(t *testing.T) {
 	for _, name := range []string{"重试", "退出登录"} {
 		t.Run(name, func(t *testing.T) {
 			assertRestColor(t, theme.FillTertiary, func(el ui.Element) {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				el.Style(hoverSurfaceRest(el, "k", false,
-					theme.FillTertiary, theme.FillSecondary))
+				el.Style(hoverFillRest(theme.FillTertiary, theme.FillSecondary))
 			})
 		})
 	}
 }
 
-// 同一个按钮在忙碌态（直接赋值）和空闲态（走 hoverSurfaceRest）必须同色，
+// 同一个按钮在忙碌态（直接赋值）和空闲态（走 hoverFillRest）必须同色，
 // 否则同步面板的主按钮「忙时实心、闲时透明」，是两种长相。
 func TestSyncPrimaryButtonSameInBothStates(t *testing.T) {
 	busyR, busyG, busyB := restPixel(t, func(el ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		el.Style(s.Background(theme.Accent)) // 忙碌分支：直接赋值
 	})
 	idleR, idleG, idleB := restPixel(t, func(el ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Style(hoverSurfaceRest(el, "k", false, theme.Accent, theme.AccentHover))
+		el.Style(hoverFillRest(theme.Accent, theme.AccentHover))
 	})
 	if busyR != idleR || busyG != idleG || busyB != idleB {
 		t.Errorf("忙碌态 %d,%d,%d，空闲态 %d,%d,%d：同一按钮两种长相",
@@ -157,7 +146,7 @@ func TestSyncPrimaryButtonSameInBothStates(t *testing.T) {
 }
 
 // 键盘 ↑↓ 选中的搜索结果必须有底色：用户回车跳到的是这一条。
-// 选中态用 hoverSurfaceRestOn 的「enabled=false ⇒ 永远是 rest」形态。
+// 选中态用 hoverFillRestOn 的「enabled=false ⇒ 永远是 rest」形态。
 func TestSelectedResultRowKeepsBackground(t *testing.T) {
 	draw := func(active bool) [3]uint8 {
 		return restPixelOver(t, theme.BgElevated, func(el ui.Element) {
@@ -165,8 +154,7 @@ func TestSelectedResultRowKeepsBackground(t *testing.T) {
 			if active {
 				rest = theme.FillQuaternary
 			}
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			el.Style(hoverSurfaceRestOn(el, "k", false, !active, rest, theme.FillSecondary))
+			el.Style(hoverFillRestOn(!active, rest, theme.FillSecondary))
 		})
 	}
 	sel := draw(true)
@@ -184,44 +172,48 @@ func TestSelectedResultRowKeepsBackground(t *testing.T) {
 	}
 }
 
-// hoverSurfaceRestOn 在 enabled=false 时必须始终取 rest：选中项不能被
-// 悬停层盖住（会盖掉它自己的滑块 / 选中色）。
-func TestRestOnIgnoresHoverWhenDisabled(t *testing.T) {
-	got := func(hovered bool) s.Color {
-		var out s.Color
-		tt := ui.NewTester(func() {
-			el := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-			out = hoverSurfaceRestOn(el, "k", hovered, false, theme.FillTertiary, theme.FillSecondary)
-		}, 80, 80)
+// probePixel 铺满窗口画一块底，指针放到窗口正中再量中心像素：悬停态只有
+// 指针真的在元素上才出现，所以要量它就得真的把指针挪进去。
+func probePixel(hover bool, attrs ...s.Attr) [3]uint8 {
+	tt := ui.NewTesterWith(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Style(attrs...)
+	}, 80, 80, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	if hover {
+		tt.MoveTo(ui.Point{X: 40, Y: 40})
 		tt.Frame()
-		return out
 	}
-	idle, over := got(false), got(true)
-	if idle != over {
-		t.Errorf("enabled=false 时悬停仍然改了颜色：%v → %v", idle, over)
+	r, g, b := pixelAt(tt.Image(), 40, 40)
+	return [3]uint8{r, g, b}
+}
+
+// hoverFillRestOn 在 enabled=false 时必须始终取 rest：选中项不能被
+// 悬停层盖住（会盖掉它自己的滑块 / 选中色）。
+//
+// 判据落在像素上：指针压在元素上、enabled=false，量出来的仍是 rest 色；
+// 同一块底换成 enabled=true 必须换色，否则这条测试什么也没验到。
+func TestRestOnIgnoresHoverWhenDisabled(t *testing.T) {
+	rest := probePixel(false, s.Background(theme.FillTertiary))
+	if got := probePixel(true, hoverFillRestOn(false, theme.FillTertiary, theme.FillSecondary)); got != rest {
+		t.Errorf("enabled=false 时悬停改了颜色：%v → %v", rest, got)
 	}
-	if idle != theme.FillTertiary {
-		t.Errorf("enabled=false 时应取 rest，得到 %v", idle)
+	if got := probePixel(true, hoverFillRestOn(true, theme.FillTertiary, theme.FillSecondary)); got == rest {
+		t.Error("对照组没生效：enabled=true 时悬停没有换色")
 	}
 }
 
 // 常态透明的那一族（图标按钮、普通行）行为不变：不 hover 时就是透明。
 func TestTransparentRestUnchanged(t *testing.T) {
-	var out s.Color
-	tt := ui.NewTester(func() {
-		el := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-		out = hoverSurface(el, "k", false, theme.FillSecondary)
-	}, 80, 80)
-	tt.Frame()
-	if out != s.Transparent {
-		t.Errorf("常态透明的 hoverSurface 现在返回了 %v", out)
+	plain := probePixel(false)
+	if got := probePixel(false, hoverFill(theme.FillSecondary)); got != plain {
+		t.Errorf("常态透明的 hoverFill 在静止态铺了底：%v → %v", plain, got)
 	}
 }
 
 // 空墙上的按钮（「去关注列表」「去首页」）必须有常态底色。
 //
-// 和之前那九处同一个机制：Background 是赋值不是叠加，先 Background
-// (FillTertiary) 再 Background(hoverSurface(...)) 会把常态抹成透明。
+// 和之前那九处同一个机制：同一层里后写的 s.Background 覆盖先写的，先写
+// 常态色再补一层悬停样式会把常态抹成透明，所以必须走 hoverFillRest。
 // 这一处上一轮全仓扫描漏掉了——base 那一行和 hover 那一行之间夹了
 // .Center().Cursor().Label() 一串调用，按「相邻行」扫是扫不到的。
 func TestWatchEmptyButtonKeepsBase(t *testing.T) {

@@ -6,76 +6,39 @@ import (
 	"alive/internal/theme"
 )
 
-// themeSwitchDur 是日夜 / 配色切换的时长。190ms 是项目动效里的中档，
-// 再长整屏换色会拖，再短会显得硬切。
-const (
-	themeSwitchDur = theme.MotionChrome
-	themeMixKey    = "theme-mix"
-)
+// themeTargetID 是这一刻该生效的配色 ID：PaletteID 归一过旧 ID 之后的值。
+//
+// 找不到时按第一套算，和 applyTheme 同一个兜底——两处必须同一份判据，否则
+// 外壳上的键和真正写进去的令牌会对不上，换配色时整棵树既不换也不更新。
+func themeTargetID(id string) string {
+	if t := theme.Find(id); t != nil {
+		return t.ID
+	}
+	return theme.Palettes[0].ID
+}
 
-// applyTheme 按目标调色板写包级令牌；换目标时在 themeSwitchDur 内混合。
+// applyTheme 按目标调色板写包级令牌。
 //
-// 进度是 App 上的一条动画（themeMix），换目标时从当前位置重新起跑。
-// 1.0 的元素没有 AnimateTo 了：动画值自己就是状态，读它的地方跟它走。
-// 混合色每帧写进包级令牌，重画由这条动画自己唤醒的那一帧带动。
+// 1.0 里颜色令牌是构建期读的常量，改了包级变量不会让已经建好的视图重读。
+// 所以换配色走的是「换代重建」：外壳那棵树的键里带着配色（见 projection.go
+// 的 shellKey），换目标 → 键变 → 整棵树重来一遍，重来时这里把令牌写成新
+// 配色。代价是换色是一次硬切，不再是 190ms 的交叉淡入——交叉淡入要求每帧
+// 重写令牌并且每帧重建整棵树（列表滚动位置、焦点会在过渡里被清 60 次），
+// 那条路在 1.0 的模型里买不起。
 //
-// 首帧和高对比开关变化直切：前者没有 from，后者是辅助功能设置。
+// SetTheme 用的是我们这套令牌，所以顺序是：先写令牌，再让 Shell 调 SetTheme。
 func (a *App) applyTheme() {
-	c := ui.Current()
 	target := theme.Find(a.PaletteID)
 	if target == nil {
 		target = &theme.Palettes[0]
 		a.PaletteID = target.ID
 	}
-	hc := c.Preferences().HighContrast
+	hc := ui.Untrack(ui.Current().Preferences).HighContrast
 	theme.SetHighContrast(hc)
 	if hc {
 		if h := theme.FindHC(target.ID); h != nil {
 			target = h
 		}
 	}
-
-	if a.themeTargetID == "" || a.themeHC != hc {
-		theme.Show(target)
-		a.themeFrom = target
-		a.themeTargetID = target.ID
-		a.themeHC = hc
-		a.themeActive = false
-		return
-	}
-	if target.ID != a.themeTargetID {
-		a.themeFrom = theme.Current()
-		a.themeTargetID = target.ID
-		a.themeActive = true
-	}
-	if !a.themeActive {
-		theme.Show(target)
-		return
-	}
-
-	t := a.themeMix()
-	if t >= 1 {
-		theme.Show(target)
-		a.themeActive = false
-		return
-	}
-	theme.Show(theme.Blend(a.themeFrom, target, t))
-}
-
-// themeMix 是从 0 走到 1 的切换进度：换一次目标重起一次，全程 themeSwitchDur。
-//
-// 颜色交叉淡入不产生位移；reduced motion 下仍然做，不做硬切。
-func (a *App) themeMix() float32 {
-	if a.themeMixAnim == nil {
-		anim := theme.EaseOut(themeSwitchDur)
-		anim.NonMotion = true
-		a.themeMixAnim = ui.NewAnimated(0, anim)
-		return 0
-	}
-	// 换目标那一帧从 0 重跑；走到 1 之后停在 1，直到下一套配色进来。
-	if a.themeActive && a.themeMixAnim.Peek() >= 1 {
-		a.themeMixAnim.Jump(0)
-	}
-	a.themeMixAnim.Animate(1, theme.EaseOut(themeSwitchDur))
-	return a.themeMixAnim.Get()
+	theme.Show(target)
 }

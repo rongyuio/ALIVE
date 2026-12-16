@@ -64,7 +64,7 @@ var chromeProbes = []string{"收起播放页", "重新加载"}
 func assertChromeShown(t *testing.T, tt *ui.Tester, when string) {
 	t.Helper()
 	for _, name := range chromeProbes {
-		if _, ok := tt.Access(name); !ok {
+		if _, ok := tt.AccessNamed(name); !ok {
 			t.Errorf("%s：%q 不在无障碍树里，浮层没回来", when, name)
 		}
 	}
@@ -73,7 +73,7 @@ func assertChromeShown(t *testing.T, tt *ui.Tester, when string) {
 func assertChromeGone(t *testing.T, tt *ui.Tester, a *App, when string) {
 	t.Helper()
 	for _, name := range chromeProbes {
-		if _, ok := tt.Access(name); ok {
+		if _, ok := tt.AccessNamed(name); ok {
 			t.Errorf("%s：%q 还在无障碍树里，浮层没让位", when, name)
 		}
 	}
@@ -93,7 +93,7 @@ func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 进直播间那一下指针本来就在窗口里。
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针刚进窗口")
@@ -104,7 +104,7 @@ func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 	assertChromeGone(t, tt, a, "指针停住之后")
 
 	// 动一下：全部回来，不用再等。
-	tt.Move(700, 420)
+	tt.MoveTo(ui.Point{X: 700, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针再动一下")
@@ -120,18 +120,18 @@ func TestPlayerChromeHidesWhenPointerLeavesWindow(t *testing.T) {
 	a := newPlayingPlayerApp(t, true)
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针在窗口里")
 
-	tt.FingerUp(640, 420)
+	tt.FingerUp(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeGone(t, tt, a, "指针离开窗口")
 
 	// 回到窗口里：立刻亮，不用等计时。
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针回到窗口")
@@ -142,7 +142,7 @@ func TestPlayerChromeStaysWhilePaused(t *testing.T) {
 	a := newPlayingPlayerApp(t, false)
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Advance(chromeIdleAfter * 2)
 	tt.Frame()
@@ -152,7 +152,7 @@ func TestPlayerChromeStaysWhilePaused(t *testing.T) {
 	assertChromeShown(t, tt, "暂停")
 
 	// 但指针离开窗口照样立刻让位：人不在这一屏了，这一条排在「暂停常显」前面。
-	tt.FingerUp(640, 420)
+	tt.FingerUp(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeGone(t, tt, a, "暂停 + 指针离开窗口")
@@ -170,7 +170,7 @@ func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 	a := newPlayingPlayerApp(t, true)
 	a.WinFull = true
 	tt := ui.NewTester(a.Shell, 1280, 800)
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 
@@ -194,7 +194,7 @@ func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 	}
 
 	// 回来：动了指针之后同样要过渡，不是啪一下全亮。
-	tt.Move(700, 420)
+	tt.MoveTo(ui.Point{X: 700, Y: 420})
 	tt.Frame()
 	showBack, showPlay := chromeTravel(t, tt, 18)
 	if n := midSamples(showBack, back0.Y-10, back0.Y); n < 3 {
