@@ -95,6 +95,15 @@ func hoverInk(rest, on s.Color) s.Attr {
 	return s.Of(s.TextColor(rest), s.Hover(s.TextColor(on)), inkFade())
 }
 
+// hoverBorder 是边框色的悬停写法：常态 rest，指针经过 on。
+//
+// 和 hoverInk 是一族，只是落在边框上。1.0 之前两者是同一类返回
+// ui.Color 的取色函数，迁移时把边框那几处错接到了 hoverInk——它现在只设
+// 字色，边框色整条丢失（订阅按钮、岛上的 X 与关注、取消订阅、播放页收起）。
+func hoverBorder(rest, on s.Color) s.Attr {
+	return s.Of(s.BorderColor(rest), s.Hover(s.BorderColor(on)), inkFade())
+}
+
 // inkFade 是颜色过渡本身。1.0 把它挂在元素样式上一次性交给引擎，
 // 不再是每帧给 el.AnimateColor 喂目标值。
 func inkFade() s.Attr {
