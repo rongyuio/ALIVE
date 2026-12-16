@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"fmt"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -35,8 +33,6 @@ func (a *App) navFlip(seq *int) {
 	*seq++
 }
 
-// navKey 是一块内容的身份：代次变了才换 key，换掉的是一整棵子树。
-func navKey(kind string, seq int) string { return fmt.Sprintf("%s-%d", kind, seq) }
 
 // rowBox 是一排横放选项的几何：每一项的起点和宽度。
 //

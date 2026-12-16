@@ -26,24 +26,73 @@ import (
 func (a *App) FollowsPage() {
 	ui.Column().Style(style.Grow(1), style.PaddingX(func() float32 { return a.bodyPadX() }), style.Gap(12)).Children(func() {
 		a.followsPanel()
-		// 换分区就是换了一份列表，和首页换分区同一个语法：换代换 key，
+		// 换分区就是换了一份列表，和首页换分区同一个语法：内容层整块换代，
 		// 新旧内容直接交换。分区面板留在原地，它是这一屏的边框。
-		//
-		// key 里带上当前一级分区：两级分区共用一份代次，序号在各层
-		// 各自从 0 起，只按代次换 key 的话，从「关注主播」的平台 0 切到
-		// 「订阅分区」的分区 0 会被当成同一块内容，不播进出。
-		feed := ui.Column().Key(navKey(followsFeedKind(a.FollowsSection), a.followsSeq)).
-			Style(style.Grow(1))
-		feed.Children(func() {
-			switch a.FollowsSection {
-			case followsSectionSubs:
-				a.subscribeFeed()
-			case followsSectionWatch:
-				a.watchWall()
-			default:
-				a.followsGrid(a.followsList())
-			}
+		ui.Column().Style(style.Grow(1)).Children(func() {
+			a.followsFeed()
 		})
+	})
+}
+
+// followsFeedKey 是关注页内容层的身份：哪一级分区、这一份列表空不空。
+type followsFeedKey struct {
+	section int
+	// empty 是「关注主播」这一份列表为空，要拿空态替掉网格。
+	empty bool
+	// none 是一条关注都没有：空态文案分「还没关注」和「筛选后没命中」两档。
+	none bool
+}
+
+// followsFeedKeyNow 读一遍内容层的身份。
+//
+// 一级分区本身住在普通字段上（a.FollowsSection），写口在处理函数里，所以
+// 从选中项那枚投影读；空不空要看列表，那由 listVer 代次带进来。
+func (a *App) followsFeedKeyNow() followsFeedKey {
+	k := followsFeedKey{section: a.ensureSel().Get().section}
+	switch k.section {
+	case followsSectionSubs, followsSectionWatch:
+		// 这两区各有一套内容，跟随由它们自己负责（见 subscribeFeed / watchWall）。
+		return k
+	}
+	_ = a.ensureListVer().Get()
+	if k.empty = len(a.followsList()) == 0; k.empty {
+		k.none = len(a.followStreamers()) == 0
+	}
+	return k
+}
+
+// followsFeed 是关注页的内容层，按一级分区换代。
+func (a *App) followsFeed() {
+	ui.DynamicOn(a.followsFeedKeyNow, func(k followsFeedKey) {
+		switch k.section {
+		case followsSectionSubs:
+			a.subscribeFeed()
+		case followsSectionWatch:
+			a.watchWall()
+		default:
+			if k.empty {
+				a.followsEmpty(k.none)
+				return
+			}
+			a.followsGrid()
+		}
+	})
+}
+
+// followsEmpty 是关注列表的空态。文案分两档：一个都没关注，和筛选 / 搜索
+// 之后没命中——两种情况下用户要做的事正好相反。
+func (a *App) followsEmpty(none bool) {
+	c := ui.Current()
+	text := "没有匹配的主播"
+	if none {
+		text = "还没有关注的主播"
+	}
+	// 空态铺正文宽度：宽度交给函数，跟着窗口变。
+	ui.Box().Style(style.Width(func() style.Length {
+		w := c.Size().Get().Width
+		return style.Px(w - 2*bodyPadXFor(w) - theme.ScrollbarW)
+	}), style.Padding(64, 20, 64, 20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Text(text).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
 	})
 }
 
@@ -54,16 +103,6 @@ const (
 	followsSectionWatch
 )
 
-// followsFeedKind 是内容层的身份前缀：各级分区各算各的内容。
-func followsFeedKind(section int) string {
-	switch section {
-	case followsSectionSubs:
-		return "follows-subs"
-	case followsSectionWatch:
-		return "follows-watch"
-	}
-	return "follows"
-}
 
 // followsSectionNames 是一级分区的名字，下标和常量的取值一致。
 // 显示顺序不在这里——那由 FollowsSectionOrder 决定，用户拖一次就变。
@@ -175,18 +214,23 @@ func (a *App) followsPanel() {
 	panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
 	panel.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: theme.TopLight}))
 
-	a.followsSectionRow()
-	// 第二行按一级分区换代：它是内容，切分区就换一套。写死成建视图那一刻
-	// 的分区，切过去看见的还是上一区的筛选条。
-	ui.DynamicOn(func() int { return a.ensureSel().Get().section }, func(section int) {
-		switch section {
-		case followsSectionSubs:
-			a.subscribeRow()
-		case followsSectionWatch:
-			// 墙上不加常驻工具条：正在播谁由灵动岛承担。
-		default:
-			a.followsPlatformRow()
-		}
+	// 两行都在面板里：构建上下文靠 Children 切换，直接平铺在函数体里的话
+	// 它们是外层 Column 的兄弟，面板本身成了一个空盒子——屏幕上就是一条
+	// 什么都不装的白带，两行掉在它下面。
+	panel.Children(func() {
+		a.followsSectionRow()
+		// 第二行按一级分区换代：它是内容，切分区就换一套。写死成建视图那一刻
+		// 的分区，切过去看见的还是上一区的筛选条。
+		ui.DynamicOn(func() int { return a.ensureSel().Get().section }, func(section int) {
+			switch section {
+			case followsSectionSubs:
+				a.subscribeRow()
+			case followsSectionWatch:
+				// 墙上不加常驻工具条：正在播谁由灵动岛承担。
+			default:
+				a.followsPlatformRow()
+			}
+		})
 	})
 }
 
@@ -415,8 +459,7 @@ func (a *App) followsActions() {
 
 		// 刷新：28×28 的一枚圆按钮，busy 时带进度环。
 		// 外面不再套胶囊——面板本身就是容器，叠第二层底会在同色上留一道边。
-		a.followsAction(iconSync, a.followRefreshLabel(),
-			a.followsBusy, a.followRingProgress(), a.refreshFollowsManual)
+		a.followsAction(iconSync, a.refreshFollowsManual)
 	})
 }
 
@@ -456,16 +499,15 @@ func (a *App) subscribeFeed() {
 	}
 	if a.LiveMode {
 		a.ensureSubFeed()
-		sub := a.activeSub(chips[a.SubIndex])
-		if a.SubErr != "" {
-			a.errorBar(a.SubErr, a.retrySubFeed)
-		}
+		// 失败提示跟着这一层的列表状态走：错误是后台回包写的普通字段。
+		ui.DynamicOn(func() string { return a.ensureFeedState().Get().sub.err }, func(err string) {
+			if err != "" {
+				a.errorBar(err, a.retrySubFeed)
+			}
+		})
 		a.grid(func() []Streamer { return a.SubRooms }, a.loadMoreSubRooms, gridView{
-			loading:     a.SubLoading,
-			loadingMore: a.SubLoadingMore,
-			hasMore:     a.SubHasMore,
-			platform:    sub.PlatformID,
-			retry:       a.retrySubFeed,
+			source: gridSubs,
+			retry:  a.retrySubFeed,
 		})
 		return
 	}
@@ -477,44 +519,50 @@ func (a *App) subscribeFeed() {
 // 用 ui.GridView：列数按最小列宽 248 随可用宽度增减，行高固定 60（40 头像 + 上下
 // 各 10 的 padding），只建可见的那些行。以前是 s.Scroll 里铺一整张 ui.Grid，
 // 关注多少就每帧建多少行。
-func (a *App) followsGrid(list []Streamer) {
-	c := ui.Current()
+//
+// 行交出去的是 Memo 而不是当场算好的切片：GridView 收到 []T 时只 set 一次，
+// 关注状态刷新回来、搜索词变了，它都不会再看第二眼。空态与网格之间的切换
+// 由 followsFeed 的键负责。
+func (a *App) followsGrid() {
 	const (
 		minW = float32(248)
 		rowH = float32(60)
 		gap  = float32(4)
 	)
-	if len(list) == 0 {
-		// 空态分两种：一个都没关注，和筛选/搜索之后没命中
-		empty := "没有匹配的主播"
-		if len(a.followStreamers()) == 0 {
-			empty = "还没有关注的主播"
-		}
-		// 空态铺正文宽度：宽度交给函数，跟着窗口变。
-		ui.Box().Style(style.Width(func() style.Length {
-			w := c.Size().Get().Width
-			return style.Px(w - 2*bodyPadXFor(w) - theme.ScrollbarW)
-		}), style.Padding(64, 20, 64, 20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Text(empty).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
-		})
-		return
-	}
 	// 行的身份跟主播走，不跟位置走。这份 list 会被搜索词过滤：用下标当 key 时
 	// 中间少一条，后面每一行的身份都左移一格，底色动画和右键菜单就会落到另一
 	// 行上。同名同房间的重复项（Mock / 老记录）用出现序号区分。
 	//
 	// 身份随条目一起交出去，不另存一份平行数组：1.0 的 GridView 按 key 认行，
 	// 列表换了内容它自己按身份对齐，滚动位置和已建的行都跟着走。
-	seen := make(map[string]int, len(list))
-	rows := make([]followRow, len(list))
-	for i, s := range list {
-		id := followRowID(s)
-		rows[i] = followRow{key: followRowKey(id, seen[id]), streamer: s}
-		seen[id]++
-	}
+	rows := ui.NewMemoFunc(func() []followRow {
+		_ = a.ensureListVer().Get()
+		list := a.followsList()
+		seen := make(map[string]int, len(list))
+		out := make([]followRow, len(list))
+		for i, s := range list {
+			id := followRowID(s)
+			out[i] = followRow{key: followRowKey(id, seen[id]), streamer: s}
+			seen[id]++
+		}
+		return out
+	}, sameFollowRows)
 	ui.GridView(rows, func(r followRow) string { return r.key }, func(r followRow, _ ui.ListRow) {
 		a.followsRow(r.key, r.streamer)
 	}).CellSize(minW, rowH).Style(style.Grow(1), style.Gap(gap))
+}
+
+// sameFollowRows 报告两行关注是不是同一份内容。
+func sameFollowRows(x, y []followRow) bool {
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // followRow 是关注网格的一格：身份和它画的主播。
@@ -625,59 +673,66 @@ func (a *App) followsRow(key string, s Streamer) {
 // 按钮常态只吃 hover 底色；busy 时按 :disabled
 // 处理——降透明度、光标变回箭头、不再有悬停反馈也不再响应点击。
 // progress ≥ 0 且 busy 时，图标外再套一圈进度环。
-func (a *App) followsAction(ico *ui.SVG, label string, busy bool, progress float32, on func()) {
+func (a *App) followsAction(ico *ui.SVG, on func()) {
+	src := a.ensureFollowRefresh()
+	// 在不在刷、刷到第几条都是 worker 回包写的普通字段，按钮又只建一次：
+	// 三样读的都是同一份投影，点了刷新当场降透明度、圆环当场走。
+	busy := func() bool { return src.Get().busy }
+
 	// 按钮有 aria-label / title，读屏和自动化都靠它认按钮
 	btn := ui.Box().
 		Style(style.Width(28), style.Height(28), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center)).
-		Label(label)
-	// 禁用态走样式层：降透明度、光标变回箭头、不再有悬停反馈。busy 是每帧
-	// 重算的值，1.0 里得给样式一个能跟着变的来源——这里用函数形态的
-	// s.Opacity / s.Cursor，元素自己跟。
+		Label(func() string { return src.Get().label() })
+	// 禁用态走样式层：降透明度、光标变回箭头、不再有悬停反馈。
 	btn.Style(style.Opacity(func() float32 {
-		if busy {
+		if busy() {
 			return .72
 		}
 		return 1
 	}))
 	btn.Style(style.Cursor(func() style.CursorShape {
-		if busy {
+		if busy() {
 			return style.CursorDefault
 		}
 		return style.CursorPointer
 	}))
-	btn.Style(hoverFillOn(!busy, theme.FillTertiary))
+	btn.Style(hoverFillWhenNot(busy, theme.FillTertiary))
 	btn.OnClick(func() {
-		if !busy {
+		if !a.followsBusy {
 			on()
 		}
 	})
 
-	// 进度环：值走 AnimateTo（stroke-dashoffset 220ms），不显示时拉回 0，
+	// 进度环：值走 AnimateTo（stroke-dashoffset 220ms），不刷时拉回 0，
 	// 否则下一轮会从上一次的满格倒着缩回来。
-	ringTarget := float32(0)
-	if busy && progress >= 0 {
-		ringTarget = progress
-	}
-	ring := ui.AnimateTo(func() float32 { return ringTarget }, theme.EaseOut(followsRingDur))
-	if busy && progress >= 0 {
-		// Draw 读的是 Peek：它不是绑定，读一个动画值不会自己重画。
-		btn.Draw(func(p *ui.Painter, r ui.Rect) { refreshRing(p, r, ring.Peek()) })
-		// 画的内容读的是动画值，值变了得让引擎重画这一块。
-		ui.Watch(ring.Get, func(_, _ float32) { btn.Repaint() })
-	}
+	ring := ui.AnimateTo(func() float32 { return src.Get().progress() }, theme.EaseOut(followsRingDur))
+	// Draw 读的是 Peek：它不是绑定，读一个动画值不会自己重画。空闲时不画，
+	// 圆环的底轨也就不会常驻在这颗按钮上。
+	btn.Draw(func(p *ui.Painter, r ui.Rect) {
+		if !src.Peek().busy {
+			return
+		}
+		refreshRing(p, r, ring.Peek())
+	})
+	// 画的内容读的是动画值，值变了得让引擎重画这一块。
+	ui.Watch(ring.Get, func(_, _ float32) { btn.Repaint() })
 
 	btn.Children(func() {
-		icon := ui.Icon(ico).Style(style.FontSize(16), hoverInk(theme.TextSecondary, theme.TextPrimary))
-		if busy {
-			// 刷新中：0.9s 匀速转一圈，兼作进度提示
-			spin := ui.Loop(theme.SpinPeriod, ui.Linear)
-			icon.Style(style.Rotate(func() float32 { return spin.Get() * 360 }))
-		} else {
-			// 图标的 transform 有 500ms 过渡，转圈停下时图标滑回正位，
-			// 而不是啪地跳回去。
-			icon.Style(style.Rotate(0))
-			icon.Style(ui.Animate(&ui.Transition{Animation: followsSpinStop, Pose: true}))
-		}
+		// 转圈只在刷新中建：Loop 是一条按帧跑的循环，空闲时留着它，这一屏
+		// 就再也闲不下来。
+		ui.DynamicOn(busy, func(busy bool) {
+			icon := ui.Icon(ico).Style(style.FontSize(16), hoverInk(theme.TextSecondary, theme.TextPrimary))
+			if busy {
+				// 刷新中：0.9s 匀速转一圈，兼作进度提示
+				spin := ui.Loop(theme.SpinPeriod, ui.Linear)
+				icon.Style(style.Rotate(func() float32 { return spin.Get() * 360 }))
+			} else {
+				// 图标的 transform 有 500ms 过渡，转圈停下时图标滑回正位，
+				// 而不是啪地跳回去。
+				icon.Style(style.Rotate(0))
+				icon.Style(ui.Animate(&ui.Transition{Animation: followsSpinStop, Pose: true}))
+			}
+		})
 	})
 }
 

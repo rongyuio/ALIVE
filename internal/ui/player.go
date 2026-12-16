@@ -345,7 +345,7 @@ func (a *App) ensureChromeFade() *ui.Animated {
 // playerFullscreen 报告播放页是否处于任意一种全屏：应用内的窗口全屏
 // （WinFull）或系统原生全屏。两者都会让顶栏让位给画面。
 func (a *App) playerFullscreen() bool {
-	if a.Router == nil || a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		return false
 	}
 	return a.WinFull || a.winFullscreen

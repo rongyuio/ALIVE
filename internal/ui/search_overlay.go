@@ -223,7 +223,7 @@ func (a *App) searchItem(i int, hit searchHit) {
 	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(11), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("搜索结果:" + hit.S.Name)
 	// 选中与悬停共用一处赋值：Background 是赋值不是叠加，先写选中色再被
-	// hoverFillOn 覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
+	// 悬停底覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
 	// 会跳到一条看不见的项上。常态色（选中色 / 透明）当场传进去。
 	rest := style.Transparent
 	if active {

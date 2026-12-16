@@ -250,3 +250,53 @@ func TestGridSurvivesListShrinkingUnderView(t *testing.T) {
 		tt.Frame()
 	}()
 }
+
+// 首屏回包晚于建视图时，网格必须自己长出来。
+//
+// 首页曾经空到底：gridBody 在建视图那一帧把 feed() 与三个加载态读成快照，
+// ui.List 拿到的是一份当场算好的 []gridRow。首屏回包落地时网格早已建完，
+// 那一份空列表和「加载中什么都不画」的分支一起冻在屏幕上。
+func TestGridFollowsListArrivingAfterBuild(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.ListLoading = true
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+	// 加载中只留页面底色，不画骨架、也不画空态。
+	if tt.HasText("这里还没有直播间") {
+		t.Fatal("首屏还没回来就先画了空态")
+	}
+
+	// 回包落地：列表从空变成 12 条。
+	a.ListLoading = false
+	a.Rooms = convertRooms(roomsN(0, 12))
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("r0") {
+		t.Fatalf("房间到了，网格还是空的，可见文本：%q", tt.Texts())
+	}
+	if tt.HasText("这里还没有直播间") {
+		t.Fatal("有房间的时候还挂着空态")
+	}
+}
+
+// 取完了还是空：网格从「什么都不画」换成空态。这一步同样只能在视图建好
+// 之后发生——空态与留白是两档，靠的是同一份加载态。
+func TestGridShowsEmptyStateWhenListSettlesEmpty(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.ListLoading = true
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+
+	a.ListLoading = false
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("这里还没有直播间") {
+		t.Fatalf("列表取完是空的，没画空态，可见文本：%q", tt.Texts())
+	}
+}

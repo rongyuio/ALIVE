@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"time"
 
@@ -483,4 +484,205 @@ func (a *App) routePath() string {
 		return ""
 	}
 	return ui.Untrack(a.Router.Path)
+}
+
+// ---------------------------------------------------------------- 内容列表
+
+// listState 是一份列表此刻处在哪一档：在取首屏、在补页、还有没有下一页、
+// 错在哪。四样都是界面要跟着走的，且都住在普通字段上。
+type listState struct {
+	loading     bool
+	loadingMore bool
+	hasMore     bool
+	err         string
+}
+
+// feedState 是首页和订阅分区两份列表的状态。
+//
+// 两层共用同一套网格，状态却不能共用：订阅分区曾经读首页的 ListLoading
+// 与 retryLive，留白和空态都画成首页那一份。
+type feedState struct {
+	home listState
+	sub  listState
+}
+
+// of 取某一层列表的状态。
+func (f feedState) of(source gridSource) listState {
+	if source == gridSubs {
+		return f.sub
+	}
+	return f.home
+}
+
+// feedStateNow 读一遍两份列表的状态。
+func (a *App) feedStateNow() feedState {
+	return feedState{
+		home: listState{
+			loading:     a.ListLoading,
+			loadingMore: a.ListLoadingMore,
+			hasMore:     a.ListHasMore,
+			err:         a.ErrText,
+		},
+		sub: listState{
+			loading:     a.SubLoading,
+			loadingMore: a.SubLoadingMore,
+			hasMore:     a.SubHasMore,
+			err:         a.SubErr,
+		},
+	}
+}
+
+// ensureFeedState 是两份列表状态的那枚投影。
+func (a *App) ensureFeedState() *ui.Signal[feedState] {
+	if a.feedStateSig == nil {
+		a.feedStateSig = ui.NewSignal(a.feedStateNow())
+	}
+	return a.feedStateSig
+}
+
+// publishFeedState 每帧核对一次列表状态，由 tickShell 调。
+func (a *App) publishFeedState() {
+	sig := a.ensureFeedState()
+	if now := a.feedStateNow(); sig.Peek() != now {
+		sig.Set(now)
+	}
+}
+
+// fnvInt 把一个整数卷进指纹。加一之后才混，零值不会把前一位抹成零。
+func fnvInt(h uint64, v int) uint64 { return (h ^ uint64(v+1)) * 1099511628211 }
+
+// roomsSig 把一份房间列表卷进指纹：身份、展示文本、在播与否。
+//
+// 人气和色相不算：它们随时在变，算进来等于每帧换代，可视的那几行会被
+// 反复重建成新的卡，滑一下就掉帧。
+func roomsSig(h uint64, rooms []Streamer) uint64 {
+	h = fnvInt(h, len(rooms))
+	for _, r := range rooms {
+		h = fnvStr(h, r.Platform)
+		h = fnvStr(h, r.RoomID)
+		h = fnvStr(h, r.Name)
+		h = fnvStr(h, r.Title)
+		h = fnvStr(h, r.CoverURL)
+		h = fnvStr(h, r.AvatarURL)
+		if r.Live {
+			h = fnvStr(h, "live")
+		}
+	}
+	return h
+}
+
+// followsSig 把关注记录卷进指纹。关注行显示的正是这几个字段。
+func followsSig(h uint64, recs []FollowRecord) uint64 {
+	h = fnvInt(h, len(recs))
+	for _, r := range recs {
+		h = fnvStr(h, r.Platform)
+		h = fnvStr(h, r.RoomID)
+		h = fnvStr(h, r.Name)
+		h = fnvStr(h, r.Title)
+		h = fnvStr(h, r.AvatarURL)
+		h = fnvStr(h, r.CoverURL)
+		if r.Live {
+			h = fnvStr(h, "live")
+		}
+	}
+	return h
+}
+
+// listSigNow 是「屏幕上这份内容列表」的指纹。
+//
+// 三份列表（首页房间、订阅房间、关注主播）加上决定「筛哪一份」的那几个
+// 普通字段一起卷进来：切平台、换一二级分区、换订阅 chip、换关注筛选或
+// 搜索词，都算换了一份内容。写口太多（首屏回包、补页、缓存命中、关注
+// 回包、导入），一处一处去通知迟早漏一条；这里每帧比一次指纹，变了才换代。
+func (a *App) listSigNow() uint64 {
+	h := fnvStr(14695981039346656037, a.Platform)
+	h = fnvStr(h, a.currentCategory())
+	h = fnvStr(h, a.FollowsPlatform)
+	h = fnvStr(h, a.FollowsQuery)
+	h = fnvInt(h, a.GroupIndex)
+	h = fnvInt(h, a.CategoryIndex)
+	h = fnvInt(h, a.SubIndex)
+	for _, id := range a.PlatformOrder {
+		h = fnvStr(h, id)
+	}
+	h = roomsSig(h, a.Streamers)
+	h = roomsSig(h, a.Rooms)
+	h = roomsSig(h, a.SubRooms)
+	return followsSig(h, a.Follows)
+}
+
+// listSeqNow 是处理函数显式换代的那一份：navFlip 数出来的两次代次。
+//
+// 有些换代数据本身看不出来——点已选中的分区是空操作，但点新分区时列表
+// 还没回来，此刻两份 Rooms 可能一模一样。这两枚计数器就是那一路的显式
+// 信号，和指纹并在一起算。
+func (a *App) listSeqNow() [2]int { return [2]int{a.navSeq, a.followsSeq} }
+
+// ensureListVer 是内容列表的代次：一份新列表就 +1。
+func (a *App) ensureListVer() *ui.Signal[int64] {
+	if a.listVer == nil {
+		a.listVer = ui.NewSignal(int64(0))
+	}
+	return a.listVer
+}
+
+// pollListVer 每帧核一次内容列表，变了才换代。由 tickShell 调。
+func (a *App) pollListVer() {
+	sig, seq := a.listSigNow(), a.listSeqNow()
+	if sig == a.listKey && seq == a.listSeq {
+		return
+	}
+	a.listKey, a.listSeq = sig, seq
+	a.ensureListVer().Update(func(v int64) int64 { return v + 1 })
+}
+
+// followRefresh 是关注刷新按钮这一刻的样子：在不在刷、刷到第几条。
+//
+// 三样都是普通字段，写口在 refreshFollows 的 worker 回包与收尾上。按钮只建
+// 一次，读普通字段就永远停在空闲态：点了刷新没有任何反馈，圆环一格也不走，
+// 图标也不转。
+type followRefresh struct {
+	busy  bool
+	done  int
+	total int
+}
+
+// progress 是圆环该填多少：没在刷、或者不知道总数时是 0。
+func (f followRefresh) progress() float32 {
+	if !f.busy || f.total <= 0 {
+		return 0
+	}
+	return float32(f.done) / float32(f.total)
+}
+
+// label 是这颗按钮的读屏文案：刷新中报进度，空闲时报动作。
+func (f followRefresh) label() string {
+	if !f.busy {
+		return "刷新关注状态"
+	}
+	if f.total > 0 {
+		return fmt.Sprintf("正在刷新 %d/%d", f.done, f.total)
+	}
+	return "正在刷新…"
+}
+
+// followRefreshNow 读一遍刷新按钮的状态。
+func (a *App) followRefreshNow() followRefresh {
+	return followRefresh{busy: a.followsBusy, done: a.followRefreshDone, total: a.followRefreshTotal}
+}
+
+// ensureFollowRefresh 是刷新按钮状态的那枚投影。
+func (a *App) ensureFollowRefresh() *ui.Signal[followRefresh] {
+	if a.followRefSig == nil {
+		a.followRefSig = ui.NewSignal(a.followRefreshNow())
+	}
+	return a.followRefSig
+}
+
+// publishFollowRefresh 每帧核对一次，由 tickShell 调。
+func (a *App) publishFollowRefresh() {
+	sig := a.ensureFollowRefresh()
+	if now := a.followRefreshNow(); sig.Peek() != now {
+		sig.Set(now)
+	}
 }

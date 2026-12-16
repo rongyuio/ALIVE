@@ -502,27 +502,6 @@ func (a *App) prefetchFollows(win *mygo.Window, records []FollowRecord, updated 
 	return rest
 }
 
-// followRingProgress 是刷新按钮圆环的填充比例（0~1）。
-//
-// 一条都没查过时返回 0：没有总数就没什么可画的。
-func (a *App) followRingProgress() float32 {
-	if a.followRefreshTotal <= 0 {
-		return 0
-	}
-	return float32(a.followRefreshDone) / float32(a.followRefreshTotal)
-}
-
-// followRefreshLabel 是刷新按钮的读屏文案：
-// 刷新中报进度，空闲时报动作。
-func (a *App) followRefreshLabel() string {
-	if !a.followsBusy {
-		return "刷新关注状态"
-	}
-	if a.followRefreshTotal > 0 {
-		return fmt.Sprintf("正在刷新 %d/%d", a.followRefreshDone, a.followRefreshTotal)
-	}
-	return "正在刷新…"
-}
 
 // refreshSummary 是刷新结束后那条提示：
 // 全成功报数、部分失败报两边、全军覆没报失败。色调同时给出——success 打勾、

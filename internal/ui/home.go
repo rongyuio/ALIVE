@@ -233,6 +233,11 @@ type App struct {
 	profSecs       *ui.Signal[int64]         // 剖析倒计时的秒级时钟
 	watchVolSig    *ui.Signal[int64]         // 墙上各格音量的代次
 	watchVolKey    uint64                    // 上一帧核对过的音量表指纹
+	feedStateSig   *ui.Signal[feedState]     // 两份列表的加载档位（首页 / 订阅）
+	followRefSig   *ui.Signal[followRefresh] // 关注刷新按钮的状态
+	listVer        *ui.Signal[int64]         // 内容列表的代次
+	listKey        uint64                    // 上一帧核对过的列表指纹
+	listSeq        [2]int                    // 上一帧核对过的两次显式换代
 	// watchDraggingSig / watchOverKeySig 是观测墙的拖拽状态，见 watch.go。
 	watchDraggingSig *ui.Signal[bool]
 	watchOverKeySig  *ui.Signal[string]
@@ -484,12 +489,6 @@ type App struct {
 	// 播放页时各做一次收尾（断弹幕、拨看门狗基准、重求呈现尺寸）。
 	// 它不是真相，真相是 fullSize()。
 	wasFullSize bool
-	// wasPlayerFullscreen 是上一帧 playerFullscreen() 的值。应用内全屏
-	// 切换不改变窗口尺寸，但会撤掉 Navbar、把左右 padding 收到 0；带
-	// Match 的外壳会把这次布局变化做成弹簧动画，视频逐帧重排。边沿处
-	// 复用 resize 的 400ms 抑制（matchable 的同一个写者）。离开播放页
-	// 时不算：那一路的 Match 落点是墙格，不能被这次复位挡掉。
-	wasPlayerFullscreen bool
 }
 
 // CategoryGroup 是一级分区及其下的二级分区。
@@ -632,7 +631,7 @@ func (a *App) applyAuthChange(p live.Platform, logged bool) {
 // 之前停留的列表。从「关注」页点开 B 站主播、而 tab 还停在虎牙时，
 // 照 a.Platform 画就会把虎牙的账号挂在 B 站直播间里。
 func (a *App) viewPlatform() string {
-	if a.Router.Path() == routePlayer {
+	if a.routePath() == routePlayer {
 		if p := a.current().Platform; p != "" {
 			return p
 		}
@@ -746,16 +745,14 @@ func (a *App) shellBody() {
 
 	// 播放页的两种全屏下应用外壳整体让位给画面（外壳是 position:fixed
 	// inset:0 z-index:9999，顶栏和灵动岛都被盖住）。
-	// 窗口全屏是我们自己的状态，原生全屏是系统状态，两者都算。
-	fullscreen := a.playerFullscreen()
-
-	a.wasPlayerFullscreen = fullscreen
-
+	// 窗口全屏是我们自己的状态，原生全屏是系统状态，两者都算——判据读的是
+	// publishPlayerState 每帧写好的那两枚信号，进出全屏时顶栏跟着来去。
+	// 建视图那一帧读成 bool 的话，全屏之后顶栏会一直挂在画面上面。
 	root.Style(s.Background(theme.BgPrimary)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			if !fullscreen {
+			ui.Show(func() bool { return !a.fullscreenNow() }, func() {
 				a.Navbar()
-			}
+			})
 			a.Router.View(func(r *ui.Route) {
 				switch {
 				case r.Match(routeFollows):
@@ -779,9 +776,9 @@ func (a *App) shellBody() {
 
 		// 灵动岛浮在内容之上。两种全屏下整块不画：画面上只留返回钮和控制条，
 		// 岛连同它那圈流光和投影压在满屏画面上纯属干扰。
-		if !fullscreen {
+		ui.Show(func() bool { return !a.fullscreenNow() }, func() {
 			a.Island()
-		}
+		})
 		// Toast 永远在最上层（数据同步面板是模态，压在它下面一次即可）。
 		// 开关走信号：1.0 的视图只建一次，读普通字段等于永远不打开。
 		ui.Show(a.syncFlag().Signal().Get, func() { a.syncOverlay() })
@@ -842,11 +839,16 @@ func (a *App) Home() {
 		}, func() {
 			a.categoryBar()
 		})
-		if a.ErrText != "" {
-			a.errorBar(a.ErrText, a.retryLive)
-		}
-		// 内容层单独换代：切平台 / 分区时换 key，新旧内容直接交换。
-		// 分区栏和错误条留在原地——它们是这一屏的边框，不是内容。
+		// 失败提示跟着列表状态走：错误是后台回包写的普通字段，建视图那一帧
+		// 还没发生，按普通 bool 判断的话这条永远不会出现。
+		ui.DynamicOn(func() string { return a.ensureFeedState().Get().home.err }, func(err string) {
+			if err != "" {
+				a.errorBar(err, a.retryLive)
+			}
+		})
+		// 内容层自己换代：切平台 / 分区换的就是这一份列表，网格按内容代次
+		// 重排（见 grid / gridStateOf）。分区栏和错误条留在原地——它们是
+		// 这一屏的边框，不是内容。
 		feed := ui.Column().Style(s.Grow(1))
 		feed.Children(func() {
 			a.grid(a.feed, a.loadMoreRooms)
@@ -965,14 +967,33 @@ func (a *App) filterStreamers(platform, category string) []Streamer {
 	return out
 }
 
-// gridView 是网格外层的分区状态：是否加载中、空态里的平台文案与重试动作。
-// 首页和订阅分区共用同一套网格几何，但加载态和空态入口不能共用——订阅
-// 分区曾经读首页的 ListLoading/retryLive，骨架和空态都画错分区。
+// gridSource 说明这一层网格读哪一份列表状态：首页，还是订阅分区。
+//
+// 两层共用同一套网格几何，状态却不能共用——订阅分区曾经读首页的
+// ListLoading 与 retryLive，留白和空态都画成首页那一份。
+type gridSource int
+
+const (
+	gridHome gridSource = iota
+	gridSubs
+)
+
+// gridState 是网格这一刻该画哪一档。
+type gridState int
+
+const (
+	gridBlank      gridState = iota // 正在取列表：什么都不画
+	gridEmptyState                  // 取完了还是空：画空态
+	gridRows                        // 有内容：铺卡片
+)
+
+// gridView 是网格外层的分区归属：读哪一份列表状态、空态里的重试动作，
+// 以及要不要给出只属于首页的「查看全部分区」。
+//
+// 这里不再存加载态与平台：它们会变，而网格建一次之后就不再重算。加载态
+// 从投影读（见 feedState），平台当场从当前选中项算（见 gridPlatform）。
 type gridView struct {
-	loading       bool
-	loadingMore   bool
-	hasMore       bool
-	platform      string
+	source        gridSource
 	retry         func()
 	allCategories bool
 }
@@ -989,24 +1010,83 @@ type gridView struct {
 // 滑到第 3000 张和第 30 张的每帧成本一样——这是「一直往下滑」的前提。
 // 行高由 List 自己测量（我们的卡片高度是算出来的固定值），不用手动喂。
 func (a *App) grid(feed func() []Streamer, onMore func(), views ...gridView) {
-	view := gridView{
-		loading:       a.ListLoading,
-		loadingMore:   a.ListLoadingMore,
-		hasMore:       a.ListHasMore,
-		platform:      a.Platform,
-		retry:         a.retryLive,
-		allCategories: true,
-	}
+	view := gridView{source: gridHome, retry: a.retryLive, allCategories: true}
 	if len(views) > 0 {
 		view = views[0]
 	}
-	// 列数、列宽只跟可用宽度走：跨过「一列的最小宽度」时才整块重排，其余帧
-	// 只比较两个数。键是跟踪读的，所以拖动窗口时列会跟着换。
-	ui.DynamicOn(func() gridMetrics {
-		return gridMetricsFor(ui.Current().Size().Get().Width)
-	}, func(gm gridMetrics) {
-		a.gridBody(view, feed, onMore, gm)
+	// 键是两样东西：列数、列宽（跨过「一列的最小宽度」时才整块重排），以及
+	// 这一刻该画哪一档（留白 / 空态 / 卡片）。两个读都是跟踪读，所以拖动
+	// 窗口时列跟着换，首屏回包落地时网格整块从留白换成卡片。
+	ui.DynamicOn(func() gridKey {
+		return gridKey{
+			metrics: gridMetricsFor(ui.Current().Size().Get().Width),
+			state:   a.gridStateOf(feed, view),
+		}
+	}, func(k gridKey) {
+		a.gridBody(view, feed, onMore, k)
 	})
+}
+
+// gridKey 是网格这一整块的身份。
+type gridKey struct {
+	metrics gridMetrics
+	state   gridState
+}
+
+// gridRow 是网格的一行：行号就是网格的列布局序号，items 是本行那几张卡。
+type gridRow struct {
+	first int
+	items []Streamer
+}
+
+// sameGridRows 报告两行卡片是不是同一份内容：行数一样，每行的每张卡都相等。
+//
+// 只用来挡住「同一份列表重复算一次」的重建，成本落在换代那一次上，不是
+// 每帧。
+func sameGridRows(x, y []gridRow) bool {
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i].first != y[i].first || len(x[i].items) != len(y[i].items) {
+			return false
+		}
+		for j := range x[i].items {
+			if x[i].items[j] != y[i].items[j] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// gridStateOf 决定这一档画什么。
+//
+// 两个读都发生在键函数里：列表换代、加载档位变化，键就重算，网格整块换
+// 一遍。列表已经是普通字段，读它本身不会被跟踪，所以那一句必须自己带上
+// 附近的代次读。
+func (a *App) gridStateOf(feed func() []Streamer, view gridView) gridState {
+	_ = a.ensureListVer().Get()
+	if len(feed()) > 0 {
+		return gridRows
+	}
+	if a.ensureFeedState().Get().of(view.source).loading {
+		return gridBlank
+	}
+	return gridEmptyState
+}
+
+// gridPlatform 是这一层网格属于哪个平台：首页是顶栏那个 tab，订阅分区是
+// 当前 chip 上选中的那一家。空态的提示文案按它挑。
+func (a *App) gridPlatform(view gridView) string {
+	if view.source != gridSubs {
+		return a.Platform
+	}
+	chips := a.subChips()
+	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
+		return ""
+	}
+	return a.activeSub(chips[a.SubIndex]).PlatformID
 }
 
 // gridMetrics 是网格在某个窗口宽度下的列数与列宽。
@@ -1035,43 +1115,41 @@ func gridMetricsFor(winW float32) gridMetrics {
 }
 
 // gridBody 按算好的列数画网格。
-func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), gm gridMetrics) {
-	list := feed()
-	cols, cardW := gm.cols, gm.cardW
-
-	// 空列表不需要虚拟化。
-	//
-	// 正在取列表时**什么都不画**：切分区后屏幕上只剩页面底色，新数据到了直接
-	// 出现。以前这里画 12 张骨架卡（灰封面 + 灰头像 + 两条灰文字），那是同一块
-	// 区域里的第三种颜色——旧列表 → 骨架灰 → 新列表，多出来的那一次灰就是
-	// 用户报的「切换分区画面闪烁」。见 loadRooms 里那段注释。
-	if len(list) == 0 {
-		if view.loading {
-			ui.Box().Style(s.Grow(1))
-			return
-		}
+func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), k gridKey) {
+	switch k.state {
+	case gridBlank:
+		// 正在取列表时**什么都不画**：切分区后屏幕上只剩页面底色，新数据到了
+		// 直接出现。以前这里画 12 张骨架卡（灰封面 + 灰头像 + 两条灰文字），
+		// 那是同一块区域里的第三种颜色——旧列表 → 骨架灰 → 新列表，多出来的
+		// 那一次灰就是用户报的「切换分区画面闪烁」。见 loadRooms 里那段注释。
+		ui.Box().Style(s.Grow(1))
+		return
+	case gridEmptyState:
+		// 空列表不需要虚拟化。
 		ui.ScrollView().Style(s.Grow(1)).Children(func() {
-			a.emptyGrid(view)
+			a.emptyGrid(view, a.gridPlatform(view))
 		})
 		return
 	}
+	cols, cardW := k.metrics.cols, k.metrics.cardW
 
-	// 一行一个切片：行号就是网格的行，列数变了行也跟着重排。行身份取
-	// 首条房间号 + 本行列数，滚动位置和已建的行按它对齐。
-	type gridRow struct {
-		first int
-		items []Streamer
-	}
-	rows := func() []gridRow {
+	// rows 跟着内容列表换代：列表一变就重算一份「一行一个切片」，List 拿到
+	// 的是新行、元素本身留着，滚动位置按行身份重新对齐。
+	//
+	// 它必须是信号（Memo）而不是当场算好的切片：bindItems 收到 []T 时只
+	// set 一次，之后再变、列表也不会看第二眼。首页曾经就是这样空到底的——
+	// 首屏回包落地时网格早已建完，那一帧读到的是空列表。
+	rows := ui.NewMemoFunc(func() []gridRow {
+		_ = a.ensureListVer().Get()
 		src := feed()
 		out := make([]gridRow, 0, (len(src)+cols-1)/cols)
 		for i := 0; i < len(src); i += cols {
 			out = append(out, gridRow{first: i, items: src[i:min(len(src), i+cols)]})
 		}
 		return out
-	}
+	}, sameGridRows)
 
-	l := ui.List(rows(), func(r gridRow) string {
+	l := ui.List(rows, func(r gridRow) string {
 		if len(r.items) == 0 {
 			return "empty"
 		}
@@ -1104,30 +1182,31 @@ func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), gm 
 	// 1.0 的列表是元素，不再是外面持有的一份状态：每帧问它要可见范围与
 	// 到底没有，比读一个已经删掉的 ListState 字段更直接。
 	ui.OnFrame(func(ui.Frame) bool {
-		if onMore != nil && a.LiveMode && l.AtEnd() && view.hasMore &&
-			!view.loadingMore && !view.loading && a.topUpAllowed() {
+		// 加载档位每帧从投影取一次：它随时在变（补页开始、补页结束、上游
+		// 到底了），不能在建视图那一帧读成三个 bool 冻住。
+		st := a.ensureFeedState().Peek().of(view.source)
+		if onMore != nil && a.LiveMode && l.AtEnd() && st.hasMore &&
+			!st.loadingMore && !st.loading && a.topUpAllowed() {
 			onMore()
 		}
+		cur := rows.Peek()
 		first, last := l.Visible()
-		if last >= len(list) {
-			last = len(list) - 1
+		if last >= len(cur) {
+			last = len(cur) - 1
 		}
 		if last >= first && first >= 0 {
 			// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
 			// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
-			key := fmt.Sprintf("%s|%s|%d|%d|%d|%d", view.platform, list[first].RoomID, cols, first, last, len(list))
+			key := fmt.Sprintf("%d|%d|%d|%d|%s", cols, first, last, len(cur), cur[first].items[0].RoomID)
 			if key != a.gridPrefetchKey {
 				a.gridPrefetchKey = key
-				start := (last + 1) * cols
-				if start > len(list) {
-					start = len(list)
-				}
-				n := min(len(list), (last+3)*cols)
-				covers := make([]string, 0, n-start)
-				avatars := make([]string, 0, n-start)
-				for i := start; i < n; i++ {
-					covers = append(covers, list[i].CoverURL)
-					avatars = append(avatars, list[i].AvatarURL)
+				covers := make([]string, 0, 2*cols)
+				avatars := make([]string, 0, 2*cols)
+				for r := last + 1; r <= last+2 && r < len(cur); r++ {
+					for _, room := range cur[r].items {
+						covers = append(covers, room.CoverURL)
+						avatars = append(avatars, room.AvatarURL)
+					}
 				}
 				images.Preload(covers...)
 				images.Preload(avatars...)
@@ -1139,11 +1218,11 @@ func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), gm 
 
 // emptyGrid 是列表的空态：标题 + 提示 + 按钮。文案里的平台和按钮动作
 // 都跟着调用方的分区走，订阅分区不提供只属于首页的「查看全部分区」。
-func (a *App) emptyGrid(view gridView) {
+func (a *App) emptyGrid(view gridView, platform string) {
 	c := ui.Current()
 	hint := "换个分区看看，或者稍后重试。"
 	if a.LiveMode {
-		if _, ok := live.ProviderFor(live.Platform(view.platform)); !ok {
+		if _, ok := live.ProviderFor(live.Platform(platform)); !ok {
 			hint = "该平台暂未接入真实数据。"
 		}
 	}
@@ -1446,7 +1525,7 @@ func (a *App) activeTab() string {
 	if a.pendingSwitch != "" {
 		return a.pendingSwitch
 	}
-	switch a.Router.Path() {
+	switch a.routePath() {
 	case routeFollows:
 		return "follows"
 	case routePlayer:
@@ -1832,6 +1911,12 @@ func (a *App) tickShell() {
 	a.syncCategoryQuery()
 	// 外壳的身份（配色 + 系统辅助设置）每帧核对一次：变了就换一棵树。
 	a.publishShellKey()
+	// 内容列表与两份加载档位同样每帧投影一次：房间、关注、订阅的写口撒在
+	// 后台回包和缓存命中里，网格只建一次，不投影就永远停在第一帧。
+	a.pollListVer()
+	a.publishFeedState()
+	// 刷新按钮同理：在不在刷、刷到第几条都是 worker 回包写的普通字段。
+	a.publishFollowRefresh()
 	// 搜索浮层与登录面板的内容同样是「打开之后还会变」的：结果晚到、
 	// 二维码晚到、扫码成功后文案要换。这两枚信号让已经建好的那一份跟上。
 	a.publishSearchView()
