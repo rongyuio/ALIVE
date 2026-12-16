@@ -8,6 +8,10 @@
 这份文件是那 802 处的施工顺序。`go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.13 migrate-ui .`
 随时可以用来看还剩多少。
 
+**已经做完了。** 六个施工段全部落地，`go tool mygo vet .` 与 `make check` 都绿，
+迁移期那 802 条 `TODO(mygo 1.0)` 也清干净了。下面「施工顺序」留作历史记录；
+真正落下来的形状和当初的设想有出入，见文末的 [落地结果：投影层](#落地结果投影层)。
+
 ## 为什么不能一次机械改完
 
 1.0 的视图体只跑一次。即时模式里「每帧重建整棵树」既是布局手段，也是状态刷新
@@ -96,6 +100,45 @@ btn.Style(s.Background(theme.FillSecondary), s.Hover(s.Background(theme.FillTert
 `Image()`、`Advance(d)`、`Untracked()`），逐文件改；改完在每个 UI 测试末尾断言
 `len(tt.Untracked()) == 0`，这是漏读 signal 的静态判据之外的第二道。
 
+## 落地结果：投影层
+
+六个施工段都跑完了，但最后落下来的形状和第 0 段设想的「字段搬进 signal」并不
+一样，这一节记的是真做出来的那一套——以后接着改，照这一套，不要回到「把字段
+一个个改成信号」。
+
+**字段仍是唯一真相，信号只做投影。** `App` 上那批普通字段的写口撒在处理函数、
+后台回包、落盘恢复和测试里，一处处改成信号必然漏。所以 `internal/ui/projection.go`
+每帧（`tickShell`）把它们读成一份可比较的值写进信号，同值不 Set，界面绑信号：
+
+| 投影 | 管什么 |
+|---|---|
+| `shellKey` | 配色 + 三种系统辅助设置；变了整棵树换代（`Shell` 的 `DynamicOn`） |
+| `uiSel` | 顶栏 tab / 一二级分区 / 关注页筛选 / 订阅 chip / 同步页签 / 分区搜索高亮 |
+| `catVer` | 二级分区表（FNV 指纹，`pollCategoryTree`） |
+| `watchVer` | 墙上房间表（`watchRoomsSig` 指纹，`pollWatchRooms`） |
+| `watchVolSig` | 墙上各格音量（`tileVolumesSig`，`pollWatchVolumes`） |
+| `searchViewKey` | 搜索浮层：结果集 / 加载 / 错误 / 高亮项 |
+| `authViewKey` | 登录态：按钮头像、二维码、文案 |
+| `syncViewKey` | 数据同步面板：页签、导入预览、指标、上一次动作的结果 |
+| `profSecs` | 剖析倒计时的秒级时钟（只在剖析期间推） |
+| `stageNow` / `playerSignals` | 播放页与小窗的舞台、控制条、播放键 |
+
+**几何一律纯函数化。** `bodyPadXFor(winW)`、`gridMetricsFor(winW)`、
+`navbarMetricsFor(w)`、`metricsFor(winW)`、`morePanelCols(w)` 都不碰
+`ui.Current()`；视图侧只负责把宽度信号喂进去。
+
+**重建树时缓存动画要置 nil。** `ui.NewAnimated` 的帧循环挂在建它的那棵树上，
+配色换代整棵树收掉时它也一起没了：`shellBody()` 里必须把 `islandW` /
+`chromeFadeAnim` 置 nil 重建，否则它们停在旧值上再也不动。
+
+**`shellKey` 读目标配色，不读 `theme.Current()`。** 令牌是 `applyTheme` 在
+构建时写的；键若读 `Current()`，「键不变 → 不重建 → 不换令牌 → 键永远不变」
+会互锁。探针实测过这条。
+
+**换配色是硬切。** 190ms 交叉淡入在 1.0 里要「每帧重写令牌 + 每帧重建整棵树」，
+代价是列表滚动位置与焦点被清十几次。要淡入得先把 `theme.X` 全部改成响应式，
+那是另一个量级。
+
 ## 判据
 
 `make check` 绿。其中 `vet` 里的 `go tool mygo vet .` 是 1.0 专属的静态检查
@@ -110,3 +153,15 @@ btn.Style(s.Background(theme.FillSecondary), s.Hover(s.Background(theme.FillTert
 - `s.Palette.X.Mix(…)` 会按黑色混：`theme` 包里没有对 Palette 令牌调 `Mix` 的地方，
   改完 `theme` 包要再核一遍。
 - `ui.Matrix` 零值塌平面：应用里没有直接建 `ui.Matrix` 的地方。
+- **`s.Color` 只能用构造器产出。** `style.Color` 带一个未导出的 `set` 位，
+  `style.Color{R:…}` 字面量是 `set=false`，属性层（`style/attrs_gen.go` 的
+  `colorConst` / `evalColor`）见到 `!IsSet()` 就整条丢掉。弹幕字色、取色器、
+  配置导入三条路都因此静默失效过；现在统一走 `colorFromBytes` / `style.RGB` /
+  `style.RGBA` / `style.Hex`。
+- **`s.When` 内层属性表是常量。** 在 `s.When` 里再套一层 `s.When` 会 panic；
+  两个条件要用 `s.When(func() bool { return a && b }, …)`，或者用
+  `s.Dynamic(func() s.Attr { … })`。
+- **`Draw` 里读信号不订阅。** 用 `Peek()`，画完自己 `p.RepaintNext()`；`Get()`
+  在 Draw 里只会让静态检查报警，不会让画面跟着动。
+- **元素的图标/文字换不了。** `ui.Icon(ico)` 的 `ico` 是建视图那一刻的值：
+  要跟着状态换就整块 `ui.DynamicOn` 一个可比较的键（见 `miniPlayBtn`）。
