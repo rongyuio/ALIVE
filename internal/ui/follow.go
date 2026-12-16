@@ -502,7 +502,6 @@ func (a *App) prefetchFollows(win *mygo.Window, records []FollowRecord, updated 
 	return rest
 }
 
-
 // refreshSummary 是刷新结束后那条提示：
 // 全成功报数、部分失败报两边、全军覆没报失败。色调同时给出——success 打勾、
 // info 打 info、error 打三角警告，图标跟着结果变。

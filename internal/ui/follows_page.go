@@ -103,7 +103,6 @@ const (
 	followsSectionWatch
 )
 
-
 // followsSectionNames 是一级分区的名字，下标和常量的取值一致。
 // 显示顺序不在这里——那由 FollowsSectionOrder 决定，用户拖一次就变。
 var followsSectionNames = []string{"关注主播", "订阅分区", "悲鸣观测"}

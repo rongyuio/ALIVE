@@ -17,7 +17,7 @@ import (
 // 四个取用函数覆盖全部情形：
 //
 //	hoverFill       常态透明，指针经过时铺一层底（图标按钮、行）
-//	hoverFillOn     同上，但只在条件成立时铺（选中项不叠悬停底，见下）
+//	hoverFillWhenNot 上一条 + 活条件（条件读信号，变了当场挂上或摘掉）
 //	hoverFillRest   常态有色，指针经过时换成另一色（有底色的胶囊、按钮）
 //	hoverFillRestOn 上一条 + 条件
 //
@@ -31,15 +31,6 @@ import (
 // 插值，缺席的那一端按透明算。
 func hoverFill(on s.Color) s.Attr {
 	return hoverFillRest(s.Transparent, on)
-}
-
-// hoverFillOn 是「只在条件成立时铺」的版本：选中项的底由滑块画，这里不铺。
-//
-// 不能只是不写 s.Hover。选中期间不喂它，它就停在最后一次悬停的颜色上：一旦
-// 这格重新可悬停、指针又不在上面，它从那旧值往透明淡出——滑块已经走了，
-// 原地留下一块灰，250ms 才散。所以条件为假时整层悬停样式不挂。
-func hoverFillOn(enabled bool, on s.Color) s.Attr {
-	return hoverFillRestOn(enabled, s.Transparent, on)
 }
 
 // hoverFillRest 是带常态色的版本：指针不在时 rest，经过时 on。

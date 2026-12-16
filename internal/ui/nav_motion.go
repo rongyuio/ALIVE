@@ -33,7 +33,6 @@ func (a *App) navFlip(seq *int) {
 	*seq++
 }
 
-
 // rowBox 是一排横放选项的几何：每一项的起点和宽度。
 //
 // 滑块的位置和宽度都从这里排出来，量法与 chipsOverflow 一致——文字宽度
