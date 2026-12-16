@@ -300,3 +300,61 @@ func TestGridShowsEmptyStateWhenListSettlesEmpty(t *testing.T) {
 		t.Fatalf("列表取完是空的，没画空态，可见文本：%q", tt.Texts())
 	}
 }
+
+// 网格末尾的页脚要在，而且三态跟着列表状态走。
+//
+// 迁移中页脚整行被当成死代码删了：首页没有它，就少了「已显示最近 N 条 /
+// 继续下滑加载更多 / 正在加载更多…」这一档反馈。
+func TestGridShowsFooterWithListState(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.Rooms = convertRooms(roomsN(0, 12))
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("已显示最近 12 条") {
+		t.Fatalf("网格底部没有页脚，可见文本：%q", tt.Texts())
+	}
+
+	// 还有下一页：同一行换成提示。
+	a.ListHasMore = true
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("继续下滑加载更多") {
+		t.Fatalf("有下一页时页脚没换成提示，可见文本：%q", tt.Texts())
+	}
+}
+
+// 顶栏只在平台页摆搜索入口：切到关注页要收起来，切回来要回来。
+//
+// 顶栏建一次不再每帧重建，searchAvailable() 却在建视图那帧读成布尔的话，
+// 从首页切关注页后那颗放大镜会一直挂在顶栏上（升级前每帧重建不会）。
+func TestNavbarSearchFollowsTab(t *testing.T) {
+	a := newApp()
+	a.Platform = "douyu"
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+	if _, ok := tt.Find("搜索"); !ok {
+		t.Fatal("首页顶栏没有搜索入口")
+	}
+	if err := tt.Click("关注"); err != nil {
+		t.Fatalf("点不到关注 tab：%v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("搜索"); ok {
+		t.Fatal("关注页还挂着搜索入口")
+	}
+	if err := tt.Click("斗鱼"); err != nil {
+		t.Fatalf("点不到斗鱼 tab：%v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("搜索"); !ok {
+		t.Fatal("回到首页后搜索入口没回来")
+	}
+}

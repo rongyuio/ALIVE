@@ -189,9 +189,9 @@ func (a *App) subscribeRow() {
 // 那家就是它。所以按钮不需要再解释取消谁。
 func (a *App) unsubscribeButton(chip subChip) {
 	active := a.activeSub(chip)
-	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(theme.Border)).Label("取消订阅")
+	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1)).Label("取消订阅")
 	btn.Style(hoverFill(theme.AccentSoft))
-	btn.Style(hoverInk(theme.Border, theme.AccentInk))
+	btn.Style(hoverBorder(theme.Border, theme.AccentInk))
 	btn.OnClick(func() {
 		a.removeSubPlatform(chip, active.PlatformID)
 	})

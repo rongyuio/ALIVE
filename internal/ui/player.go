@@ -728,8 +728,8 @@ func (a *App) playerTopbar() {
 		// 胶囊底走 hoverSurfaceRest 传常态色：先 Background(MediaCapsuleBg)
 		// 再 Background(hoverSurface(...)) 会让常态变成透明，画面亮的时候
 		// 这颗键就只剩一根白描边。
-		back := ui.Box().Style(s.Width(44), s.Height(44), s.Radius(999), s.BorderWidth(1), s.BorderColor(theme.MediaTrack), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("收起播放页")
-		back.Style(hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).Style(hoverInk(theme.MediaTrack, theme.MediaHairStrong))
+		back := ui.Box().Style(s.Width(44), s.Height(44), s.Radius(999), s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label("收起播放页")
+		back.Style(hoverFillRest(theme.MediaCapsuleBg, theme.MediaCapsuleBgHover)).Style(hoverBorder(theme.MediaTrack, theme.MediaHairStrong))
 		back.OnClick(func() {
 			a.collapsePlayer()
 		})

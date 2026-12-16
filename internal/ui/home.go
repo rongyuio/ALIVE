@@ -1034,9 +1034,13 @@ type gridKey struct {
 }
 
 // gridRow 是网格的一行：行号就是网格的列布局序号，items 是本行那几张卡。
+// footer 那一行是列表末尾的状态行（加载中 / 还有下一页 / 已显示最近 N 条），
+// total 只在 footer 行上有意义。
 type gridRow struct {
-	first int
-	items []Streamer
+	first  int
+	items  []Streamer
+	footer bool
+	total  int
 }
 
 // sameGridRows 报告两行卡片是不是同一份内容：行数一样，每行的每张卡都相等。
@@ -1048,7 +1052,8 @@ func sameGridRows(x, y []gridRow) bool {
 		return false
 	}
 	for i := range x {
-		if x[i].first != y[i].first || len(x[i].items) != len(y[i].items) {
+		if x[i].first != y[i].first || x[i].footer != y[i].footer || x[i].total != y[i].total ||
+			len(x[i].items) != len(y[i].items) {
 			return false
 		}
 		for j := range x[i].items {
@@ -1093,6 +1098,9 @@ func (a *App) gridPlatform(view gridView) string {
 type gridMetrics struct {
 	cols  int
 	cardW float32
+	// avail 是正文可用宽（扣掉两侧留白和常驻滚动条）。页脚行照这个宽居中，
+	// 和升级前的一致；铺满整行会偏半个滚动条宽。
+	avail float32
 }
 
 // gridMetricsFor 是 grid-template-columns: repeat(auto-fill, minmax(220px, 1fr))
@@ -1111,7 +1119,7 @@ func gridMetricsFor(winW float32) gridMetrics {
 	if cols < 1 {
 		cols = 1
 	}
-	return gridMetrics{cols: cols, cardW: (avail - theme.GridGap*float32(cols-1)) / float32(cols)}
+	return gridMetrics{cols: cols, cardW: (avail - theme.GridGap*float32(cols-1)) / float32(cols), avail: avail}
 }
 
 // gridBody 按算好的列数画网格。
@@ -1142,19 +1150,28 @@ func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), k g
 	rows := ui.NewMemoFunc(func() []gridRow {
 		_ = a.ensureListVer().Get()
 		src := feed()
-		out := make([]gridRow, 0, (len(src)+cols-1)/cols)
+		out := make([]gridRow, 0, (len(src)+cols-1)/cols+1)
 		for i := 0; i < len(src); i += cols {
 			out = append(out, gridRow{first: i, items: src[i:min(len(src), i+cols)]})
 		}
+		// 最后一行是页脚：它跟着内容一起滚，位置在列表末尾（和升级前一致）。
+		out = append(out, gridRow{footer: true, total: len(src)})
 		return out
 	}, sameGridRows)
 
 	l := ui.List(rows, func(r gridRow) string {
+		if r.footer {
+			return "footer"
+		}
 		if len(r.items) == 0 {
 			return "empty"
 		}
 		return r.items[0].RoomID
 	}, func(r gridRow, _ ui.ListRow) {
+		if r.footer {
+			a.gridFooter(view, r.total, k.metrics.avail)
+			return
+		}
 		ui.Row().Style(s.Gap(theme.GridGap)).Children(func() {
 			for _, st := range r.items {
 				Card(st, cardW, a.isFollowed(st), func() {
@@ -1170,7 +1187,7 @@ func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), k g
 				ui.Box().Style(s.Width(cardW))
 			}
 		})
-	}).RowHeight(CardHeight(cardW) + theme.GridGap).
+	}).
 		Style(s.Gap(theme.GridGap)).Style(s.Grow(1))
 
 	// 触底补页交给 EndReached：它在用户真的滚到末尾附近时调用一次，
@@ -1194,7 +1211,8 @@ func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), k g
 		if last >= len(cur) {
 			last = len(cur) - 1
 		}
-		if last >= first && first >= 0 {
+		// first 可能落在页脚行上（items 为空）——那一行没有房间号可做键。
+		if last >= first && first >= 0 && first < len(cur) && len(cur[first].items) > 0 {
 			// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
 			// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
 			key := fmt.Sprintf("%d|%d|%d|%d|%s", cols, first, last, len(cur), cur[first].items[0].RoomID)
@@ -1213,6 +1231,39 @@ func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), k g
 			}
 		}
 		return true
+	})
+}
+
+// gridFooterKey 是页脚这一行身份的摘要：在补页 / 还有下一页 / 到底了。
+type gridFooterKey struct {
+	loadingMore bool
+	hasMore     bool
+	total       int
+}
+
+// gridFooter 是列表末尾那行状态：加载中 / 还有下一页 / 已显示最近 N 条。
+//
+// 这一行跟着内容一起滚（和升级前一样是列表的最后一行的位置）。三态里
+// loadingMore / hasMore 会在同一份列表上变，所以整行按 feedState 投影换代。
+func (a *App) gridFooter(view gridView, n int, avail float32) {
+	ui.DynamicOn(func() gridFooterKey {
+		st := a.ensureFeedState().Get().of(view.source)
+		return gridFooterKey{loadingMore: st.loadingMore, hasMore: st.hasMore, total: n}
+	}, func(k gridFooterKey) {
+		ui.Row().Style(s.Width(avail)).Style(s.Height(52)).Style(s.Padding(4, 0, 18, 0)).Style(s.Align(s.Center), s.Justify(s.Center)).
+			Children(func() {
+				switch {
+				case k.loadingMore:
+					ui.Row().Style(s.Gap(8)).Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						spinner(14)
+						ui.Text("正在加载更多…").Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextSecondary))
+					})
+				case k.hasMore:
+					ui.Text("继续下滑加载更多").Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
+				default:
+					ui.Text(fmt.Sprintf("已显示最近 %d 条", k.total)).Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
+				}
+			})
 	})
 }
 
@@ -1355,13 +1406,13 @@ func (a *App) navbarBody(m navbarMetrics) {
 			// 值得搜索的只有某个平台的直播列表：关注页没有平台上下文，
 			// 它自带页内搜索，那里不摆搜索按钮。
 			ui.Row().Style(s.Gap(4)).Style(s.Padding(3, 3, 3, 3)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.SurfaceChrome)).Children(func() {
-				if a.searchAvailable() {
+				// 顶栏只建一次，不再每帧重来：这两颗按钮的有无得跟着 uiSel.tab
+				// 换代。关注页没有平台上下文，那里不摆搜索和账号入口。
+				// 还开着的浮层由 tickShell 在切到关注页时收掉，不然按钮撤了
+				// 浮层还挂着，回来又自己弹出来。
+				ui.Show(func() bool { return a.ensureSel().Get().tab != "follows" }, func() {
 					a.searchButton()
-				} else {
-					// 按钮不在屏幕上时把浮层一起收掉：不然从搜索浮层跳去
-					// 「关注」，回来时浮层会自己弹出来。
-					a.SearchOpen = false
-				}
+				})
 				a.iconButton(iconMonitorSmartphone, "数据同步", a.openSyncPanel)
 				a.paletteButton()
 				// 登录头像和上面三颗在同一个胶囊里：顶栏右侧本来就是一组
@@ -1372,11 +1423,9 @@ func (a *App) navbarBody(m navbarMetrics) {
 				// 一家的头像，等于暗示这里的操作以那家身份进行——用户点开
 				// 还会看到另一家的二维码，前后对不上。登录入口回到对应平台
 				// 的 tab 再点。
-				if a.authAvailable() {
+				ui.Show(func() bool { return a.ensureSel().Get().tab != "follows" }, func() {
 					a.authButton()
-				} else {
-					a.closeAuthPanel()
-				}
+				})
 			})
 
 			a.windowControls(m.captionW)
@@ -1906,6 +1955,17 @@ func (a *App) tickShell() {
 	// 选中项、分区树、搜索词这三组普通字段同样每帧投影一次：它们的写口
 	// 撒在处理函数、后台回包和测试里，界面只能靠这份投影跟着走。
 	a.publishSel()
+	// 关注页没有平台上下文：顶栏的搜索与账号入口不在那儿，切过去时把还开着
+	// 的浮层收掉——按钮撤了浮层留在屏幕上没有锚点，回到平台页它又会自己弹
+	// 出来。升级前这一步在顶栏每帧重生的 else 里，顶栏建一次之后只能在这里做。
+	if a.activeTab() == "follows" {
+		if a.SearchOpen {
+			a.searchFlag().Set(false)
+		}
+		if a.AuthOpen {
+			a.closeAuthPanel()
+		}
+	}
 	a.pollCategoryTree()
 	a.pollWatchRooms()
 	a.syncCategoryQuery()

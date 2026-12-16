@@ -426,8 +426,7 @@ func (a *App) playerIsland(w float32) {
 	// 文案按这一下会得到什么走，见 islandCloseLabel。
 	cancelLabel := a.islandCloseLabel()
 	cancel := ui.Box().Style(style.Position(style.Absolute), style.Left(cancelX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(cancelLabel)
-	cancel.Style(hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), style.BorderColor(theme.MediaRowLine))
-	cancel.Style(hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
+	cancel.Style(hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), hoverBorder(theme.MediaRowLine, theme.MediaHairStrong))
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
@@ -450,7 +449,7 @@ func (a *App) playerIsland(w float32) {
 	} else {
 		// 岛是墨底，不能用相对地面推导的 Fill/Border：浅色主题里那是近白的
 		// 填充，白星压上去就没了。用「压在图上的墨」那一族。
-		btn.Style(hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), hoverInk(theme.MediaRowLine, theme.MediaHairStrong))
+		btn.Style(hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), hoverBorder(theme.MediaRowLine, theme.MediaHairStrong))
 	}
 	btn.OnClick(func() {
 		a.toggleFollow(s)

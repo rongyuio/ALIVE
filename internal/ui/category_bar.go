@@ -756,7 +756,7 @@ func (a *App) subscribeButton() {
 	if subscribed {
 		btn.Style(style.Background(theme.Accent)).Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
 	} else {
-		btn.Style(hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), hoverInk(theme.BorderFunctional, theme.AccentInk))
+		btn.Style(hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), hoverBorder(theme.BorderFunctional, theme.AccentInk))
 	}
 	btn.OnClick(func() {
 		a.toggleSubscribe()

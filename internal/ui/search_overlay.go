@@ -57,14 +57,6 @@ func (a *App) searchAvailable() bool {
 	return a.activeTab() != "follows"
 }
 
-// authAvailable 报告当前顶栏该不该出现账号入口。
-//
-// 和 searchAvailable 同一个口径：账号是按平台的，而关注页跨好几家。
-// 留在上面就会画出「上一家」的头像，而页面本身不属于那一家。
-func (a *App) authAvailable() bool {
-	return a.activeTab() != "follows"
-}
-
 // searchButton 是顶栏右侧那颗搜索图标按钮，同时是浮层的锚点。
 //
 // 顶栏不常驻输入框——常驻输入框会把宽度撑开、顶到中间的灵动岛。
