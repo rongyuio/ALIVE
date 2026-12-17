@@ -108,6 +108,10 @@ type engine struct {
 	// tightDirty holds laid-out fixed-size boxes whose descendants became
 	// layout-dirty without needing their ancestors to re-run flex.
 	tightDirty []nodeID
+	// hiddenTight holds tightDirty entries skipped while hidden (a router
+	// page kept out of flow): they lay out again when that shows
+	// (boundary.go setHidden).
+	hiddenTight []nodeID
 	// pass counts layout passes; kidsBuf is the stack of children being
 	// laid out.
 	pass uint32
@@ -1719,6 +1723,7 @@ func (el Element) Hidden[V BoolValue](v V) Element {
 				}
 			} else {
 				n.flags &^= flagHidden
+				e.showTight(id)
 			}
 			e.moved++
 			e.mark(n.parent, dirtyLayout|dirtyPaint|dirtyAccess)

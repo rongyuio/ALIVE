@@ -245,47 +245,47 @@ func (a *App) stateSnapshot() ([]byte, uint64, bool) {
 	// marshal 失败就直接 return，而这一轮的改动已经标记成"写过了"——
 	// 永久丢失，连一条 warn 都不会亮。
 
-	follows := append([]FollowRecord(nil), a.Follows...)
-	subs := append([]Subscription(nil), a.Subs...)
-	watchRooms := make([]watchRecord, 0, len(a.WatchRooms))
-	for _, s := range a.WatchRooms {
+	follows := append([]FollowRecord(nil), a.getFollows()...)
+	subs := append([]Subscription(nil), a.getSubs()...)
+	watchRooms := make([]watchRecord, 0, len(a.getWatchRooms()))
+	for _, s := range a.getWatchRooms() {
 		watchRooms = append(watchRooms, a.watchRecordOf(s))
 	}
-	volume := a.DefaultVolume
+	volume := a.getDefaultVolume()
 	panelW := a.panelWidth()
-	panelOn := a.DanmuPanelOn
-	danmuOn := a.DanmuOn
+	panelOn := a.getDanmuPanelOn()
+	danmuOn := a.getDanmuOn()
 	// 屏蔽词也要落盘：用户加了一堆词，重启就该还在
-	filters := append([]string(nil), a.DanmuFilters...)
+	filters := append([]string(nil), a.getDanmuFilters()...)
 	// 活 map / 活切片必须深拷贝再塞进快照。
 	//
 	// 以前直接把 a.roomChoices / a.PlatformOrder 放进去，靠「同一函数里同步
 	// marshal」才没炸——谁把 marshal 挪进 goroutine 就是数据竞争。
-	platformOrder := append([]string(nil), a.PlatformOrder...)
+	platformOrder := append([]string(nil), a.getPlatformOrder()...)
 	roomChoices := make(map[string]roomChoice, len(a.roomChoices))
 	for k, v := range a.roomChoices {
 		roomChoices[k] = v
 	}
-	colorful := a.DanmuColorful
+	colorful := a.getDanmuColorful()
 	danmu := danmuPrefs{
-		Font:     a.DanmuFont,
-		DurMs:    a.DanmuDur.Milliseconds(),
-		Area:     a.DanmuArea,
-		Opacity:  a.DanmuOpacity,
-		Color:    colorBytes(a.DanmuColor),
-		Stroke:   colorBytes(a.DanmuStroke),
+		Font:     a.getDanmuFont(),
+		DurMs:    a.getDanmuDur().Milliseconds(),
+		Area:     a.getDanmuArea(),
+		Opacity:  a.getDanmuOpacity(),
+		Color:    colorBytes(a.getDanmuColor()),
+		Stroke:   colorBytes(a.getDanmuStroke()),
 		Colorful: &colorful,
 	}
 
 	p := persisted{
-		Palette:             a.PaletteID,
-		ThemeMode:           a.ThemeMode,
+		Palette:             a.getPaletteID(),
+		ThemeMode:           a.getThemeMode(),
 		PlatformOrder:       platformOrder,
 		Tab:                 a.restoreTab(),
-		Platform:            a.Platform,
-		FollowsPlatform:     a.FollowsPlatform,
+		Platform:            a.getPlatform(),
+		FollowsPlatform:     a.getFollowsPlatform(),
 		FollowsSectionOrder: a.followsSectionOrder(),
-		FollowsSection:      followsSectionID(a.FollowsSection),
+		FollowsSection:      followsSectionID(a.getFollowsSection()),
 		FollowRecords:       &follows,
 		Subs:                &subs,
 		WatchRooms:          &watchRooms,
@@ -327,25 +327,25 @@ func (a *App) restore() {
 		return
 	}
 	if p.Palette != "" && theme.Find(p.Palette) != nil {
-		a.PaletteID = p.Palette
+		a.setPaletteID(p.Palette)
 	}
 	switch p.ThemeMode {
 	case themeModeSystem, themeModeDark, themeModeLight:
-		a.ThemeMode = p.ThemeMode
+		a.setThemeMode(p.ThemeMode)
 	}
 	if len(p.PlatformOrder) > 0 {
-		a.PlatformOrder = normalizePlatformOrder(p.PlatformOrder)
+		a.setPlatformOrder(normalizePlatformOrder(p.PlatformOrder))
 	}
 	if len(p.FollowsSectionOrder) > 0 {
-		a.FollowsSectionOrder = normalizeFollowsSectionOrder(p.FollowsSectionOrder)
+		a.setFollowsSectionOrder(normalizeFollowsSectionOrder(p.FollowsSectionOrder))
 	}
 	if validFollowsSectionID(p.FollowsSection) {
-		a.FollowsSection = followsSectionOf(p.FollowsSection)
+		a.setFollowsSection(followsSectionOf(p.FollowsSection))
 	}
 	// 顶栏 tab 的持久化：先认上次选中的平台，再认是「关注」还是某一家。
 	// 播放页不落盘，落的是它的来路——见 restoreTab。
 	if validPlatformID(p.Platform) {
-		a.Platform = p.Platform
+		a.setPlatform(p.Platform)
 	}
 	switch p.Tab {
 	case "follows":
@@ -354,12 +354,12 @@ func (a *App) restore() {
 		}
 	default:
 		if validPlatformID(p.Tab) {
-			a.Platform = p.Tab
+			a.setPlatform(p.Tab)
 		}
 	}
 	switch {
 	case p.FollowRecords != nil:
-		a.Follows = *p.FollowRecords
+		a.setFollows(*p.FollowRecords)
 	case p.Follows != nil:
 		// 旧格式只有「平台|昵称」，没有房间号：迁移成记录，房间号留空，
 		// isFollowed 会按昵称兜底匹配，用户下次关注/取关时自然补全。
@@ -368,22 +368,22 @@ func (a *App) restore() {
 			if !ok {
 				continue
 			}
-			a.Follows = append(a.Follows, FollowRecord{Platform: platform, Name: name})
+			a.setFollows(append(a.getFollows(), FollowRecord{Platform: platform, Name: name}))
 		}
 	}
 	// 关注页平台筛选：选中值跟着关注记录走，没有对应主播就收拢回「全部」。
 	if validPlatformID(p.FollowsPlatform) {
-		a.FollowsPlatform = p.FollowsPlatform
+		a.setFollowsPlatform(p.FollowsPlatform)
 		a.clampFollowsPlatform()
 	}
 	if p.Subs != nil {
-		a.Subs = *p.Subs
+		a.setSubs(*p.Subs)
 		// 旧版本把 NewApp 的示例订阅一并写进了 state.json：四条、CategoryID
 		// 全空、顺序和示例池完全一致。这种组合只可能来自默认值——真订阅过
 		// 的分区至少有 CategoryID，或者组合不同。整体丢掉，不然用户从没
 		// 订阅过，订阅页却一直挂着四个假分区，删了下次启动还会回来。
-		if isLegacyDemoSubs(a.Subs) {
-			a.Subs = nil
+		if isLegacyDemoSubs(a.getSubs()) {
+			a.setSubs(nil)
 		}
 	}
 	if p.WatchRooms != nil {
@@ -398,7 +398,7 @@ func (a *App) restore() {
 				a.watch.volumes[watchKey(s)] = min(1, max(0, *r.Volume))
 			}
 		}
-		a.WatchRooms = normalizeWatchRooms(rooms)
+		a.setWatchRooms(normalizeWatchRooms(rooms))
 	}
 	if p.RoomChoices != nil {
 		a.roomChoices = p.RoomChoices
@@ -406,47 +406,47 @@ func (a *App) restore() {
 	if p.Volume != nil {
 		// 手改或导入的文件能写进任意值：音量会流进引擎、进控件几何、也进
 		// 界面上的百分比，读回来就在这个入口钳一次。
-		a.DefaultVolume = min(1, max(0, *p.Volume))
+		a.setDefaultVolume(min(1, max(0, *p.Volume)))
 	}
 	if p.DanmuOn != nil {
-		a.DanmuOn = *p.DanmuOn
+		a.setDanmuOn(*p.DanmuOn)
 	}
 	if p.DanmuPanelOn != nil {
-		a.DanmuPanelOn = *p.DanmuPanelOn
+		a.setDanmuPanelOn(*p.DanmuPanelOn)
 	}
 	if p.DanmuPanelW != nil && *p.DanmuPanelW > 0 {
 		// 拖拽宽度是本地布局，不进弹幕偏好；手改过的文件可能越界，读回来就钳一次。
-		a.DanmuPanelW = *p.DanmuPanelW
-		a.DanmuPanelW = a.panelWidth()
+		a.setDanmuPanelW(*p.DanmuPanelW)
+		a.setDanmuPanelW(a.panelWidth())
 	}
 	if p.DanmuFilters != nil {
-		a.DanmuFilters = *p.DanmuFilters
+		a.setDanmuFilters(*p.DanmuFilters)
 	}
 	if p.Danmu != nil {
 		if p.Danmu.Font > 0 {
-			a.DanmuFont = clampDanmuFont(p.Danmu.Font)
+			a.setDanmuFont(clampDanmuFont(p.Danmu.Font))
 		}
 		if p.Danmu.DurMs > 0 {
-			a.DanmuDur = millisDuration(p.Danmu.DurMs)
+			a.setDanmuDur(millisDuration(p.Danmu.DurMs))
 		}
 		if p.Danmu.Area > 0 {
-			a.DanmuArea = clampDanmuArea(p.Danmu.Area)
+			a.setDanmuArea(clampDanmuArea(p.Danmu.Area))
 		}
 		if p.Danmu.Opacity > 0 {
-			a.DanmuOpacity = clampDanmuOpacity(p.Danmu.Opacity)
+			a.setDanmuOpacity(clampDanmuOpacity(p.Danmu.Opacity))
 		}
 		// 颜色 / 描边只在文件里真的写了颜色时才覆盖。空段（{"danmu":{}}）
 		// 解出来是全零，alpha 也是 0——无条件覆盖会把弹幕变成全透明，
 		// 用户看到的是「弹幕开着但一条都不显示」。
 		if !zeroColor(p.Danmu.Color) {
-			a.DanmuColor = rgbaColor(p.Danmu.Color)
+			a.setDanmuColor(rgbaColor(p.Danmu.Color))
 		}
 		if !zeroColor(p.Danmu.Stroke) {
-			a.DanmuStroke = rgbaColor(p.Danmu.Stroke)
+			a.setDanmuStroke(rgbaColor(p.Danmu.Stroke))
 		}
 		// 同理：没写 colorful 就保留默认（开），不要把「彩色弹幕」清零。
 		if p.Danmu.Colorful != nil {
-			a.DanmuColorful = *p.Danmu.Colorful
+			a.setDanmuColorful(*p.Danmu.Colorful)
 		}
 	}
 }
@@ -492,7 +492,7 @@ func isLegacyDemoSubs(subs []Subscription) bool {
 // 拖拽项的交换也可以边拖边换；这里在释放时一次落位，最终顺序一致：
 // 先摘掉拖拽项，再插到目标原来的索引上。
 func (a *App) movePlatform(dragID, targetID string) {
-	order := normalizePlatformOrder(a.PlatformOrder)
+	order := normalizePlatformOrder(a.getPlatformOrder())
 	from, to := -1, -1
 	for i, id := range order {
 		switch id {
@@ -509,7 +509,7 @@ func (a *App) movePlatform(dragID, targetID string) {
 	order = append(order, "")
 	copy(order[to+1:], order[to:])
 	order[to] = dragID
-	a.PlatformOrder = order
+	a.setPlatformOrder(order)
 	a.markDirty()
 }
 
@@ -549,8 +549,8 @@ func validPlatformID(id string) bool {
 // 从平台列表来的落回那家平台。pendingSwitch 是点了还没换完的一格，
 // 用户要的是它。
 func (a *App) restoreTab() string {
-	if a.pendingSwitch != "" {
-		return a.pendingSwitch
+	if a.getPendingSwitch() != "" {
+		return a.getPendingSwitch()
 	}
 	if a.Router != nil {
 		switch a.Router.Path() {
@@ -562,5 +562,5 @@ func (a *App) restoreTab() string {
 			}
 		}
 	}
-	return a.Platform
+	return a.getPlatform()
 }

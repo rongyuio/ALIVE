@@ -150,16 +150,16 @@ func TestProbeVerdictBelongsToItsRound(t *testing.T) {
 func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	a := newApp()
 	a.Router = ui.NewRouter(routeFollows)
-	a.FollowsSection = followsSectionWatch
+	a.setFollowsSection(followsSectionWatch)
 	room := Streamer{Platform: "p", RoomID: "1", Name: "房"}
 	key := watchKey(room)
-	a.WatchRooms = []Streamer{room}
+	a.setWatchRooms([]Streamer{room})
 	s := &roomSession{key: key, room: room, volume: 0.5, playing: true}
 	a.watch.init()
 	a.watch.sessions[key] = s
 
 	tt := ui.NewTesterWith(func() {
-		a.watchTile(room, watch.Rect{X: 0, Y: 0, W: 320, H: 180})
+		a.watchTile(room, func() watch.Rect { return watch.Rect{X: 0, Y: 0, W: 320, H: 180} })
 	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 底栏只有 hover 时才吃输入。

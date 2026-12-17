@@ -69,7 +69,7 @@ func (a *App) pl() *playerSignals {
 	p.lOpts = ui.NewSignal("")
 	p.winFull = ui.NewSignal(false)
 	p.sysFull = ui.NewSignal(false)
-	p.danmuOn = ui.NewSignal(false)
+	p.danmuOn = ui.NewSignal(true)
 	p.danmuSeq = ui.NewSignal(0)
 	p.mini = ui.NewSignal(false)
 	p.notice = ui.NewSignal("")
@@ -96,9 +96,7 @@ func (a *App) publishPlayerState() {
 	p.line.Set(a.lineFor(key))
 	p.qOpts.Set(optKey(a.qualityOptions()))
 	p.lOpts.Set(optKey(a.lineOptions()))
-	p.winFull.Set(a.WinFull)
 	p.sysFull.Set(a.winFullscreen)
-	p.danmuOn.Set(a.DanmuOn)
 	p.mini.Set(a.miniOpen())
 	p.buffering.Set(eng != nil && !m.isLoading() && m.bufferingNow)
 	// noticeActive 会顺手清掉过期的那一条，一帧只能问一次。

@@ -80,13 +80,14 @@ func TestNormalizeURL(t *testing.T) {
 
 func TestRefererFor(t *testing.T) {
 	cases := map[string]string{
-		"i0.hdslb.com":        "https://live.bilibili.com/",
-		"live.bilibili.com":   "https://live.bilibili.com/",
-		"shark2.douyucdn.cn":  "https://www.douyu.com/",
-		"www.douyu.com":       "https://www.douyu.com/",
-		"live.huya.com":       "https://www.huya.com/",
-		"p3.byteimg.com":      "https://live.douyin.com/",
-		"unknown.example.com": "",
+		"i0.hdslb.com":                   "https://live.bilibili.com/",
+		"live.bilibili.com":              "https://live.bilibili.com/",
+		"shark2.douyucdn.cn":             "https://www.douyu.com/",
+		"www.douyu.com":                  "https://www.douyu.com/",
+		"live.huya.com":                  "https://www.huya.com/",
+		"p3.byteimg.com":                 "https://live.douyin.com/",
+		"p11-webcast-sign.douyinpic.com": "https://live.douyin.com/",
+		"unknown.example.com":            "",
 	}
 	for host, want := range cases {
 		if got := refererFor(host); got != want {
@@ -99,11 +100,9 @@ func TestOfflineReturnsNil(t *testing.T) {
 	offline.Store(true)
 	t.Cleanup(func() { offline.Store(false) })
 
-	// TODO(mygo 1.0): Image reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	if got := Image("https://example.invalid/a.jpg", 100); got != nil {
 		t.Errorf("offline Image = %v, want nil", got)
 	}
-	// TODO(mygo 1.0): Avatar reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	if got := Avatar("https://example.invalid/a.jpg"); got != nil {
 		t.Errorf("offline Avatar = %v, want nil", got)
 	}

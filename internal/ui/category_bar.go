@@ -48,13 +48,13 @@ type categoryHit struct {
 // ---------------------------------------------------------------- 选择状态
 
 func (a *App) currentGroup() CategoryGroup {
-	if len(a.Groups) == 0 {
+	if len(a.getGroups()) == 0 {
 		return CategoryGroup{}
 	}
-	if a.GroupIndex < 0 || a.GroupIndex >= len(a.Groups) {
-		return a.Groups[0]
+	if a.getGroupIndex() < 0 || a.getGroupIndex() >= len(a.getGroups()) {
+		return a.getGroups()[0]
 	}
-	return a.Groups[a.GroupIndex]
+	return a.getGroups()[a.getGroupIndex()]
 }
 
 func (a *App) currentCategories() []string { return a.currentGroup().Categories }
@@ -64,28 +64,28 @@ func (a *App) currentCategory() string {
 	if len(cats) == 0 {
 		return ""
 	}
-	if a.CategoryIndex < 0 || a.CategoryIndex >= len(cats) {
+	if a.getCategoryIndex() < 0 || a.getCategoryIndex() >= len(cats) {
 		return cats[0]
 	}
-	return cats[a.CategoryIndex]
+	return cats[a.getCategoryIndex()]
 }
 
 func (a *App) selectGroup(i int) {
-	if i < 0 || i >= len(a.Groups) {
+	if i < 0 || i >= len(a.getGroups()) {
 		return
 	}
 	// 点的就是当前这一组、而且已经停在它的第一个二级分区上：这是一次
 	// 空操作。仍然换代会把内容层整棵子树重建一遍（换 key + 重拉列表）——
 	// 表现是「同一个分区点一下，内容重铺/滚动位置跳」，而且刚按下的卡片
 	// 会和松手时的不是同一个元素，点击就此丢掉。
-	if i == a.GroupIndex && a.CategoryIndex == 0 {
+	if i == a.getGroupIndex() && a.getCategoryIndex() == 0 {
 		a.moreFlag().Set(false)
 		return
 	}
-	a.navFlip(&a.navSeq)
+	a.navFlip(a.ensureNavSeq())
 	// 切一级分区时自动选中它的第一个二级分区。
-	a.GroupIndex = i
-	a.CategoryIndex = 0
+	a.setGroupIndex(i)
+	a.setCategoryIndex(0)
 	a.moreFlag().Set(false)
 	a.reloadRooms()
 }
@@ -97,17 +97,17 @@ func (a *App) selectCategory(i int) {
 	if i < 0 || i >= len(a.currentCategories()) {
 		return
 	}
-	if i == a.CategoryIndex {
+	if i == a.getCategoryIndex() {
 		// 同上：点已选中的二级分区是空操作，不能重建内容层。
 		a.moreFlag().Set(false)
-		a.CategoryQuery = ""
+		a.setCategoryQuery("")
 		a.categorySearchFlag().Set(false)
 		return
 	}
-	a.navFlip(&a.navSeq)
-	a.CategoryIndex = i
+	a.navFlip(a.ensureNavSeq())
+	a.setCategoryIndex(i)
 	a.moreFlag().Set(false)
-	a.CategoryQuery = ""
+	a.setCategoryQuery("")
 	a.categorySearchFlag().Set(false)
 	a.reloadRooms()
 }
@@ -131,8 +131,8 @@ func platformLabel(id string) string {
 // subscribed 报告当前平台 + 一级分区 + 二级分区是否已订阅。
 func (a *App) subscribed() bool {
 	group, category := a.currentGroup().Name, a.currentCategory()
-	for _, s := range a.Subs {
-		if s.PlatformID == a.Platform && s.Group == group && s.Name == category {
+	for _, s := range a.getSubs() {
+		if s.PlatformID == a.getPlatform() && s.Group == group && s.Name == category {
 			return true
 		}
 	}
@@ -149,32 +149,30 @@ func (a *App) toggleSubscribe() {
 		// 新分配，不原地压缩：[:0] 会把底层数组左移，而同一帧里还有别人
 		// 握着旧切片头的遍历者（订阅行、菜单、导出快照），它们会读到错位
 		// 的内容。watchMedia 的墙格删除早就因为这条改成新分配了。
-		kept := make([]Subscription, 0, len(a.Subs))
-		for _, s := range a.Subs {
-			if s.PlatformID == a.Platform && s.Group == group && s.Name == category {
+		kept := make([]Subscription, 0, len(a.getSubs()))
+		for _, s := range a.getSubs() {
+			if s.PlatformID == a.getPlatform() && s.Group == group && s.Name == category {
 				continue
 			}
 			kept = append(kept, s)
 		}
-		a.Subs = kept
-		if a.subActive[subChipKey(category)] == a.Platform {
-			delete(a.subActive, subChipKey(category))
-		}
+		a.setSubs(kept)
+		a.removeSubActive(subChipKey(category), a.getPlatform())
 		a.clampSubIndex()
 		a.toastTone("已取消订阅该分区", toastSuccess)
 		a.markDirty()
 		return
 	}
-	a.Subs = append(a.Subs, Subscription{
-		PlatformID: a.Platform,
-		Platform:   platformLabel(a.Platform),
+	a.setSubs(append(a.getSubs(), Subscription{
+		PlatformID: a.getPlatform(),
+		Platform:   platformLabel(a.getPlatform()),
 		Group:      group,
 		Name:       category,
 		CategoryID: a.currentCategoryID(),
-	})
+	}))
 	// 刚订阅的这家就是这人想看的：把这枚 chip 的活动平台指过去，
 	// 否则它会默认落在顶栏顺序的第一家，看起来像「订了没反应」。
-	a.subActive[subChipKey(category)] = a.Platform
+	a.setSubActive(subChipKey(category), a.getPlatform())
 	a.toastTone("已订阅该分区", toastSuccess)
 	a.markDirty()
 }
@@ -187,7 +185,7 @@ func (a *App) toggleSubscribe() {
 // 三行之间 gap 10，行内一律横滑、永不换行。
 // catBarKey 是分区栏的身份：换平台、或者换了一棵分区树，就是另一块面板。
 //
-// 分区树是普通字段（后台回包填、切平台换、导入写），而 1.0 的视图只建一次：
+// 分区树是信号（后台回包填、切平台换、导入写），而 1.0 的视图只建一次：
 // 换一棵树就得换一整代，否则新平台的分区永远画不出来。
 type catBarKey struct {
 	platform string
@@ -202,13 +200,13 @@ type catRowKey struct {
 }
 
 func (a *App) categoryBar() {
-	if len(a.Groups) == 0 {
+	if len(a.getGroups()) == 0 {
 		// 树还没到：Home 那边画的是占位，这里什么都不建。
 		// 占位与面板之间的切换由 Home 的 ui.Show 负责（它读同一枚代次）。
 		return
 	}
 	ui.DynamicOn(func() catBarKey {
-		return catBarKey{platform: a.Platform, ver: a.ensureCatVer().Get()}
+		return catBarKey{platform: a.getPlatform(), ver: a.catTreeVer()}
 	}, func(catBarKey) {
 		panel := ui.Column().Style(style.Gap(10), style.Padding(12, 14, 14, 14), style.Radius(theme.RadiusXL), style.Background(theme.BgSecondary))
 		// 面板是浮在内容上的一层：一层受光边说明它比地面高一点点。
@@ -225,8 +223,8 @@ func (a *App) categoryBar() {
 
 // primaryRow 是一级分区行：左侧可横滑的分组 tab，右侧分区搜索框。
 func (a *App) primaryRow() {
-	names := make([]string, len(a.Groups))
-	for i, g := range a.Groups {
+	names := make([]string, len(a.getGroups()))
+	for i, g := range a.getGroups() {
 		names[i] = g.Name
 	}
 	// 滑块要有一个跟着内容走的定位基准，所以横滑容器里再套一层 Row：
@@ -240,10 +238,9 @@ func (a *App) primaryRow() {
 			ui.Row().Style(style.Gap(groupGap)).Children(func() {
 				// 滑块索引读选中项的信号：点哪一格它自己滑过去。写死成
 				// a.GroupIndex 的话，滑块永远停在第一次建视图时的位置。
-				sel := a.ensureSel()
-				sliderAt("group-slide", box, func() int { return sel.Get().group },
+				sliderAt("group-slide", box, func() int { return a.getGroupIndex() },
 					groupTabH, theme.RadiusMD, theme.AccentSoft)
-				for i, g := range a.Groups {
+				for i, g := range a.getGroups() {
 					a.groupTab(i, g.Name, box.w[i])
 				}
 			})
@@ -262,10 +259,10 @@ const labelWeight float32 = 600
 func (a *App) groupTab(i int, name string, w float32) {
 	// 选中与否读信号：1.0 的视图只建一次，写死成建视图那一刻的布尔，
 	// 点中的那一格既不放手 hover 底，字色也停在旧的那一档。
-	sel := a.ensureSel()
-	picked := func() bool { return sel.Get().group == i }
+	picked := func() bool { return a.getGroupIndex() == i }
 	// 自绘 Box 不进无障碍树，没有 Label 时自动化只能按坐标点。
 	tab := ui.Box().Style(style.Height(groupTabH), style.Padding(0, groupTabPadH, 0, groupTabPadH), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("分区:" + name)
+	tab.Group()
 	// 选中态的底色由下面的滑块画：同一块材质移过去，而不是旧的白一下、
 	// 新的亮一下。这里只留 hover 的反应，而且选中项不叠 hover 底，
 	// 否则会把滑块盖掉半块——点下去的那一帧也不叠，这一帧滑块还在上一格，
@@ -287,8 +284,6 @@ func (a *App) groupTab(i int, name string, w float32) {
 //
 // 搜索框常态宽 176，聚焦或有输入时 240ms 过渡到 220；边框在聚焦时变 accent-ink。
 func (a *App) categorySearch() {
-	field := ui.Row().Style(style.Height(catSearchH), style.Padding(0, 8, 0, 12), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText)).Label("分区搜索框")
-
 	// 输入框拿到焦点、或者用户又改了词，就要展开到 220 并给出结果面板。
 	// 两条都是边沿，挂在回调上：写在构建体里等于只认建视图那一帧，
 	// Esc 收掉面板之后就再也不会自己打开。
@@ -302,12 +297,10 @@ func (a *App) categorySearch() {
 	flag := a.categorySearchFlag()
 	open := flag.Signal()
 	query := a.ensureCategoryQuery()
-	// 词有两个写口：输入框写信号，搜索逻辑与「Esc 清词 / 选中一条结果」
-	// 写普通字段（categoryHits、reloadRooms 读的都是它）。这里当场把信号
-	// 那一向对齐到字段——面板展开与重取结果都要读到新词，晚一帧就是
-	// 「展开了却列的是上一个词的命中」。
+	// 输入框直接写 query 信号（不走 setCategoryQuery）：新词时高亮项归零、
+	// 非空就展开面板。面板和搜索逻辑读的是同一枚信号。
 	ui.Watch(query.Get, func(q, _ string) {
-		a.CategoryQuery = q
+		a.setCategoryHit(0)
 		if q != "" {
 			flag.Set(true)
 		}
@@ -318,50 +311,60 @@ func (a *App) categorySearch() {
 	// .catField:focus-within { border-color: accent-ink }，190ms
 	// 聚焦时描边变成强调色，宽度跟着展开状态伸缩：两条都是样式层的
 	// 状态 + 过渡，不用每帧问元素或喂动画。
-	field.Style(style.BorderWidth(1), style.BorderColor(style.Transparent),
-		style.Dynamic(func() style.Attr {
-			return style.Focused(style.BorderColor(colorNow(theme.AccentInk)))
-		}),
-		ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
-	field.Style(style.Width(func() float32 {
+	//
+	// 1.0 的 ui.Animate 只占一个槽：宽度走 Reveal、边框色走 Chrome，
+	// 挂同一元素上后一条会把前一条整份替换。外层只管宽度，内层 field
+	// 填满它，两条过渡才能并存。field 必须在外层 Children 里建，否则会被
+	// 直接挂到分区栏那一行上，Grow(1) 把它撑满整行。
+	var field ui.Element
+	outer := ui.Row().Style(style.Width(func() float32 {
 		if open.Get() || query.Get() != "" {
 			return catSearchWide
 		}
 		return catSearchW
 	}), ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true}))
-	field.Children(func() {
-		input := ui.TextInputBase(query).
-			Placeholder("搜索分区").
-			OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(k) }).Ref(&a.CategorySearchHandle).
-			Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).
-			Label("搜索分区")
-		// 焦点落在**输入框**上才算「在搜」：挂在外面那层 Row 上挂不上——
-		// 焦点永远落在更深一层的输入框里，Row 的聚焦回调一次也不会来。
-		input.OnFocus(func(in bool) {
-			if in {
-				flag.Set(true)
-			}
+	outer.Children(func() {
+		field = ui.Row().Style(style.Height(catSearchH), style.Padding(0, 8, 0, 12), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText), style.Grow(1)).Label("分区搜索框")
+		field.Style(style.BorderWidth(1), style.BorderColor(style.Transparent),
+			style.Dynamic(func() style.Attr {
+				return style.FocusWithin(style.BorderColor(colorNow(theme.AccentInk)))
+			}),
+			ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
+		field.Children(func() {
+			input := ui.TextInputBase(query).
+				Placeholder("搜索分区").
+				OnTextKey(func(k ui.TextKey) bool { return a.categorySearchKey(k) }).Ref(&a.CategorySearchHandle).
+				Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).
+				Label("搜索分区")
+			// 焦点落在**输入框**上才算「在搜」：挂在外面那层 Row 上挂不上——
+			// 焦点永远落在更深一层的输入框里，Row 的聚焦回调一次也不会来。
+			input.OnFocus(func(in bool) {
+				if in {
+					flag.Set(true)
+				}
+			})
+
+			// 有词才有清空键：Show 跟着信号开关。读的是信号，不是普通字段——
+			// 字段那一份在建视图时就冻住了，清空键永远不出也不进。
+			ui.Show(func() bool { return query.Get() != "" }, func() {
+				clear := ui.Box().
+					Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center),
+						style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+					Style(hoverFill(theme.FillTertiary)).
+					Label("清空分区搜索")
+				clear.Group()
+				clear.OnClick(func() {
+					// 清空后焦点还给输入框，保持展开
+					a.setCategoryQuery("")
+					a.CategorySearchHandle.Focus()
+				})
+				clear.Children(func() {
+					ui.Icon(iconX).Style(style.FontSize(12), hoverInk(theme.TextTertiary, theme.TextPrimary))
+				})
+			}, func() { ui.Box() })
+
+			ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
 		})
-
-		// 有词才有清空键：Show 跟着信号开关。读的是信号，不是普通字段——
-		// 字段那一份在建视图时就冻住了，清空键永远不出也不进。
-		ui.Show(func() bool { return query.Get() != "" }, func() {
-			clear := ui.Box().
-				Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center),
-					style.Justify(style.Center), style.Cursor(style.CursorPointer)).
-				Style(hoverFill(theme.FillTertiary)).
-				Label("清空分区搜索")
-			clear.OnClick(func() {
-				// 清空后焦点还给输入框，保持展开
-				a.setCategoryQuery("")
-				a.CategorySearchHandle.Focus()
-			})
-			clear.Children(func() {
-				ui.Icon(iconX).Style(style.FontSize(12), hoverInk(theme.TextTertiary, theme.TextPrimary))
-			})
-		}, func() { ui.Box() })
-
-		ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
 	})
 
 	// 浮层跟着输入框的展开状态走：空查询时面板给一块 0×0 的不可见占位，
@@ -370,23 +373,39 @@ func (a *App) categorySearch() {
 	// 「点外部就清空」是 PopoverBase 自己做的（它把开关写成 false），
 	// 我们只需要跟着开关收尾：开关从真变假时清词、放掉焦点。这一条挂在
 	// ui.Watch 上，因为面板的关闭不是这个函数的调用，而是一次状态变化。
+	// 面板尺寸与内边距按词走绑定，内容按 Show 开关：把整块尺寸写进 DynamicOn
+	// 里重设会让浮层量不到内容高度（面板只剩内边距那么高，结果行全被裁掉）。
+	empty := func() bool { return strings.TrimSpace(query.Get()) == "" }
 	ui.PopoverBase(field, open, func(panel ui.Element) {
-		// 面板按词换代：浮层只在开合那一刻建一次，而词是边打边变的。
-		// 不换代的话，结果永远停在展开那一刻的那一份。
-		ui.DynamicOn(query.Get, func(q string) {
-			if strings.TrimSpace(q) == "" {
-				panel.Style(style.Width(0), style.Height(0), style.Padding(0))
-				return
-			}
-			panel.Style(style.Width(catPanelW), style.Padding(6), style.Radius(theme.RadiusMD),
-				style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
-				style.Shadow(func() []style.BoxShadow {
-					return []style.BoxShadow{
-						{Y: 22, Blur: 56, Spread: -22, Color: colorNow(theme.ShadowPanel)},
-						{Y: 4, Blur: 12, Color: colorNow(theme.ShadowContact)},
-					}
-				}))
-			a.categorySearchPanel()
+		panel.Style(
+			style.Width(func() style.Length {
+				if empty() {
+					return style.Px(0)
+				}
+				return style.Px(catPanelW)
+			}),
+			style.Height(func() style.Length {
+				if empty() {
+					return style.Px(0)
+				}
+				return style.Auto
+			}),
+			style.Padding(func() float32 {
+				if empty() {
+					return 0
+				}
+				return 6
+			}),
+			style.Radius(theme.RadiusMD),
+			style.Background(theme.BgElevated), style.BorderWidth(1), style.BorderColor(theme.Border),
+			style.Shadow(func() []style.BoxShadow {
+				return []style.BoxShadow{
+					{Y: 22, Blur: 56, Spread: -22, Color: colorNow(theme.ShadowPanel)},
+					{Y: 4, Blur: 12, Color: colorNow(theme.ShadowContact)},
+				}
+			}))
+		ui.Show(func() bool { return !empty() }, func() {
+			ui.DynamicOn(query.Get, func(string) { a.categorySearchPanel() })
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8})
 	ui.Watch(open.Get, func(isOpen, _ bool) {
@@ -412,19 +431,19 @@ func (a *App) categorySearchKey(k ui.TextKey) bool {
 		if len(hits) == 0 {
 			return false
 		}
-		a.CategoryHit = (a.CategoryHit + 1) % len(hits)
+		a.setCategoryHit((a.getCategoryHit() + 1) % len(hits))
 		return true
 	case ui.KeyUp:
 		if len(hits) == 0 {
 			return false
 		}
-		a.CategoryHit = (a.CategoryHit - 1 + len(hits)) % len(hits)
+		a.setCategoryHit((a.getCategoryHit() - 1 + len(hits)) % len(hits))
 		return true
 	case ui.KeyEnter:
-		if len(hits) == 0 || a.CategoryHit < 0 || a.CategoryHit >= len(hits) {
+		if len(hits) == 0 || a.getCategoryHit() < 0 || a.getCategoryHit() >= len(hits) {
 			return false
 		}
-		a.pickCategoryHit(hits[a.CategoryHit])
+		a.pickCategoryHit(hits[a.getCategoryHit()])
 		return true
 	}
 	return false
@@ -433,19 +452,13 @@ func (a *App) categorySearchKey(k ui.TextKey) bool {
 // categoryHits 把全部一级分组下的二级分区摊平，按这套规则匹配并排序：
 // 分区名命中排在前面，其次是分组名命中带出来的那些，最多 40 条。
 func (a *App) categoryHits() []categoryHit {
-	q := strings.TrimSpace(a.CategoryQuery)
+	q := strings.TrimSpace(a.getCategoryQuery())
 	if q == "" {
-		if a.catHitQuery != "" {
-			a.catHitQuery, a.CategoryHit = "", 0
-		}
 		return nil
-	}
-	if a.catHitQuery != q {
-		a.catHitQuery, a.CategoryHit = q, 0
 	}
 
 	var hits []categoryHit
-	for gi, g := range a.Groups {
+	for gi, g := range a.getGroups() {
 		for ci, name := range g.Categories {
 			if strings.Contains(name, q) || strings.Contains(g.Name, q) {
 				hits = append(hits, categoryHit{
@@ -461,25 +474,22 @@ func (a *App) categoryHits() []categoryHit {
 	if len(hits) > 40 {
 		hits = hits[:40]
 	}
-	if a.CategoryHit >= len(hits) {
-		a.CategoryHit = 0
-	}
 	return hits
 }
 
 func (a *App) pickCategoryHit(h categoryHit) {
-	if h.GroupIndex == a.GroupIndex && h.CategoryIndex == a.CategoryIndex {
+	if h.GroupIndex == a.getGroupIndex() && h.CategoryIndex == a.getCategoryIndex() {
 		// 搜到的就是当前这一档：只收掉搜索，不换代。
 		a.moreFlag().Set(false)
-		a.CategoryQuery = ""
+		a.setCategoryQuery("")
 		a.categorySearchFlag().Set(false)
 		return
 	}
-	a.navFlip(&a.navSeq)
-	a.GroupIndex = h.GroupIndex
-	a.CategoryIndex = h.CategoryIndex
+	a.navFlip(a.ensureNavSeq())
+	a.setGroupIndex(h.GroupIndex)
+	a.setCategoryIndex(h.CategoryIndex)
 	a.moreFlag().Set(false)
-	a.CategoryQuery = ""
+	a.setCategoryQuery("")
 	a.categorySearchFlag().Set(false)
 	a.reloadRooms()
 }
@@ -502,8 +512,7 @@ func (a *App) categorySearchPanel() {
 func (a *App) categorySearchItem(i int, h categoryHit) {
 	// 高亮项读信号：浮层只按词换代，键盘 ↑↓ 改的是同一个列表里的选中项，
 	// 建视图那一刻算死的布尔永远不会变。
-	sel := a.ensureSel()
-	picked := func() bool { return sel.Get().catHit == i }
+	picked := func() bool { return a.getCategoryHit() == i }
 	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分区结果:" + h.Category)
 	// 选中与悬停共用一处赋值：先 Background(选中色) 再被悬停覆盖，
@@ -519,7 +528,7 @@ func (a *App) categorySearchItem(i int, h categoryHit) {
 		return hoverFillRestOn(!picked(), rest, theme.FillSecondary)
 	}))
 	row.OnClick(func() {
-		a.CategoryHit = i
+		a.setCategoryHit(i)
 		a.pickCategoryHit(h)
 	})
 	row.Children(func() {
@@ -530,27 +539,15 @@ func (a *App) categorySearchItem(i int, h categoryHit) {
 
 // secondaryRow 是二级分区行：chip 横滑 + 「全部」浮层入口 + 订阅按钮。
 func (a *App) secondaryRow() {
-	// 二级分区表是普通字段（后台加载、切平台、导入都直接写它），而 1.0 的
-	// 视图只建一次：换一套 chip 就是换一代（见 ensureCatVer / bumpCategories）。
+	// 二级分区表是信号（后台加载、切平台、导入都写它），而 1.0 的视图只建
+	// 一次：换一套 chip 就是换一代（见 ensureCatVer / bumpCategories）。
 	ui.DynamicOn(func() catRowKey {
-		return catRowKey{platform: a.Platform, group: a.GroupIndex, ver: a.ensureCatVer().Get()}
+		return catRowKey{platform: a.getPlatform(), group: a.getGroupIndex(), ver: a.catTreeVer()}
 	}, func(catRowKey) { a.secondaryRowBody() })
 }
 
 // secondaryRowBody 是二级分区行的本体，按一条代次建一次。
 func (a *App) secondaryRowBody() {
-	// 「全部」浮层开着的时候，每帧核一次分区表的指纹。
-	//
-	// 正规写口（后台回包、切平台、导入）都会 bumpCategories，但「就地改切片」
-	// 的写法也有，测试就是直接写 a.Groups[0].Categories。浮层开着的这段时间
-	// 是唯一会因此出错的地方——按钮没了、浮层还开着——所以只在这段时间里
-	// 核对：一次 FNV、零分配，窗口其余时间一帧都不多出。
-	ui.Show(a.moreFlag().Signal().Get, func() {
-		ui.OnFrame(func(ui.Frame) bool {
-			a.pollCategoryTree()
-			return true
-		})
-	})
 	// 窗口宽度是从信号读的（Reader 在任何地方都能读，不用 ui.Current()）。
 	size := ui.Current().Size()
 	// 这一行真实能给 chips 的宽度：从第一枚 chip 的左沿，到订阅按钮左沿，再让开行间距。
@@ -584,8 +581,7 @@ func (a *App) secondaryRowBody() {
 	row.Children(func() {
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Padding(2)).Scrollbars(false).Children(func() {
 			ui.Row().Style(style.Gap(chipGap)).Children(func() {
-				sel := a.ensureSel()
-				sliderAt("chip-slide", box, func() int { return sel.Get().category },
+				sliderAt("chip-slide", box, func() int { return a.getCategoryIndex() },
 					chipH, theme.RadiusMD, theme.Accent)
 				for i, name := range cats {
 					a.categoryChip(i, name, box.w[i])
@@ -607,9 +603,9 @@ func (a *App) secondaryRowBody() {
 
 func (a *App) categoryChip(i int, name string, w float32) {
 	// 选中与否读信号：滑块已经滑过来了，字色和 hover 底也得跟着走。
-	sel := a.ensureSel()
-	picked := func() bool { return sel.Get().category == i }
+	picked := func() bool { return a.getCategoryIndex() == i }
 	chip := ui.Box().Style(style.Height(chipH), style.Padding(0, chipPadH, 0, chipPadH), style.MaxWidth(chipMaxW), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(style.Transparent)).Label("分类:" + name)
+	chip.Group()
 	// 底部那层淡色底不画：滑块就在这一层下面滑过去，chip 一旦有自己的底色，
 	// 就会把正在经过的滑块整块盖住——切换时看起来像被吃掉。
 	// 高亮只由滑块这一块材质承担，未选中就什么都不画；点下去的那一帧同样
@@ -620,7 +616,7 @@ func (a *App) categoryChip(i int, name string, w float32) {
 	chip.Style(hoverFillWhenNot(picked, theme.FillTertiary))
 	chip.Children(func() {
 		// 选中态由滑块承担，字色只分两档：选中是强调色，其余常态次级、
-		// 指针经过提亮一级——悬停这一档交给 s.Hover，不用在视图里问指针。
+		// 指针经过提亮一级——悬停这一档交给样式层，不用在视图里问指针。
 		ui.Text(name).
 			Style(style.FontSize(theme.TextSM), style.SingleLine(true)).
 			Style(pickInk(picked, theme.TextSecondary, theme.TextPrimary, theme.AccentText)).
@@ -655,6 +651,7 @@ func (a *App) moreButton(row ui.Element) {
 			return style.Attr{}
 		})).
 		Label("更多分区")
+	btn.Group()
 	btn.OnClick(func() { a.moreFlag().Toggle() })
 
 	// 墨水随「开着」在强调色与次级/悬停两档之间切：两种状态和颜色令牌都在
@@ -707,7 +704,7 @@ func (a *App) moreButton(row ui.Element) {
 func (a *App) morePanelWidth() float32 {
 	// Peek：浮层宽度按当下窗口算一次，跟着窗口走的活值由 style.Width 的函数
 	// 承担（见下面 panel.Style）。
-	winW := ui.Current().Size().Peek().Width
+	winW := ui.Current().Size().Get().Width
 	w := winW - 2*14 // 分区栏面板的左右 padding
 	if w > morePanelMaxW {
 		w = morePanelMaxW
@@ -743,9 +740,10 @@ func (a *App) morePanel(cols int) {
 }
 
 func (a *App) morePanelItem(i int, name string) {
-	active := i == a.CategoryIndex
+	active := i == a.getCategoryIndex()
 	item := ui.Box().Style(style.Height(moreItemH), style.Padding(0, 10, 0, 10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分类:" + name)
+	item.Group()
 	if active {
 		item.Style(style.Background(theme.Accent))
 	} else {
@@ -770,28 +768,50 @@ func (a *App) morePanelItem(i int, name string) {
 // subscribeButton 是二级分区行右侧的订阅入口。
 // 未订阅：1px 描边 + accent-ink 字；已订阅：accent 实底 + accent-text 字。
 func (a *App) subscribeButton() {
-	subscribed := a.subscribed()
-	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("订阅分区")
-	if subscribed {
-		btn.Style(style.Background(theme.Accent)).Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
-	} else {
-		btn.Style(hoverFill(theme.AccentSoft)).Style(style.BorderWidth(1), hoverBorder(theme.BorderFunctional, theme.AccentInk))
-	}
+	// 订阅状态从字段读：getSubs/getPlatform/... 都挂着版本信号，改了会重算。
+	subscribed := func() bool { return a.subscribed() }
+	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+		// Label 固定「订阅分区」，和升级前一致：状态由里面的文案表达。
+		Label("订阅分区")
+	btn.Style(style.Dynamic(func() style.Attr {
+		if subscribed() {
+			return style.Of(style.Background(colorNow(theme.Accent)), style.BorderWidth(1), style.BorderColor(style.Transparent))
+		}
+		// 未订阅常态透明，指针经过才铺 AccentSoft 并把描边换成强调色——
+		// 与升级前 hoverSurface / hoverInk 的几种状态一致。
+		return style.Of(
+			style.Background(style.Transparent),
+			style.Hover(
+				style.Background(colorNow(theme.AccentSoft)),
+				style.BorderColor(colorNow(theme.AccentInk)),
+			),
+			style.BorderWidth(1),
+			style.BorderColor(colorNow(theme.BorderFunctional)),
+			inkFade(),
+		)
+	}))
 	btn.OnClick(func() {
 		a.toggleSubscribe()
 	})
-
-	col := theme.AccentInk
-	if subscribed {
-		col = theme.AccentText
-	}
-	ico, label := iconPlus, "订阅分区"
-	if subscribed {
-		ico, label = iconCheck, "已订阅"
+	col := func() style.Color {
+		if subscribed() {
+			return colorNow(theme.AccentText)
+		}
+		return colorNow(theme.AccentInk)
 	}
 	btn.Children(func() {
-		ui.Icon(ico).Style(style.FontSize(13), style.TextColor(col))
-		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
+		ui.Icon(func() *ui.SVG {
+			if subscribed() {
+				return iconCheck
+			}
+			return iconPlus
+		}).Style(style.FontSize(13), style.TextColor(col))
+		ui.Text(func() string {
+			if subscribed() {
+				return "已订阅"
+			}
+			return "订阅分区"
+		}).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
 	})
 }
 

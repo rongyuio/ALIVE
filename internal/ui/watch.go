@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -35,56 +36,76 @@ const (
 // 它不滚动，也不显示弹幕。每一格都是一个无弹幕的单直播间缩小版：全档取流、
 // 静音、按格子物理像素呈现；单击切音频焦点，双击或点岛进播放页。
 func (a *App) watchWall() {
-	box := ui.Box().Key("watch-wall").Style(style.Grow(1), style.Overflow(style.Clip))
 	// 格子的矩形是**量出来的**：容器尺寸和「墙上有哪几间」都得先知道。
 	// 两样都不能在建视图那一刻读死——
 	//
 	//   · 尺寸：第一帧的 Bounds 是零（布局还没跑），写死在这里就是一面空墙；
-	//   · 房间表：普通字段（加、删、换位、导入都直接写它），写死就是一面
+	//   · 房间表：信号（加、删、换位、导入都写 setWatchRooms），写死就是一面
 	//     停在第一次进墙时的墙。
 	//
 	// 所以身份 = 尺寸 + 房间表代次（见 ensureWatchVer / bumpWatchRooms），
 	// 宽度从信号读。尺寸落地那一帧墙就建出来，加一间房也当场生效。
+	//
+	// 容器就是被量的那一块：它必须在树里，才量得到尺寸、也才有地方挂瓦片。
+	// 瓦片建在容器里的 DynamicOn 里（每次重跑只换这一层 group 的内容），
+	// 空态也在同一层——建在回调外会一面墙叠一面墙，清空后也撤不掉。
+	box := ui.Box().Key("watch-wall").Style(style.Grow(1), style.Overflow(style.Clip))
 	size := box.Size()
-	if len(a.WatchRooms) == 0 {
-		// 空态不依赖尺寸，也不跟着房间表换代：它只是一句话加一颗按钮。
-		ui.DynamicOn(func() int64 { return a.ensureWatchVer().Get() }, func(int64) {
-			if len(a.WatchRooms) == 0 {
+	box.Children(func() {
+		ui.DynamicOn(func() watchWallKey {
+			s := size.Get()
+			// 尺寸不进键：第一帧量到尺寸之后（sized 翻真）建一次格子；之后
+			// 改窗口只重算矩形、位置尺寸走绑定，格子里的 Video 不拆不闪黑。
+			return watchWallKey{
+				n:     len(a.getWatchRooms()),
+				ver:   a.watchVerNow(),
+				sized: s.Width > 0 && s.Height > 0,
+			}
+		}, func(k watchWallKey) {
+			rooms := a.getWatchRooms()
+			if len(rooms) == 0 {
 				a.watchEmpty()
+				return
 			}
-		})
-	}
-	ui.DynamicOn(func() watchWallKey {
-		s := size.Get()
-		return watchWallKey{w: s.Width, h: s.Height, n: len(a.WatchRooms), ver: a.ensureWatchVer().Get()}
-	}, func(k watchWallKey) {
-		rooms := a.WatchRooms
-		if len(rooms) == 0 || k.w <= 0 || k.h <= 0 {
-			return
-		}
-		items := make([]watch.Item, len(rooms))
-		for i, room := range rooms {
-			items[i] = watch.Item{Key: watchKey(room), Aspect: watch.DefaultAspect}
-		}
-		rects := watch.Layout(items, k.w, k.h, theme.GridGap)
-		rm := make(map[string]watch.Rect, len(rects))
-		for i, r := range rects {
-			rm[watchKey(rooms[i])] = r
-		}
-		a.watchShow(rm)
-
-		box.Children(func() {
-			// 落点提示要等所有格子都建完才知道谁在拖。1.0 里视图只建一次，
-			// 所以「谁在拖」「指针压在哪一格」是 App 上的两枚信号：格子写，
-			// 这一层读，Show 按它开关整层编号。
+			if !k.sized {
+				return
+			}
+			items := make([]watch.Item, len(rooms))
 			for i, room := range rooms {
-				a.watchTile(room, rects[i])
+				items[i] = watch.Item{Key: watchKey(room), Aspect: watch.DefaultAspect}
 			}
-			ui.Show(a.ensureWatchDragging().Get, func() {
+			layout := ui.NewMemoFunc(func() []watch.Rect {
+				sz := size.Get()
+				if sz.Width <= 0 || sz.Height <= 0 {
+					return nil
+				}
+				return watch.Layout(items, sz.Width, sz.Height, theme.GridGap)
+			}, func(x, y []watch.Rect) bool { return slices.Equal(x, y) })
+			rectAt := func(i int) watch.Rect {
+				rs := layout.Get()
+				if i < len(rs) {
+					return rs[i]
+				}
+				return watch.Rect{}
+			}
+			ui.WatchFunc(layout.Get, func(rs []watch.Rect, _ []watch.Rect) {
+				if len(rs) != len(rooms) {
+					return
+				}
+				rm := make(map[string]watch.Rect, len(rs))
+				for i, r := range rs {
+					rm[watchKey(rooms[i])] = r
+				}
+				a.watchShow(rm)
+			}, func(x, y []watch.Rect) bool { return slices.Equal(x, y) })
+			for i, room := range rooms {
+				a.watchTile(room, func() watch.Rect { return rectAt(i) })
+			}
+			ui.Show(func() bool { return a.ensureWatchDragKey().Get() != "" }, func() {
 				// 指针在哪一格是信号：这一层跟着它换编号，编号变了整层重画。
 				ui.DynamicOn(a.ensureWatchOverKey().Get, func(overKey string) {
 					for i, room := range rooms {
-						a.watchDropZone(rects[i], i+1, watchKey(room) == overKey)
+						a.watchDropZone(func() watch.Rect { return rectAt(i) }, i+1, watchKey(room) == overKey)
 					}
 				})
 			})
@@ -92,11 +113,11 @@ func (a *App) watchWall() {
 	})
 }
 
-// watchWallKey 是观测墙的身份：容器尺寸 + 房间表代次。
+// watchWallKey 是观测墙的身份：房间表代次 + 尺寸是否已经量到。
 type watchWallKey struct {
-	w, h float32
-	n    int
-	ver  int64
+	n     int
+	ver   int64
+	sized bool
 }
 
 // 观测墙统一 16:9 的格子比例。
@@ -111,13 +132,14 @@ func watchTileLabel(s Streamer) string {
 	return "观测:" + platformLabel(s.Platform) + " " + s.Name + " " + s.RoomID
 }
 
-// ensureWatchDragging / ensureWatchOverKey 是墙上拖拽的两枚状态：
-// 前者说「有格子在拖」，后者说「指针压在哪一格」。格子写，落点层读。
-func (a *App) ensureWatchDragging() *ui.Signal[bool] {
-	if a.watchDraggingSig == nil {
-		a.watchDraggingSig = ui.NewSignal(false)
+// ensureWatchDragKey / ensureWatchOverKey 是墙上拖拽的两枚状态：
+// 前者是正在拖的那一格身份，后者是「指针压在哪一格」。格子写，落点层读；
+// 压暗只认自己的 key，不连累整面墙。
+func (a *App) ensureWatchDragKey() *ui.Signal[string] {
+	if a.watchDragKeySig == nil {
+		a.watchDragKeySig = ui.NewSignal("")
 	}
-	return a.watchDraggingSig
+	return a.watchDragKeySig
 }
 
 func (a *App) ensureWatchOverKey() *ui.Signal[string] {
@@ -128,10 +150,15 @@ func (a *App) ensureWatchOverKey() *ui.Signal[string] {
 }
 
 // watchTile 画一格。它是不是拖动源、指针压在哪一格，写进墙上那两枚信号。
-func (a *App) watchTile(room Streamer, r watch.Rect) {
+func (a *App) watchTile(room Streamer, r func() watch.Rect) {
 	key := watchKey(room)
-	active := key == a.wallActiveKey()
-	tile := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Overflow(style.Clip), style.Background(theme.BgSecondary), style.Cursor(style.CursorPointer)).Focusable().
+	// 哪一格在出声住在焦点上，墙只建一次：读每帧投影的 wallActive，切焦点
+	// 当场换绿点和 AccessSelected，不用重建整面墙。
+	active := func() bool { return key == a.ensureSel().Get().wallActive }
+	tile := ui.Box().Style(style.Position(style.Absolute),
+		style.Left(func() float32 { return r().X }), style.Top(func() float32 { return r().Y }),
+		style.Width(func() float32 { return r().W }), style.Height(func() float32 { return r().H }),
+		style.Radius(theme.RadiusMD), style.Overflow(style.Clip), style.Background(theme.BgSecondary), style.Cursor(style.CursorPointer)).Focusable().
 		// Role + AccessSelected：读屏要听得出「哪一格在响」。只靠那颗绿点，
 		// 视觉用户在墙上一眼看见，读屏用户什么也拿不到。AccessSelected 只
 		// 上报状态、不改外观（Selected 会把格子染成强调色）。
@@ -172,20 +199,27 @@ func (a *App) watchTile(room Streamer, r watch.Rect) {
 		a.watchActivate(room)
 	})
 	// 拖动与拖入写进墙的两枚信号：编号层读它们。
-	dragging := a.ensureWatchDragging()
+	dragKey := a.ensureWatchDragKey()
 	over := a.ensureWatchOverKey()
 	tile.Drag(key)
 	tile.OnDragging(func(on bool) {
 		if on {
-			dragging.Set(true)
+			dragKey.Set(key)
 			return
 		}
-		dragging.Set(false)
+		if dragKey.Peek() == key {
+			dragKey.Set("")
+		}
 		over.Set("")
 	})
 	tile.OnDragOver(func(_ string, in bool) {
 		if in {
 			over.Set(key)
+			return
+		}
+		// 离开这一格：只有压着的是自己才清，别把后面格子的高亮清掉。
+		if over.Peek() == key {
+			over.Set("")
 		}
 	})
 	tile.OnDrop(func(v string, _ ui.Point) {
@@ -194,40 +228,74 @@ func (a *App) watchTile(room Streamer, r watch.Rect) {
 		}
 	})
 	// 拖起来的那一格让位：透明度压到 0.35，副本跟着指针走。
-	tile.Style(style.When(dragging.Get, style.Opacity(0.35)))
+	tile.Style(style.When(func() bool { return dragKey.Get() == key }, style.Opacity(0.35)))
 	// 同一个播放器一帧只有一处画它（videoOwnerOf）。过渡中「去的那一侧」
 	// 才是 owner：进播放页时是舞台，回墙上时是格子。
 	// 两边都画等于飞行元素是空的，舞台那边同时出现两份画面。
-	owner := a.videoOwnerOf(key)
-	ownsVideo := owner == videoTile
-	engine := a.watchPlayer(key)
-	var player *ui.VideoPlayer
-	if ownsVideo {
-		player = engine
+	//
+	// 画面层只认身份：引擎 / 播放器指针、这一帧画面归不归格子。
+	//
+	// 加载、未开播、重连、缓冲这些**会话状态**不能进这个键：12 格真实取流
+	// 时它们会连续变化，键一变 DynamicOn 就把整棵画面层拆掉重建，连
+	// ui.Video 一起换新——每格每秒重建几次，画面和主线程都会被拖死。
+	// 状态只进下面 watchState 自己的键。
+	type tileMediaKey struct {
+		owns           bool
+		engine, player *ui.VideoPlayer
 	}
-	sess := a.watch.sessions[key]
+	mediaKey := func() tileMediaKey {
+		// 这枚信号只管“什么时候该重新算键”，不直接进键：会话每次重试都会
+		// 换代，但引擎/播放器指针没变时画面层不该拆掉重建。
+		a.ensureWatchSessVer().Get()
+		owner := a.videoOwnerOf(key)
+		owns := owner == videoTile
+		engine := a.watchPlayer(key)
+		var player *ui.VideoPlayer
+		if owns {
+			player = engine
+		}
+		return tileMediaKey{owns: owns, engine: engine, player: player}
+	}
+	// 状态层可以跟着会话对象换代：它只重建文字/封面提示，不碰 Video。
+	type tileStateKey struct {
+		owns   bool
+		player *ui.VideoPlayer
+		sess   *roomSession
+	}
+	stateKey := func() tileStateKey {
+		a.ensureWatchSessVer().Get()
+		owner := a.videoOwnerOf(key)
+		owns := owner == videoTile
+		engine := a.watchPlayer(key)
+		var player *ui.VideoPlayer
+		if owns {
+			player = engine
+		}
+		return tileStateKey{owns: owns, player: player, sess: a.watch.sessions[key]}
+	}
 	tile.Children(func() {
 		// 视频井、视频、封面都是绝对定位的图层，不参与流式布局。
 		// 原来它们是三个 Fill 兄弟，MyGo 的 flex 收缩会把 100% 高度
 		// 平分：井占上半截、封面只在下半截，未加载态就是黑+占位色两块。
 		// 播放页的 stageFrame 也是绝对四边贴死，同一个理由。
-		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(theme.IslandInk))
-		if player != nil {
-			ui.Video(player).
-				Fit(ui.Contain).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
-
-		}
-		// 封面盖到首帧为止：Ready 是播放器的状态信号，Show 跟着它撤。
-		ui.Show(func() bool { return player == nil || !player.Ready() }, func() {
-			// connecting 看的是"这一格有没有引擎"，不是"这一格画不画它"：
-			// 过渡中被舞台接管的格子仍然在接通中，只是那一帧的画面归舞台。
-			a.watchCover(room, r, engine != nil)
+		ui.DynamicOn(mediaKey, func(k tileMediaKey) {
+			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(theme.IslandInk))
+			if k.player != nil {
+				ui.Video(k.player).
+					Fit(ui.Contain).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+			}
+			// 封面盖到首帧为止：Ready 是播放器的状态信号，Show 跟着它撤。
+			ui.Show(func() bool { return k.player == nil || !k.player.Ready() }, func() {
+				// connecting 看的是"这一格有没有引擎"，不是"这一格画不画它"：
+				// 过渡中被舞台接管的格子仍然在接通中，只是那一帧的画面归舞台。
+				a.watchCover(room, ui.Untrack(r), k.engine != nil)
+			})
 		})
 		// 激活标记必须画在视频井之后：格子自己的 InsetShadow 在填充层里，
-		// 被铺满整格的井盖住，屏幕上看不见。
-		if active {
+		// 被铺满整格的井盖住，屏幕上看不见。绿点按信号开关，切焦点当场来去。
+		ui.Show(active, func() {
 			a.watchLiveDot(key)
-		}
+		})
 		// 信息与控件收成一条底栏，遮罩就是它本身；常态不可见，hover 或
 		// 键盘聚焦才露出来。墙上因此只剩画面和 active 那颗绿点。
 		//
@@ -239,11 +307,13 @@ func (a *App) watchTile(room Streamer, r watch.Rect) {
 		// 指针进来或这一格拿到焦点就露出来：两者共用同一条「有人在看」。
 		// 键盘聚焦是引擎自己的状态，s.Hover 管不到，所以另立一枚信号，
 		// tile.OnFocus 与根元素的 OnHover 都往里写。
-		bar := a.watchBar(room, active, r.W)
+		bar := a.watchBar(room, active, func() float32 { return r().W })
 		bar.IgnoreInput(func() bool { return !shown.Get() })
 		bar.Style(style.Opacity(func() float32 { return boolF(shown.Get()) }),
 			ui.Animate(&ui.Transition{Animation: theme.Micro(), Opacity: true}))
-		a.watchState(room, sess, player, ownsVideo)
+		ui.DynamicOn(stateKey, func(k tileStateKey) {
+			a.watchState(room, k.sess, k.player, k.owns)
+		})
 	})
 }
 
@@ -255,12 +325,15 @@ func (a *App) watchTile(room Streamer, r watch.Rect) {
 //
 // 指针下的目标格只把底色加重，不另加描边：MyGo 会把被拖格子的副本跟着
 // 指针画在最上层，描边不是被副本盖掉，就是变成一圈游离在格子外的框。
-func (a *App) watchDropZone(r watch.Rect, n int, over bool) {
+func (a *App) watchDropZone(r func() watch.Rect, n int, over bool) {
 	alpha := float32(0.16)
 	if over {
 		alpha = 0.34
 	}
-	zone := ui.Box().Style(style.Position(style.Absolute), style.Left(r.X), style.Top(r.Y), style.Width(r.W), style.Height(r.H), style.Radius(theme.RadiusMD), style.Background(func() style.Color { return colorNow(theme.Accent).Mix(style.Transparent, alpha) })).
+	zone := ui.Box().Style(style.Position(style.Absolute),
+		style.Left(func() float32 { return r().X }), style.Top(func() float32 { return r().Y }),
+		style.Width(func() float32 { return r().W }), style.Height(func() float32 { return r().H }),
+		style.Radius(theme.RadiusMD), style.Background(func() style.Color { return colorNow(theme.Accent).Mix(style.Transparent, alpha) })).
 		Label(fmt.Sprintf("第 %d 格", n)).
 		IgnoreInput(true)
 	zone.Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -330,7 +403,7 @@ func (a *App) watchCover(room Streamer, r watch.Rect, connecting bool) {
 // 第二行：直接复用播放页控制台的结构——44 高玻璃条、左侧播放/刷新/音量，
 // 右侧放大/移出。弹幕、清晰度、线路、小窗、两种全屏都精简掉。
 // 只有 hover / 键盘聚焦时构建。
-func (a *App) watchBar(room Streamer, active bool, w float32) ui.Element {
+func (a *App) watchBar(room Streamer, active func() bool, w func() float32) ui.Element {
 	bar := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(84), style.Background(theme.MediaScrimTile), style.Padding(6, 10, 6, 10))
 	bar.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Justify(style.Center)).Children(func() {
@@ -359,9 +432,27 @@ func (a *App) watchBar(room Streamer, active bool, w float32) ui.Element {
 // 玻璃条比播放页小一档：34 高、12 圆角、24 热区 + 16 图标、音量条 64。
 // 结构和左右两组不变，只是去掉弹幕组、清晰度/线路下拉、小窗和两种全屏，
 // 右边只留放大和移出。
-func (a *App) watchControlBar(room Streamer, active bool, w float32) {
+func (a *App) watchControlBar(room Streamer, active func() bool, w func() float32) {
+	// 格子宽度随窗口变，底栏只在跨过尺寸档位时重建（宽/中/窄三档），
+	// 同档内不重挂，拖动窗口时按钮和音量滑条不闪。
+	ui.DynamicOn(func() int { return watchBarTier(w()) }, func(int) {
+		a.watchControlBarBody(room, active, watchBarSizeFor(w()))
+	})
+}
+
+func watchBarTier(w float32) int {
+	switch {
+	case w >= 520:
+		return 2
+	case w >= 300:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func (a *App) watchControlBarBody(room Streamer, active func() bool, s watchBarSize) {
 	c := ui.Current()
-	s := watchBarSizeFor(w)
 	m := s.controls
 	bar := ui.Row().Style(style.Height(s.rowH), style.Padding(s.padY, s.padX, s.padY, s.padX), style.Radius(s.radius), style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(playerBarBorder), style.Align(style.Center))
 	if ui.Untrack(c.Preferences).ReduceTransparency {
@@ -379,18 +470,30 @@ func (a *App) watchControlBar(room Streamer, active bool, w float32) {
 		// 音量仍是单直播间那条全局音量；刷新只重载这一格。
 		ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
 			key := watchKey(room)
-			playing := active && a.focusPlaying()
-			if !active {
-				if s := a.watch.sessions[key]; s != nil && s.player != nil {
-					playing = s.player.Playing()
+			// 播放态是活的：焦点切换或播放器起停，图标与文案都跟着换。
+			// 聚焦格读每帧投影的 pl().playing；其余格读墙上播放态指纹。
+			playing := func() bool {
+				if active() {
+					return a.pl().playing.Get()
 				}
+				_ = a.ensureSel().Get().wallPlaying
+				if s := a.watch.sessions[key]; s != nil && s.player != nil {
+					return s.player.Playing()
+				}
+				return false
 			}
-			playIcon, playLabel := iconPlay, "播放"
-			if playing {
-				playIcon, playLabel = iconPause, "暂停"
-			}
-			a.iconBtnSized(playIcon, m.iconSize, m.iconHit, false, playLabel, func() {
-				if active {
+			a.iconBtnSizedLive(func() *ui.SVG {
+				if playing() {
+					return iconPause
+				}
+				return iconPlay
+			}, m.iconSize, m.iconHit, nil, func() string {
+				if playing() {
+					return "暂停"
+				}
+				return "播放"
+			}, func() {
+				if active() {
 					a.togglePlayback()
 					return
 				}
@@ -409,11 +512,11 @@ func (a *App) watchControlBar(room Streamer, active bool, w float32) {
 				// 这一份会话。watchReload 自己分播放页和墙上两条路。
 				a.watchReload(room)
 			})
-			if active {
+			ui.Show(active, func() {
 				a.volumeControlFor(m, room.Name)
-			} else {
+			}, func() {
 				a.watchTileAudio(m, room)
-			}
+			})
 		})
 
 		ui.Box().Style(style.Grow(1))
@@ -500,57 +603,57 @@ func watchWheelStep(dy float32) float32 {
 // 不再激活这一格：调预览格的音量，改的就只是那一格记下的数。
 func (a *App) watchTileAudio(m controlMetrics, room Streamer) {
 	key := watchKey(room)
-	// 滑条的值按音量换代：这一格的值住在 a.watch 上，滚轮 / 按下 / 导入都只
-	// 改数不通知界面，而墙建一次就不再算了。键里带上代次信号，否则键函数
-	// 读的是普通字段，没有任何被跟踪的东西，值变了也不会重来。
+	// 这一格的音量是普通字段（滚轮 / 按下 / 导入只改数），界面跟它靠体积表
+	// 的代次信号订阅。**不要把音量值放进 DynamicOn 的键**：值一变就整条
+	// 重挂，按下正在拖动的滑条元素当场销毁，手就断了。值走样式绑定，
+	// 元素身份不动。
 	volVer := a.ensureWatchVolumes()
-	ui.DynamicOn(func() float32 {
+	volume := func() float32 {
 		volVer.Get()
 		return a.watchVolume(key)
-	}, func(volume float32) {
-		ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
-			a.iconBtnSized(iconVolumeMute, m.iconSize, m.iconHit, false,
-				"在墙上听 "+room.Name, func() {
-					a.watchActivate(room)
-				})
-			hot := ui.Box().Style(style.Width(m.volumeW), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("音量 " + room.Name)
-			hot.OnScroll(func(ev ui.ScrollEvent) bool {
-				if ev.DY == 0 {
-					return false
-				}
-				// 滚轮走同一套 1% 取整，但只落在这一格自己的值上。
-				// watchWheelStep 返回的是音量增量（上滚为负、下滚为正，与播放页
-				// 的 `volume - dy*k` 同一套）；所以这里是「加增量」。以前写成
-				// `volume - watchWheelStep` 等于取负两次，上滚变小、下滚变大。
-				//
-				// 读的是**此刻**的值，不是建这一帧时抓到的 volume：一帧里可能积了
-				// 好几个滚轮事件，它们都从同一个快照起算的话，只有最后一个落地。
-				a.setTileVolume(room, a.watchVolume(key)+watchWheelStep(ev.DY))
-				return true
+	}
+	ui.Row().Style(style.Gap(m.leftGap), style.Align(style.Center)).Children(func() {
+		a.iconBtnSized(iconVolumeMute, m.iconSize, m.iconHit, false,
+			"在墙上听 "+room.Name, func() {
+				a.watchActivate(room)
 			})
-			// 点哪儿就设到哪儿：按下事件里的 X 就是这个盒子里的坐标。
-			hot.OnPointer(func(ev ui.PointerEvent) {
-				if ev.Kind != ui.PointerPress || ev.Button != 0 {
-					return
-				}
-				v := min(1, max(0, ev.X/m.volumeW))
-				a.setTileVolume(room, float32(math.Round(float64(v)*100))/100)
-			})
-			hot.Children(func() {
-				track := ui.Box().Style(style.Width(m.volumeW), style.Height(4), style.Radius(999), style.Background(theme.MediaTrack))
-				track.Children(func() {
-					// 暗一档的 accent：这格设了这个音量，但现在没在响。音量 0
-					// 时宽度就是 0，不用另外分支。
-					ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(m.volumeW*volume), style.Radius(999), style.Background(func() style.Color { return colorNow(theme.Accent).Mix(style.Transparent, 0.45) }))
-				})
-			})
-			if m.showPercent {
-				// 玻璃条是恒定暗面，不能用跟配色走的 TextSecondary：
-				// 浅色主题里那是深墨，数字直接消失。
-				ui.Textf("%d%%", int(volume*100+0.5)).
-					Style(style.FontSize(theme.TextXS), style.TextColor(theme.MediaTextDim), style.FontFeatures("tnum"), style.Width(36), style.TextAlign(style.End))
+		hot := ui.Box().Style(style.Width(m.volumeW), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label("音量 " + room.Name)
+		hot.OnScroll(func(ev ui.ScrollEvent) bool {
+			if ev.DY == 0 {
+				return false
 			}
+			// 滚轮走同一套 1% 取整，但只落在这一格自己的值上。
+			// watchWheelStep 返回的是音量增量（上滚为负、下滚为正，与播放页
+			// 的 `volume - dy*k` 同一套）；所以这里是「加增量」。以前写成
+			// `volume - watchWheelStep` 等于取负两次，上滚变小、下滚变大。
+			//
+			// 读的是**此刻**的值，不是建这一帧时抓到的 volume：一帧里可能积了
+			// 好几个滚轮事件，它们都从同一个快照起算的话，只有最后一个落地。
+			a.setTileVolume(room, a.watchVolume(key)+watchWheelStep(ev.DY))
+			return true
 		})
+		// 点哪儿就设到哪儿：按下事件里的 X 就是这个盒子里的坐标。
+		hot.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerPress || ev.Button != 0 {
+				return
+			}
+			v := min(1, max(0, ev.X/m.volumeW))
+			a.setTileVolume(room, float32(math.Round(float64(v)*100))/100)
+		})
+		hot.Children(func() {
+			track := ui.Box().Style(style.Width(m.volumeW), style.Height(4), style.Radius(999), style.Background(theme.MediaTrack))
+			track.Children(func() {
+				// 暗一档的 accent：这格设了这个音量，但现在没在响。音量 0
+				// 时宽度就是 0，不用另外分支。
+				ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(func() float32 { return m.volumeW * volume() }), style.Radius(999), style.Background(func() style.Color { return colorNow(theme.Accent).Mix(style.Transparent, 0.45) }))
+			})
+		})
+		if m.showPercent {
+			// 玻璃条是恒定暗面，不能用跟配色走的 TextSecondary：
+			// 浅色主题里那是深墨，数字直接消失。
+			ui.Text(func() string { return fmt.Sprintf("%d%%", int(volume()*100+0.5)) }).
+				Style(style.FontSize(theme.TextXS), style.TextColor(theme.MediaTextDim), style.FontFeatures("tnum"), style.Width(36), style.TextAlign(style.End))
+		}
 	})
 }
 
@@ -580,12 +683,29 @@ func platformBrand(id string) func() style.Color {
 func (a *App) watchState(room Streamer, sess *roomSession, player *ui.VideoPlayer, ownsVideo bool) {
 	// 提示读的是播放器的两个活值（失败没、首帧到没），而这一块要跟着它们
 	// 换：把判据放进 DynamicOn 的键里，键变就只重建这一条提示。
-	type stateKey struct{ failed, ready, blank bool }
+	type stateKey struct {
+		failed, ready, blank  bool
+		sess                  *roomSession
+		loading, offline      bool
+		reconnecting, stalled bool
+		err                   string
+	}
 	ui.DynamicOn(func() stateKey {
-		if player == nil {
-			return stateKey{blank: true}
+		// 会话的 loading / offline / err 是普通字段：读一次每帧投影的版本信号，
+		// 否则这里不会重算，格子会永远停在「正在拉取直播流…」。
+		a.ensureWatchSessVer().Get()
+		k := stateKey{sess: sess}
+		if sess != nil {
+			k.loading, k.offline = sess.loading, sess.offline
+			k.reconnecting, k.stalled = sess.reconnecting, sess.stalled
+			k.err = sess.err
 		}
-		return stateKey{failed: player.Err() != nil, ready: player.Ready()}
+		if player == nil {
+			k.blank = true
+			return k
+		}
+		k.failed, k.ready = player.Err() != nil, player.Ready()
+		return k
 	}, func(k stateKey) {
 		a.watchStateBody(sess, player, ownsVideo, k.failed, k.ready, k.blank)
 	})
@@ -638,8 +758,11 @@ func (a *App) watchStateBody(sess *roomSession, player *ui.VideoPlayer, ownsVide
 	// 点下去会打开播放页，播放页里有「立即刷新」。真正的一步重试在 hover
 	// 底栏的「重新加载」上，所以这里只报状态，不承诺动作。
 	ui.Box().Style(style.Position(style.Absolute), style.Top(8), style.Left(0), style.Right(0), style.Height(26), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		ui.Box().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(theme.RadiusFull), style.Background(theme.MediaScrimSoft), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Text(msg).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.MediaTextBody))
+		ui.Box().Style(style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(theme.RadiusFull), style.Background(theme.MediaScrimSoft), style.Align(style.Center), style.Justify(style.Center), style.Width(style.MaxContent), style.NoShrink(true)).Children(func() {
+			// 这行字必须单行、按内容取宽：1.0 的 flex 收缩会把它压到
+			// 一个字宽，汉字就竖着排成一条。状态提示没有换行的语义。
+			ui.Text(msg).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.MediaTextBody),
+				style.SingleLine(true), style.Width(style.MaxContent), style.NoShrink(true))
 		})
 	})
 }
@@ -670,12 +793,15 @@ func (a *App) watchEmpty() {
 // 抹成透明，按钮只剩一行字浮在墙上。
 func (a *App) watchEmptyBtn(label string, on func()) {
 	btn := ui.Box().Style(style.Height(32), style.Padding(0, 14, 0, 14), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
-	// 常态底色必须当场传进去：Background 是赋值不是叠加。按下那一档交给
-	// s.Pressed，遮罩不再另建元素。
-	btn.Style(hoverFillRest(theme.FillTertiary, theme.FillQuaternary),
-		style.Pressed(style.Background(theme.Black.Alpha(pressDimAlpha))))
+	// 常态底色必须当场传进去：Background 是赋值不是叠加。按下压暗走
+	// GroupPressed 覆盖层，同元素的 s.Pressed 会被颜色过渡拖慢。
+	btn.Style(hoverFillRest(theme.FillTertiary, theme.FillQuaternary))
 	btn.OnClick(func() { on() })
+	btn.Group()
 	btn.Children(func() {
 		ui.Text(label).Style(style.FontSize(theme.TextSM), style.FontWeight(500), style.TextColor(theme.TextPrimary))
+		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+			style.Radius(theme.RadiusMD), style.Background(style.Transparent),
+			style.GroupPressed(style.Background(theme.Black.Alpha(pressDimAlpha)))).PassThrough(true)
 	})
 }

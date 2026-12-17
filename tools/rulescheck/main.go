@@ -59,6 +59,11 @@ var rules = []rule{
 	{"no-exit-arm", "「等第二拍」换路由的那台机器不许回到 internal/ui", checkNoExitArm},
 	{"follows-tab-deferred", "切分区页签经 OnClick 推迟，不许在构建里内联写", checkFollowsTabDeferred},
 	{"leave-player-edge", "leavePlayer 只在 tickLeavePlayer 的「刚离开那一帧」调一次", checkLeavePlayerEdge},
+	{"island-projection", "岛的内容走 islandNow 投影，构建体里不许直接读 current/focus/路由", checkIslandProjection},
+	{"follows-enter-edge", "进关注页的路由边沿只在 tickShell 里查，外壳构建体里查一次就冻住", checkFollowsEnterEdge},
+	{"player-frame-ensures", "播放页的起播/连弹幕/弹幕推动器只在 tickShell 里每帧问", checkPlayerFrameEnsures},
+	{"chrome-fade-per-page", "播放页浮层淡出值每页新建，只在 PlayerPage 里赋值", checkChromeFadePerPage},
+	{"wall-frame-show", "观测墙可见时的每帧同步只在 tickShell 里问", checkWallFrameShow},
 	{"changelog-version", "mygo.json 的版本号在 CHANGELOG.md 里有一节说明", checkChangelogVersion},
 	{"changelog-install", "每一版说明都有安装段并点名这一版的安装器", checkChangelogInstall},
 }

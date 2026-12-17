@@ -153,3 +153,34 @@ func TestSuperChatColorsDropMalformedPlatformColor(t *testing.T) {
 // hexOf 把颜色写回 #RRGGBB。theme.HexOf 出的是小写，档位表写的是大写，
 // 比较时统一成大写。
 func hexOf(c s.Color) string { return strings.ToUpper(theme.HexOf(c)) }
+
+// 弹幕面板左沿的 5px 热区要真能拖：按下记下起点宽度，左移变宽、右移变窄，
+// 并且钳在 168–320。热区在视图里排在列表之后，才不会被列表的可点内容盖住。
+func TestPanelResizerDragsWidth(t *testing.T) {
+	a := newPlayingPlayerApp(t, true)
+	a.setDanmuPanelOn(true)
+	a.setDanmuPanelW(240)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	tt.Frame()
+
+	r, ok := tt.Find("拖动调整弹幕面板宽度")
+	if !ok {
+		t.Fatal("找不到弹幕面板拖拽热区")
+	}
+	from := ui.Point{X: r.X + 2, Y: r.Y + r.H/2}
+	tt.Drag(from, ui.Point{X: from.X - 60, Y: from.Y})
+	if a.getDanmuPanelW() != 300 {
+		t.Fatalf("左拖 60 后宽度 = %v，应为 300", a.getDanmuPanelW())
+	}
+
+	r2, ok := tt.Find("拖动调整弹幕面板宽度")
+	if !ok {
+		t.Fatal("拖完之后找不到热区")
+	}
+	from2 := ui.Point{X: r2.X + 2, Y: r2.Y + r2.H/2}
+	tt.Drag(from2, ui.Point{X: from2.X + 500, Y: from2.Y})
+	if a.getDanmuPanelW() != danmuPanelMinW {
+		t.Fatalf("右拖到底宽度 = %v，应为下限 %v", a.getDanmuPanelW(), danmuPanelMinW)
+	}
+}

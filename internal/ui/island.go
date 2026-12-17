@@ -85,8 +85,8 @@ const islandPlayerAvatar float32 = theme.IslandH - 6
 
 // onWatchWall 报告当前是不是「悲鸣观测」那一屏。
 func (a *App) onWatchWall() bool {
-	return a.Router != nil && a.Router.Path() == routeFollows &&
-		a.FollowsSection == followsSectionWatch
+	return a.routePath() == routeFollows &&
+		a.getFollowsSection() == followsSectionWatch
 }
 
 // ensureIslandWidth 是岛宽那条弹簧：目标一变就往那儿走，过冲自己回来。
@@ -120,6 +120,9 @@ func (a *App) ensureIslandWidth(target float32) *ui.Animated {
 //
 // 宽度在身份里而不是在样式闭包里读：岛的宽度上限按顶栏两端的固定占宽钳，
 // 窗口一窄它就换一套上限，内容也得跟着重排。
+//
+// 这一路是谁、在哪一页不进键：它们走 islandNow 投影，岛里的文字、头像、
+// 星标和文案各自绑在上面。换台不重建整棵子树（那会把文字的内容过渡掐掉）。
 type islandKey struct {
 	open bool
 	winW float32
@@ -138,6 +141,7 @@ func (a *App) Island() {
 	reduce := ui.Untrack(c.Preferences).ReduceMotion
 	ui.OnFrame(func(ui.Frame) bool {
 		a.ensureIslandOpen().Set(a.activityKey() != "")
+		a.publishIslandNow()
 		return !reduce
 	})
 	ui.DynamicOn(func() islandKey {
@@ -151,7 +155,9 @@ func (a *App) islandBody(open bool, winW float32) {
 	// 首页不量：那时岛上没有主播信息，量出来也没人用。
 	openW := float32(theme.IslandW)
 	if open {
-		openW = islandPlayerContentW(a.current(), winW, islandButtonsW(showX))
+		// Peek：这一帧的投影，不在构建体里直接读普通字段（rulescheck 的
+		// island-projection 管着）。
+		openW = islandPlayerContentW(a.ensureIslandNow().Peek().room, winW, islandButtonsW(showX))
 	}
 
 	targetW := float32(theme.IslandW)
@@ -159,7 +165,15 @@ func (a *App) islandBody(open bool, winW float32) {
 		targetW = openW
 	}
 
-	// 高度恒为 theme.IslandH（38），和首页那枚眼睛岛一模一样。
+	if open {
+		// 换台之后文字换了，岛宽要跟着新文案走；弹簧从旧宽度渡过去，内容
+		// 本身是绑在投影上的，不用重建。
+		ui.Watch(func() islandNow { return a.ensureIslandNow().Get() }, func(now, _ islandNow) {
+			a.ensureIslandWidth(islandPlayerContentW(now.room, winW, islandButtonsW(showX)))
+		})
+	}
+
+	// 高度恒是 theme.IslandH（38），和首页那枚眼睛岛一模一样。
 	// 展开只让宽度往两边长，高度一像素都不动——这是灵动岛的死规矩。
 	//
 	// 岛自己带 DragWindow：它挂在 Shell 根下、在顶栏之后构建，是 Navbar
@@ -176,9 +190,10 @@ func (a *App) islandBody(open bool, winW float32) {
 	w := a.ensureIslandWidth(targetW)
 	// 岛自己的左边缘也取整。宽度是亚像素的，Left 按 (winW-w)/2 每帧只挪
 	// 零点几像素；岛在窗口里不在整像素上，挂在上面的内容也跟着抖。
+	// 宽度和左沿直接跟弹簧的当前值：弹簧自己就是那条动画，再套一层
+	// Width/Position 过渡会让布局宽比内容用的当前值慢半拍，X 键被顶到岛外。
 	island.Style(style.Width(w.Get),
-		style.Left(func() float32 { return roundDIP((winW - w.Get()) / 2) }),
-		ui.Animate(&ui.Transition{Animation: ui.Snappy, Position: true, Width: true}))
+		style.Left(func() float32 { return roundDIP((winW - w.Get()) / 2) }))
 
 	// ---------- 投影：走主题的两级阶梯。
 	//
@@ -204,7 +219,7 @@ func (a *App) islandBody(open bool, winW float32) {
 				// 内容按弹簧**当前**宽度排，不按目标宽度：展开那几百毫秒里
 				// 沿还在往两边长（见 playerIsland 的注释）。目标宽度只是给
 				// 弹簧的，动画值是这里读的这一枚。
-				ui.DynamicOn(w.Get, func(cur float32) { a.playerIsland(cur) })
+				a.playerIsland(w)
 			} else {
 				a.islandPill()
 			}
@@ -221,7 +236,7 @@ func (a *App) islandTap() {
 	if a.focus == nil {
 		return
 	}
-	if a.Router != nil && a.Router.Path() == routePlayer {
+	if a.routePath() == routePlayer {
 		a.collapsePlayer()
 		return
 	}
@@ -246,7 +261,13 @@ func (a *App) islandClose() {
 // 只按「这一下会得到什么」写，不按「你在哪一页」写：已经离开墙时预览是
 // 停掉的，说「停止观测」会承诺一个不存在的东西。
 func (a *App) islandCloseLabel() string {
-	if a.wallActiveKey() != "" {
+	return islandCloseLabelOf(a.wallActiveKey() != "")
+}
+
+// islandCloseLabelOf 按「墙上有没有在响」定 X 的文案；playerIsland 用投影里
+// 那一格，和它建出来的界面是同一帧的事实。
+func islandCloseLabelOf(wallActive bool) string {
+	if wallActive {
 		return "停止观测"
 	}
 	return "关闭直播间"
@@ -357,8 +378,13 @@ func islandPlayerMeta(s Streamer) string {
 //
 // 那颗 X 的动作只有一个——closeFocus；文案按这一下会得到什么走，见
 // islandCloseLabel。
-func (a *App) playerIsland(w float32) {
-	s := a.current()
+//
+// 这一棵只建一次：换台、换页走 islandNow 投影，文字 / 头像 / 热区文案 /
+// X 的文案 / 星标各自绑在上面。建的时候把 a.current() 读走写死，岛就又停在
+// 第一次展开时的那一间。
+func (a *App) playerIsland(w *ui.Animated) {
+	nowOf := func() islandNow { return a.ensureIslandNow().Get() }
+	roomOf := func() Streamer { return nowOf().room }
 
 	// 头像锚在**内容框左边**。位置和直径都取整到整数 DIP：亚像素坐标在
 	// 跨过半像素边界时整颗圆会平移一个物理像素，看起来是头像自己在跳。
@@ -372,17 +398,18 @@ func (a *App) playerIsland(w float32) {
 	// 最终宽度摆好——右边那颗 X 落在岛外被 body 的 ClipInset 整颗裁掉
 	//（实测 t=20ms 时 X 的右沿露出 -160px），收缩时右侧空出一大截。
 	// 按当前宽度排，内容贴着沿一起长，才是「岛在展开」而不是「先拉宽再
-	// 冒出内容」。
+	// 冒出内容」。所以这里是读弹簧的样式绑定，不是建视图时取一次的值：
+	// 取一次的话宽度一变就得重建整块内容，文字的内容过渡也就没了。
 	textX := islandPlayerPadX + islandPlayerAvatar + islandPlayerGap
 	buttonsW := 2*islandPlayerFollowW + islandPlayerGap
-	textW := w - 2*islandBodyInset - 2*islandPlayerPadX -
-		islandPlayerAvatar - 2*islandPlayerGap - islandPlayerTextSlack - buttonsW
-	if textW < 0 {
-		textW = 0
+	textW := func() float32 {
+		return max(w.Get()-2*islandBodyInset-2*islandPlayerPadX-
+			islandPlayerAvatar-2*islandPlayerGap-islandPlayerTextSlack-buttonsW, 0)
 	}
 	// 最右一颗固定是 X；收藏贴在它左边。
-	edgeX := w - islandBodyInset - islandPlayerPadX - islandPlayerFollowW
-	followX, cancelX := edgeX-islandPlayerGap-islandPlayerFollowW, edgeX
+	edgeX := func() float32 { return w.Get() - islandBodyInset - islandPlayerPadX - islandPlayerFollowW }
+	followX := func() float32 { return edgeX() - islandPlayerGap - islandPlayerFollowW }
+	cancelX := edgeX
 
 	// 文字列：垂直居中，两行固定，SingleLine 保证它不会自己换行。
 	//
@@ -391,9 +418,9 @@ func (a *App) playerIsland(w float32) {
 	// layout changes，尽量保住已有布局、只让变化的元素动）。
 	text := ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(textX), style.Width(textW), style.Justify(style.Center), style.Gap(2))
 	text.Children(func() {
-		ui.Text(s.Title).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true), style.TextColor(theme.MediaText), style.LineHeight(1.3)).
+		ui.Text(func() string { return roomOf().Title }).Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true), style.TextColor(theme.MediaText), style.LineHeight(1.3)).
 			ContentTransition(ui.ContentTransition{})
-		ui.Text(islandPlayerMeta(s)).
+		ui.Text(func() string { return islandPlayerMeta(roomOf()) }).
 			Style(style.FontSize(theme.Text2XS), style.SingleLine(true), style.LineHeight(1.3), style.TextColor(theme.MediaTextDim)).
 			ContentTransition(ui.ContentTransition{})
 	})
@@ -402,7 +429,7 @@ func (a *App) playerIsland(w float32) {
 	// （外面那层热区铺满内容区，宽度不说明任何事）。
 	avatar := ui.Box().Style(style.Position(style.Absolute), style.Left(avatarX), style.Top(avatarY), style.Width(avatarD), style.Height(avatarD), style.NoShrink(true)).Label("主播头像")
 	avatar.Children(func() {
-		a.islandAvatar(s, avatarD)
+		ui.DynamicOn(func() Streamer { return roomOf() }, func(s Streamer) { a.islandAvatar(s, avatarD) })
 	})
 
 	// 整块内容区是打开 / 收起这一路的热区，压在文字和头像之上。
@@ -412,11 +439,12 @@ func (a *App) playerIsland(w float32) {
 	// （点收藏等于点整块岛），头像虽然不可点，压在热区上面同样会挡住它。
 	// 顺序因此是 文字 → 头像 → 热区 → 按钮。
 	{
-		hitLabel := "打开直播间"
-		if a.routePath() == routePlayer {
-			hitLabel = "收起到后台"
-		}
-		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(hitLabel)
+		hit := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).Label(func() string {
+			if nowOf().onPlayer {
+				return "收起到后台"
+			}
+			return "打开直播间"
+		})
 		hit.Style(hoverFill(theme.IslandHover))
 		hit.OnClick(func() {
 			a.islandTap()
@@ -428,48 +456,72 @@ func (a *App) playerIsland(w float32) {
 	//	墙上        收声，格子留在墙上做静音预览
 	//	后台收听    结束这一路，岛回到时钟
 	// 文案按这一下会得到什么走，见 islandCloseLabel。
-	cancelLabel := a.islandCloseLabel()
-	cancel := ui.Box().Style(style.Position(style.Absolute), style.Left(cancelX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(cancelLabel)
+	cancel := ui.Box().Style(style.Position(style.Absolute), style.Left(cancelX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(func() string {
+		return islandCloseLabelOf(nowOf().wallActive)
+	})
 	cancel.Style(hoverFillRest(theme.MediaRow, theme.MediaHair)).Style(style.BorderWidth(1), hoverBorder(theme.MediaRowLine, theme.MediaHairStrong))
 	cancel.OnClick(func() {
 		a.islandClose()
 	})
-	// 按下遮罩是样式层的一档：s.Pressed 自己开关，不用再问元素。
-	cancel.Style(style.Pressed(style.Background(theme.Black.Alpha(pressDimAlpha))))
+	cancel.Group()
 	cancel.Children(func() {
 		ui.Icon(iconX).Style(style.FontSize(15), style.TextColor(theme.MediaText))
+		// 压暗盖在内容上：同元素的 s.Pressed 会被 inkFade 的颜色过渡拖慢。
+		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+			style.Radius(theme.RadiusFull), style.Background(style.Transparent),
+			style.GroupPressed(style.Background(theme.Black.Alpha(pressDimAlpha)))).PassThrough(true)
 	})
 
 	// 关注：纯图标，不带文字。头像右下角那个绿点已经说明在播，这里
 	// 只留一颗星，岛才不至于拖得太长。
-	followed := a.isFollowed(s)
-	label := "关注"
-	if followed {
-		label = "取消关注"
+	//
+	// 关注状态住在 follows 信号上，岛的视图只建一次，所以这里全部走
+	// 动态绑定：点完星标当场换图标、换文案、换底色。
+	followed := func() bool {
+		_ = a.getFollows()
+		return a.isFollowed(roomOf())
 	}
-	btn := ui.Box().Style(style.Position(style.Absolute), style.Left(followX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
-	if followed {
-		btn.Style(style.Background(func() style.Color { return colorNow(theme.StatusOnline).Alpha(0.16) })).
-			Style(style.BorderWidth(1), style.BorderColor(func() style.Color { return colorNow(theme.StatusOnline).Alpha(0.34) }))
-	} else {
+	btn := ui.Box().Style(style.Position(style.Absolute), style.Left(followX), style.Top((islandContentH-islandPlayerFollowW)/2), style.Width(islandPlayerFollowW), style.Height(islandPlayerFollowW), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+		Label(func() string {
+			if followed() {
+				return "取消关注"
+			}
+			return "关注"
+		})
+	btn.Style(style.Dynamic(func() style.Attr {
+		if followed() {
+			return style.Of(
+				style.Background(colorNow(theme.StatusOnline).Alpha(0.16)),
+				style.BorderWidth(1), style.BorderColor(colorNow(theme.StatusOnline).Alpha(0.34)))
+		}
 		// 岛是墨底，不能用相对地面推导的 Fill/Border：浅色主题里那是近白的
 		// 填充，白星压上去就没了。用「压在图上的墨」那一族。
-		btn.Style(hoverFill(theme.MediaHair)).Style(style.BorderWidth(1), hoverBorder(theme.MediaRowLine, theme.MediaHairStrong))
-	}
+		return style.Of(
+			style.Background(style.Transparent),
+			style.Hover(style.Background(colorNow(theme.MediaHair)), style.BorderColor(colorNow(theme.MediaHairStrong))),
+			style.BorderWidth(1), style.BorderColor(colorNow(theme.MediaRowLine)),
+			inkFade())
+	}))
 	btn.OnClick(func() {
-		a.toggleFollow(s)
+		a.toggleFollow(roomOf())
 	})
-	col := func() style.Color { return theme.MediaText }
-	if followed {
-		col = theme.StatusOnlineInk
-	}
-	btn.Style(style.Pressed(style.Background(theme.Black.Alpha(pressDimAlpha))))
-	btn.Children(func() {
-		ico := iconStar
-		if followed {
-			ico = iconStarFilled
+	col := func() style.Color {
+		if followed() {
+			return colorNow(theme.StatusOnlineInk)
 		}
-		ui.Icon(ico).Style(style.FontSize(15), style.TextColor(col))
+		return colorNow(theme.MediaText)
+	}
+	btn.Group()
+	btn.Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if followed() {
+				return iconStarFilled
+			}
+			return iconStar
+		}).Style(style.FontSize(15), style.TextColor(col))
+		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+			style.Radius(theme.RadiusFull), style.Background(style.Transparent),
+			style.GroupPressed(style.Background(theme.Black.Alpha(pressDimAlpha)))).PassThrough(true)
 	})
 }
 

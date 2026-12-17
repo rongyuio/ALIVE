@@ -24,7 +24,7 @@ func TestFollowRetriesBlockedOnce(t *testing.T) {
 	providerFor = func(live.Platform) (live.Provider, bool) { return flaky, true }
 	t.Cleanup(func() { a.runOnMain, providerFor = origRun, origProvider })
 	rec := FollowRecord{Platform: "bilibili", RoomID: "1", Name: "旧名字"}
-	a.Follows = []FollowRecord{rec}
+	a.setFollows([]FollowRecord{rec})
 
 	var updated, failed, blocked atomic.Int32
 	a.refreshOne(nil, rec, &updated, &failed, &blocked)
@@ -38,8 +38,8 @@ func TestFollowRetriesBlockedOnce(t *testing.T) {
 	if got := blocked.Load(); got != 0 {
 		t.Fatalf("blocked = %d，应为 0：救回来的不该拖着整轮退避", got)
 	}
-	if a.Follows[0].Name != "重试成功" {
-		t.Fatalf("Name = %q，重试拿到的结果没有写回", a.Follows[0].Name)
+	if a.getFollows()[0].Name != "重试成功" {
+		t.Fatalf("Name = %q，重试拿到的结果没有写回", a.getFollows()[0].Name)
 	}
 }
 

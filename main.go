@@ -179,8 +179,9 @@ func main() {
 			StateKey:        "main",
 			Content:         ui.View(app.Shell),
 		})
-		// 自绘的窗口按钮要有窗口句柄才能真的最小化 / 最大化 / 关闭
-		app.Win = win
+		// 自绘的窗口按钮要有窗口句柄才能真的最小化 / 最大化 / 关闭。
+		// BindWindow 同时把系统全屏 / 最大化改成事件驱动，不再每帧问窗口。
+		app.BindWindow(win)
 		// 全屏状态下关窗，StateKey 会把 fullScreen 一起记进 window-state.json，
 		// 下次启动一进来就是全屏。关之前先退出来：状态里留的是普通窗口。
 		//

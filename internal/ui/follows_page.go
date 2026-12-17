@@ -24,7 +24,7 @@ import (
 // 放到顶栏做成一个 tab 之后它就是普通页面：和首页同一层级、同一套正文
 // padding，切过去看、切回来内容还在。
 func (a *App) FollowsPage() {
-	ui.Column().Style(style.Grow(1), style.PaddingX(func() float32 { return a.bodyPadX() }), style.Gap(12)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.PaddingX(func() float32 { return a.bodyPadXLive() }), style.Gap(12)).Children(func() {
 		a.followsPanel()
 		// 换分区就是换了一份列表，和首页换分区同一个语法：内容层整块换代，
 		// 新旧内容直接交换。分区面板留在原地，它是这一屏的边框。
@@ -41,20 +41,34 @@ type followsFeedKey struct {
 	empty bool
 	// none 是一条关注都没有：空态文案分「还没关注」和「筛选后没命中」两档。
 	none bool
+	// chip 是订阅区当前选中项的身份（分区名 + 活动平台）：切 chip / 切
+	// 平台才需要重跑 ensureSubFeed。不能拿列表内容的指纹当代次——翻页、
+	// 回包一变就重建整块网格，滚动位置会跟着回顶。
+	chip string
 }
 
 // followsFeedKeyNow 读一遍内容层的身份。
 //
-// 一级分区本身住在普通字段上（a.FollowsSection），写口在处理函数里，所以
-// 从选中项那枚投影读；空不空要看列表，那由 listVer 代次带进来。
+// 一级分区住在 followsSec 信号上；空不空要看列表，那由 listVer 代次带进来。
 func (a *App) followsFeedKeyNow() followsFeedKey {
-	k := followsFeedKey{section: a.ensureSel().Get().section}
+	k := followsFeedKey{section: a.getFollowsSection()}
 	switch k.section {
-	case followsSectionSubs, followsSectionWatch:
-		// 这两区各有一套内容，跟随由它们自己负责（见 subscribeFeed / watchWall）。
+	case followsSectionSubs:
+		chips := a.subChips()
+		i := a.getSubIndex()
+		if len(chips) == 0 {
+			return k
+		}
+		if i < 0 || i >= len(chips) {
+			i = 0
+		}
+		k.chip = subChipKey(chips[i].Name) + "|" + a.activeSub(chips[i]).PlatformID
+		return k
+	case followsSectionWatch:
+		// 墙自己按尺寸 + 房间表代次换代（见 watchWall）。
 		return k
 	}
-	_ = a.ensureListVer().Get()
+	_ = a.listVerNow()
 	if k.empty = len(a.followsList()) == 0; k.empty {
 		k.none = len(a.followStreamers()) == 0
 	}
@@ -157,7 +171,7 @@ func followsSectionID(section int) string {
 // 每帧现算而不缓存：顺序表只在拖动和读盘时写入，normalize 的代价是
 // 两个元素的切片，不值得为它维护第二份状态。
 func (a *App) followsSectionOrder() []string {
-	return normalizeFollowsSectionOrder(a.FollowsSectionOrder)
+	return normalizeFollowsSectionOrder(a.getFollowsSectionOrder())
 }
 
 // normalizeFollowsSectionOrder 把任意顺序整理成「两个分区各一次，缺的补在后面」。
@@ -201,8 +215,17 @@ func (a *App) moveFollowsSection(dragID, targetID string) {
 	order = append(order, "")
 	copy(order[to+1:], order[to:])
 	order[to] = dragID
-	a.FollowsSectionOrder = order
+	a.setFollowsSectionOrder(order)
 	a.markDirty()
+}
+
+// followsRowKey 是关注页二级分级那一行的身份：分区 + 顶栏平台顺序 +
+// 有关注的平台。删掉某平台最后一条关注后，筛选条要少那枚胶囊，选中值也要
+// 跟着收拢，所以平台集合变了这一行必须换代。
+type followsRowKey struct {
+	section int
+	order   string
+	plats   string
 }
 
 // followsPanel 是关注页顶部的分区面板：一级分区 + 当前分区的二级分级。
@@ -222,8 +245,16 @@ func (a *App) followsPanel() {
 		a.followsSectionRow()
 		// 第二行按一级分区换代：它是内容，切分区就换一套。写死成建视图那一刻
 		// 的分区，切过去看见的还是上一区的筛选条。
-		ui.DynamicOn(func() int { return a.ensureSel().Get().section }, func(section int) {
-			switch section {
+		// 顺序指纹一起进键：平台筛选条与订阅 chip 的平台胶囊都按顶栏顺序排，
+		// 拖完顶栏 tab 这行得当场重排，等不到切走再回来。
+		ui.DynamicOn(func() followsRowKey {
+			return followsRowKey{
+				section: a.getFollowsSection(),
+				order:   a.platformOrderKey(),
+				plats:   strings.Join(a.followsPlatforms(), ","),
+			}
+		}, func(k followsRowKey) {
+			switch k.section {
 			case followsSectionSubs:
 				a.subscribeRow()
 			case followsSectionWatch:
@@ -243,6 +274,14 @@ func (a *App) followsPanel() {
 // 搜索和刷新只属于「关注主播」：订阅分区那一屏是某个分区自己的房间列表，
 // 关注刷新不会改它，摆着只会让人以为按了会变。
 func (a *App) followsSectionRow() {
+	// 顺序可拖拽重排且住在 followsSecOrder 信号上：按顺序指纹换代，拖完当场重排。
+	ui.DynamicOn(func() string { return a.sectionOrderKey() }, func(string) {
+		a.followsSectionRowBody()
+	})
+}
+
+// followsSectionRowBody 按当前顺序建一行一级分区 tab。
+func (a *App) followsSectionRowBody() {
 	order := a.followsSectionOrder()
 	names := make([]string, len(order))
 	for i, id := range order {
@@ -253,9 +292,8 @@ func (a *App) followsSectionRow() {
 
 	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 		// 选中位与右侧工具都读信号：切分区只写字段，滑块和工具条得自己跟。
-		sel := a.ensureSel()
 		picked := func() int {
-			cur := sel.Get().section
+			cur := a.getFollowsSection()
 			for i, id := range order {
 				if followsSectionOf(id) == cur {
 					return i
@@ -267,7 +305,7 @@ func (a *App) followsSectionRow() {
 			sliderAt("follows-section-slide", box, picked,
 				groupTabH, theme.RadiusMD, theme.AccentSoft)
 			for _, id := range order {
-				a.followsSectionTab(id, func() bool { return followsSectionOf(id) == sel.Get().section })
+				a.followsSectionTab(id, func() bool { return followsSectionOf(id) == a.getFollowsSection() })
 			}
 		})
 
@@ -275,7 +313,7 @@ func (a *App) followsSectionRow() {
 
 		// 悲鸣观测这一屏右侧不再挂任何开关：停不停由导航决定（进播放页不停、
 		// 离开墙才停），不交给用户选（2026-11-25 去掉「暂离时省流量」）。
-		ui.Show(func() bool { return sel.Get().section == followsSectionStreamers }, func() {
+		ui.Show(func() bool { return a.getFollowsSection() == followsSectionStreamers }, func() {
 			a.followsActions()
 		})
 	})
@@ -306,6 +344,7 @@ func (a *App) followsSectionTab(id string, selected func() bool) {
 		// 选中项的底由滑块画，指针经过才铺一层：hoverFillWhenNot 在选中期间
 		// 整层悬停样式不挂，免得上一次悬停的颜色淡出一块灰。
 		Style(hoverFillWhenNot(selected, theme.FillQuaternary)).
+		Group().
 		// 拖动中的那一格必须带着自己的底色走：选中态平时由兄弟节点上的滑块
 		// 画，文字一旦离开它，AccentInk 就落在面板底上，夜间那几套会黑叠黑。
 		Style(style.Dynamic(func() style.Attr {
@@ -358,11 +397,11 @@ func (a *App) followsSectionTab(id string, selected func() bool) {
 
 // selectFollowsSection 切一级分区：内容层换代。
 func (a *App) selectFollowsSection(i int) {
-	if i == a.FollowsSection {
+	if i == a.getFollowsSection() {
 		return
 	}
-	a.navFlip(&a.followsSeq)
-	a.FollowsSection = i
+	a.navFlip(a.ensureFollowsSeq())
+	a.setFollowsSection(i)
 	if i == followsSectionStreamers {
 		// 从「订阅分区」或「悲鸣观测」切回关注主播，也是「进来看关注列表」
 		// 的一条路：路由没变，Shell 的边沿看不到它，得在这里补一次。
@@ -381,7 +420,7 @@ func (a *App) followsPlatformRow() {
 	// 某平台的最后一条关注删掉后，这枚 chip 会消失；选中值必须跟着收拢，
 	// 否则滑块按「找不到匹配项」落回「全部」，列表却还按那个已经不存在
 	// 的平台过滤：一块 accent 滑块压在未选中色的「全部」上，下面是空列表。
-	a.clampFollowsPlatform()
+	// 收拢不在视图体里写（1.0 里视图体写信号是错），由删关注的写口做。
 	followsIDs := append([]string{""}, a.followsPlatforms()...)
 	followsNames := make([]string, len(followsIDs))
 	for i, id := range followsIDs {
@@ -396,9 +435,8 @@ func (a *App) followsPlatformRow() {
 	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Padding(2)).Scrollbars(false).Children(func() {
 		ui.Row().Style(style.Gap(6)).Children(func() {
 			// 选中位读信号：换平台筛选只写字段，滑块得自己滑过去。
-			sel := a.ensureSel()
 			picked := func() int {
-				cur := sel.Get().follows
+				cur := a.getFollowsPlatform()
 				for i, id := range followsIDs {
 					if id == cur {
 						return i
@@ -419,34 +457,35 @@ func (a *App) followsPlatformRow() {
 // 1.0 里搜索框的宽度、边框、清空键全都绑在信号上：输入框本身只吃
 // *ui.Signal[string]，展开开关与搜索词各一枚，宽度与边框在样式闭包里读它们。
 func (a *App) followsActions() {
+	q := a.ensureFollowsQuery()
+	openSig := a.ensureFollowsSearchOpen()
 	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 		// 搜索框：34 高、图标在左，真输入框。动效跟分区搜索同一套：常态 176，
 		// 聚焦或有输入时 240ms 展开到 220。静态不描边，聚焦才画。
 		search := ui.Row().
 			Style(style.Height(34), style.Padding(0, 8, 0, 11), style.Gap(7), style.Radius(theme.RadiusFull), style.Background(theme.FillQuaternary), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorText)).
 			Style(style.Width(func() float32 {
-				if a.followsSearchOpen || a.FollowsQuery != "" {
+				if openSig.Get() || q.Get() != "" {
 					return catSearchWide
 				}
 				return catSearchW
 			})).
-			Style(style.BorderWidth(1))
-		// 边框的颜色闭包里要读自己有没有焦点，所以样式放在元素拿到名字之后。
-		search.Style(style.BorderColor(func() style.Color {
-			if search.FocusWithin() {
-				return colorNow(theme.AccentInk)
-			}
-			return style.Transparent
-		})).
-			Style(ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true, Colors: true}))
-		// 展开由聚焦边沿触发一次，Esc 之后不再按 FocusWithin 每帧翻回来。
-		// 收起同样走边沿：焦点离开的那一帧把开关关掉——没有浮层的
-		// Dismissed 可以借，就自己挂 OnFocusLeave。
-		search.OnFocus(func(in bool) { a.setFollowsSearchOpen(in) })
-		search.OnFocusLeave(func() { a.setFollowsSearchOpen(false) })
+			// 宽度走 Reveal 240ms；描边颜色是另一条 Chrome 190ms 的过渡，
+			// 单槽的 ui.Animate 只能挂一类，所以描边画在下面那层子元素上。
+			Style(ui.Animate(&ui.Transition{Animation: theme.Reveal(), Width: true}))
 		search.Children(func() {
+			// 描边层：铺满、不吃输入，颜色闭包里读自己有没有焦点。
+			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				style.Radius(theme.RadiusFull), style.BorderWidth(1)).PassThrough(true).
+				Style(style.BorderColor(func() style.Color {
+					if search.FocusWithin() {
+						return colorNow(theme.AccentInk)
+					}
+					return style.Transparent
+				})).
+				Style(ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 			ui.Icon(iconSearch).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
-			ui.TextInputBase(a.ensureFollowsQuery()).
+			input := ui.TextInputBase(q).
 				Placeholder("搜索主播").
 				OnTextKey(func(k ui.TextKey) bool {
 					// 和顶栏搜索、分区搜索一致：一次 Esc 清空并把搜索框收回去。
@@ -459,13 +498,18 @@ func (a *App) followsActions() {
 					return true
 				}).Style(style.FontSize(theme.TextXS), style.Grow(1), style.PlaceholderColor(theme.TextTertiary)).Ref(&a.FollowsSearch).
 				Label("搜索已关注的主播")
+			// 焦点落在输入框上，不在外面这层 Row 上；OnFocus 挂在 Row 上
+			// 一次也不会来。展开走聚焦边沿一次，Esc 之后不再翻回来；失焦
+			// 把开关关掉——关注页没有浮层可以借 Dismissed。
+			input.OnFocus(func(in bool) { a.setFollowsSearchOpen(in) })
+			input.OnFocusLeave(func() { a.setFollowsSearchOpen(false) })
 
 			// 有词才有清空键：Show 在 1.0 里会跟着信号开关，关掉时那一格
 			// 整块离场，而不是被建一次就再也不动。
-			ui.Show(func() bool { return a.FollowsQuery != "" }, func() {
+			ui.Show(func() bool { return q.Get() != "" }, func() {
 				ui.Box().
 					Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Opacity(func() float32 {
-						return boolF(a.FollowsQuery != "")
+						return boolF(q.Get() != "")
 					})).
 					Style(hoverFill(theme.FillTertiary)).
 					OnClick(func() { a.setFollowsQuery("") }).
@@ -482,28 +526,30 @@ func (a *App) followsActions() {
 	})
 }
 
-// ensureFollowsQuery 在视图里拿到搜索词的信号，第一次按普通字段初始化。
+// ensureFollowsQuery 是搜索词的唯一状态：筛选逻辑、输入框与清空键都读它。
 func (a *App) ensureFollowsQuery() *ui.Signal[string] {
 	if a.followsQuerySig == nil {
-		a.followsQuerySig = ui.NewSignal(a.FollowsQuery)
+		a.followsQuerySig = ui.NewSignal("")
 	}
 	return a.followsQuerySig
 }
 
-// setFollowsQuery 是搜索词的唯一写入口：字段给筛选逻辑读，信号给界面跟。
+// setFollowsQuery 是搜索词的唯一写入口。
 func (a *App) setFollowsQuery(q string) {
-	a.FollowsQuery = q
-	if a.followsQuerySig != nil {
-		a.followsQuerySig.Set(q)
+	a.ensureFollowsQuery().Set(q)
+}
+
+// ensureFollowsSearchOpen 是搜索框展开开关的唯一状态。
+func (a *App) ensureFollowsSearchOpen() *ui.Signal[bool] {
+	if a.followsSearchOpenSig == nil {
+		a.followsSearchOpenSig = ui.NewSignal(false)
 	}
+	return a.followsSearchOpenSig
 }
 
 // setFollowsSearchOpen 是搜索框展开开关的唯一写入口。
 func (a *App) setFollowsSearchOpen(open bool) {
-	a.followsSearchOpen = open
-	if a.followsSearchOpenSig != nil {
-		a.followsSearchOpenSig.Set(open)
-	}
+	a.ensureFollowsSearchOpen().Set(open)
 }
 
 // subscribeFeed 是「订阅分区」的内容层：当前选中订阅项的房间列表。
@@ -513,24 +559,25 @@ func (a *App) subscribeFeed() {
 		a.subscribeEmpty()
 		return
 	}
-	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
-		a.SubIndex = 0
+	idx := a.getSubIndex()
+	if idx < 0 || idx >= len(chips) {
+		idx = 0
 	}
 	if a.LiveMode {
 		a.ensureSubFeed()
-		// 失败提示跟着这一层的列表状态走：错误是后台回包写的普通字段。
-		ui.DynamicOn(func() string { return a.ensureFeedState().Get().sub.err }, func(err string) {
+		// 失败提示跟着这一层的列表状态走：错误是后台回包写的信号。
+		ui.DynamicOn(func() string { return a.getSubErr() }, func(err string) {
 			if err != "" {
 				a.errorBar(err, a.retrySubFeed)
 			}
 		})
-		a.grid(func() []Streamer { return a.SubRooms }, a.loadMoreSubRooms, gridView{
+		a.grid(func() []Streamer { return a.getSubRooms() }, a.loadMoreSubRooms, gridView{
 			source: gridSubs,
 			retry:  a.retrySubFeed,
 		})
 		return
 	}
-	a.grid(func() []Streamer { return a.feedFor(a.activeSub(chips[a.SubIndex])) }, nil)
+	a.grid(func() []Streamer { return a.feedFor(a.activeSub(chips[idx])) }, nil)
 }
 
 // followsGrid 是主播行列表。
@@ -546,7 +593,6 @@ func (a *App) followsGrid() {
 	const (
 		minW = float32(248)
 		rowH = float32(60)
-		gap  = float32(4)
 	)
 	// 行的身份跟主播走，不跟位置走。这份 list 会被搜索词过滤：用下标当 key 时
 	// 中间少一条，后面每一行的身份都左移一格，底色动画和右键菜单就会落到另一
@@ -555,7 +601,7 @@ func (a *App) followsGrid() {
 	// 身份随条目一起交出去，不另存一份平行数组：1.0 的 GridView 按 key 认行，
 	// 列表换了内容它自己按身份对齐，滚动位置和已建的行都跟着走。
 	rows := ui.NewMemoFunc(func() []followRow {
-		_ = a.ensureListVer().Get()
+		_ = a.listVerNow()
 		list := a.followsList()
 		seen := make(map[string]int, len(list))
 		out := make([]followRow, len(list))
@@ -566,9 +612,25 @@ func (a *App) followsGrid() {
 		}
 		return out
 	}, sameFollowRows)
-	ui.GridView(rows, func(r followRow) string { return r.key }, func(r followRow, _ ui.ListRow) {
+	// 复刻升级前旧 GridView 的格子几何：
+	//   · 行间距 8、首行上方 4（旧 GridView 内部 gap = t.Space(2)，行带
+	//     PaddingY(gap/2)）；
+	//   · 每格 2px 透明描边（旧 cell Border(2, transparent)），所以行内容
+	//     四边各内缩 2；旧网格表头多了 8 的右侧余量（行宽与位置逐列对齐
+	//     升级前：x 16/297.87/579.73/861.6，宽 269.87）。
+	// 1.0 的 GridView 默认带 8 网格内边距与 6 单元格内边距，且没有描边；
+	// 这里用网格自身的 padding 和行上的绝对定位把旧几何补回来。
+	// 1.0 的网格行高 = CellSize 高 + Gap（旧网格是 60 内容 + 4 上下
+	// 行内边距 + 2 描边，行距 72），列间距 8。格子外框给 64 高、内容仍
+	// 60（升级前 listItem 是 60），往上多出的 4 由行内 2 下探补回。
+	ui.GridView(rows, func(r followRow) string { return r.key }, func(r followRow, lr ui.ListRow) {
+		// 1.0 的格子默认 Overflow Clip，升级前那一行底色会下探 2px 到
+		// 格子外面，Clip 会把它切掉；升级前没有裁切，这里放开。
+		// 单元格内距用 2（横向共 4）：旧网格格子是 2px 透明描边，同样在
+		// 行里占 4px 基准；最后一个空位没有这 4px，列宽才会比满行宽 0.8。
+		lr.Element().Style(style.Overflow(style.Visible), style.Height(rowH), style.Padding(2))
 		a.followsRow(r.key, r.streamer)
-	}).CellSize(minW, rowH).Style(style.Grow(1), style.Gap(gap))
+	}).CellSize(minW, rowH+4).Style(style.Grow(1), style.Gap(8), style.Padding(4, 0, 0, 0))
 }
 
 // sameFollowRows 报告两行关注是不是同一份内容。
@@ -606,11 +668,15 @@ func followRowKey(id string, n int) string {
 func (a *App) followsRow(key string, s Streamer) {
 	c := ui.Current()
 	row := ui.Row().Key(key).
-		Style(style.Width(style.Fill), style.Gap(12), style.Padding(10, 12, 10, 12), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer)).
+		Style(style.Position(style.Absolute), style.Left(2), style.Top(2), style.Right(2), style.Height(60), style.Gap(12), style.Padding(10, 12, 10, 12), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer)).
 		Label("关注的主播 " + s.Name)
 	// 行底色的过渡是 background-color 190ms ease-out，
 	// 鼠标扫过列表是整片渐亮，不是一格一格地闪。
 	row.Style(hoverFill(theme.FillQuaternary))
+	// 昵称在整行悬停时染成强调色（不只是指针压在那行字上）：和行底色同一族
+	// 动效，所以单独记一份行的悬停态给文字绑定。
+	hovered := ui.NewSignal(false)
+	row.OnHover(func(in bool) { hovered.Set(in) })
 	row.OnClick(func() {
 		a.openRoom(s)
 	})
@@ -676,7 +742,12 @@ func (a *App) followsRow(key string, s Streamer) {
 			// 名字同样是 190ms 过渡：hover 时才慢慢染成强调色
 			ui.Text(s.Name).
 				Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true)).
-				Style(hoverInk(theme.TextPrimary, theme.AccentInk))
+				Style(style.TextColor(func() style.Color {
+					if hovered.Get() {
+						return colorNow(theme.AccentInk)
+					}
+					return colorNow(theme.TextPrimary)
+				}), ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 
 			title := s.Title
 			if title == "" {
@@ -693,15 +764,14 @@ func (a *App) followsRow(key string, s Streamer) {
 // 处理——降透明度、光标变回箭头、不再有悬停反馈也不再响应点击。
 // progress ≥ 0 且 busy 时，图标外再套一圈进度环。
 func (a *App) followsAction(ico *ui.SVG, on func()) {
-	src := a.ensureFollowRefresh()
-	// 在不在刷、刷到第几条都是 worker 回包写的普通字段，按钮又只建一次：
-	// 三样读的都是同一份投影，点了刷新当场降透明度、圆环当场走。
-	busy := func() bool { return src.Get().busy }
+	now := func() followRefresh { return a.followRefreshNow() }
+	// 在不在刷、刷到第几条都挂在字段的版本信号上：点了刷新当场降透明度、圆环当场走。
+	busy := func() bool { return now().busy }
 
 	// 按钮有 aria-label / title，读屏和自动化都靠它认按钮
 	btn := ui.Box().
 		Style(style.Width(28), style.Height(28), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center)).
-		Label(func() string { return src.Get().label() })
+		Label(func() string { return now().label() })
 	// 禁用态走样式层：降透明度、光标变回箭头、不再有悬停反馈。
 	btn.Style(style.Opacity(func() float32 {
 		if busy() {
@@ -717,18 +787,18 @@ func (a *App) followsAction(ico *ui.SVG, on func()) {
 	}))
 	btn.Style(hoverFillWhenNot(busy, theme.FillTertiary))
 	btn.OnClick(func() {
-		if !a.followsBusy {
+		if !a.getfollowsBusy() {
 			on()
 		}
 	})
 
 	// 进度环：值走 AnimateTo（stroke-dashoffset 220ms），不刷时拉回 0，
 	// 否则下一轮会从上一次的满格倒着缩回来。
-	ring := ui.AnimateTo(func() float32 { return src.Get().progress() }, theme.EaseOut(followsRingDur))
+	ring := ui.AnimateTo(func() float32 { return now().progress() }, theme.EaseOut(followsRingDur))
 	// Draw 读的是 Peek：它不是绑定，读一个动画值不会自己重画。空闲时不画，
 	// 圆环的底轨也就不会常驻在这颗按钮上。
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
-		if !src.Peek().busy {
+		if !now().busy {
 			return
 		}
 		refreshRing(p, r, ring.Peek())
@@ -736,22 +806,29 @@ func (a *App) followsAction(ico *ui.SVG, on func()) {
 	// 画的内容读的是动画值，值变了得让引擎重画这一块。
 	ui.Watch(ring.Get, func(_, _ float32) { btn.Repaint() })
 
+	// 角度常驻在同一颗图标上：busy↔idle 不重建元素，停转时才能从当前角度
+	// 收尾。旋转走 LivePose（画时值），不和图标 hover 的颜色过渡抢单槽。
+	angle := ui.NewAnimated(0, followsSpinStop)
+	spinFrames := []ui.Keyframe{
+		{At: 0, Value: 0},
+		{At: theme.SpinPeriod, Value: 360, Ease: ui.Linear},
+	}
+	ui.Watch(busy, func(on, _ bool) {
+		if on {
+			// 刷新中：0.8s 匀速转一圈，兼作进度提示；RepeatForever 只在
+			// busy 时跑，空闲时没有帧循环。
+			angle.Play(spinFrames, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+			return
+		}
+		// 从停前那一格接着按 500ms 过渡滑回正位，不是啪地跳回 0。
+		angle.Jump(angle.Peek())
+		angle.Animate(0, followsSpinStop)
+	})
+	btn.Group()
 	btn.Children(func() {
-		// 转圈只在刷新中建：Loop 是一条按帧跑的循环，空闲时留着它，这一屏
-		// 就再也闲不下来。
-		ui.DynamicOn(busy, func(busy bool) {
-			icon := ui.Icon(ico).Style(style.FontSize(16), hoverInk(theme.TextSecondary, theme.TextPrimary))
-			if busy {
-				// 刷新中：0.9s 匀速转一圈，兼作进度提示
-				spin := ui.Loop(theme.SpinPeriod, ui.Linear)
-				icon.Style(style.Rotate(func() float32 { return spin.Get() * 360 }))
-			} else {
-				// 图标的 transform 有 500ms 过渡，转圈停下时图标滑回正位，
-				// 而不是啪地跳回去。
-				icon.Style(style.Rotate(0))
-				icon.Style(ui.Animate(&ui.Transition{Animation: followsSpinStop, Pose: true}))
-			}
-		})
+		ui.Icon(ico).
+			Style(style.FontSize(16), hoverInk(theme.TextSecondary, theme.TextPrimary)).
+			Style(ui.LivePose(ui.AnimatedPose{Rotate: angle}))
 	})
 }
 
@@ -811,20 +888,22 @@ func arcPath(cx, cy, rad, from, to float32) ui.Path {
 func (a *App) followsPlatformChip(id, label string, w float32) {
 	// 选中与否读信号：1.0 的视图只建一次，写死成建视图那一刻的布尔，
 	// 换筛选后字色、字重、悬停底全停在旧的那一档。
-	sel := a.ensureSel()
-	picked := func() bool { return sel.Get().follows == id }
+	picked := func() bool { return a.getFollowsPlatform() == id }
 	// 高度 34 和订阅页的 chip 一致：同一条胶囊条里的东西要同一个身高
 	chip := ui.Box().Style(style.Height(34), style.Padding(0, 15, 0, 15), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(style.Transparent)).Label("关注筛选:" + label).
-		// 数据规模不常驻：指针停在这枚胶囊上才出「N 位主播 · N 正在直播」
-		Tooltip(a.followsChipTip(id))
+		Group().
+		// 数据规模不常驻：指针停在这枚胶囊上才出「N 位主播 · N 正在直播」。
+		// 必须传取词的函数：输入搜索词、刷新关注状态之后，悬停提示要跟着变；
+		// 传建视图那一刻算好的字符串，提示就永远报旧数字。
+		Tooltip(func() string { return a.followsChipTip(id) })
 
 	// 选中态由滑块画：同一块材质滑过去，而不是旧的白一下、新的亮一下。
 	// 未选中不画底——底下一有颜色，就会把正在经过的滑块整块盖住。
 	// 点下去的那一帧同样不画（这一帧滑块还在上一格），见 hoverFillWhenNot。
 	chip.Style(hoverFillWhenNot(picked, theme.FillTertiary))
 	chip.OnClick(func() {
-		a.navFlip(&a.followsSeq)
-		a.FollowsPlatform = id
+		a.navFlip(a.ensureFollowsSeq())
+		a.setFollowsPlatform(id)
 		a.markDirty()
 	})
 	chip.Children(func() {
@@ -838,11 +917,11 @@ func (a *App) followsPlatformChip(id, label string, w float32) {
 // id 为空表示「全部」。搜索词生效时只报匹配数，和列表口径一致——
 // 提示说的数字必须是屏幕上这份列表的数字，不然就成了两套统计。
 func (a *App) followsChipTip(id string) string {
-	base := a.Streamers
+	base := a.getStreamers()
 	if a.LiveMode {
 		base = a.followStreamers()
 	}
-	keyword := strings.ToLower(strings.TrimSpace(a.FollowsQuery))
+	keyword := strings.ToLower(strings.TrimSpace(a.getFollowsQuery()))
 	total, live := 0, 0
 	for _, s := range base {
 		if id != "" && s.Platform != id {
@@ -865,11 +944,11 @@ func (a *App) followsChipTip(id string) string {
 // followsPlatforms 是筛选条要列出的平台：按顶栏顺序，只保留有关注的平台。
 func (a *App) followsPlatforms() []string {
 	present := make(map[string]bool, 4)
-	for _, r := range a.Follows {
+	for _, r := range a.getFollows() {
 		present[r.Platform] = true
 	}
 	out := make([]string, 0, len(present))
-	for _, id := range a.PlatformOrder {
+	for _, id := range a.getPlatformOrder() {
 		if present[id] {
 			out = append(out, id)
 		}
@@ -880,15 +959,15 @@ func (a *App) followsPlatforms() []string {
 // clampFollowsPlatform 把平台筛选收拢到「当前确实有关注的平台」里，
 // 和 clampSubIndex 一个思路：筛选项消失时，选中值不能留在已删除的平台上。
 func (a *App) clampFollowsPlatform() {
-	if a.FollowsPlatform == "" {
+	if a.getFollowsPlatform() == "" {
 		return
 	}
 	for _, id := range a.followsPlatforms() {
-		if id == a.FollowsPlatform {
+		if id == a.getFollowsPlatform() {
 			return
 		}
 	}
-	a.FollowsPlatform = ""
+	a.setFollowsPlatform("")
 }
 
 // followsList 是关注页在当前平台筛选和搜索词下显示的主播。
@@ -896,12 +975,12 @@ func (a *App) clampFollowsPlatform() {
 // 真实数据模式下数据源是关注记录本身（关注了什么就显示什么），
 // 视图测试没有关注记录时退回示例池。关键字按昵称包含匹配。
 func (a *App) followsList() []Streamer {
-	base := a.Streamers
+	base := a.getStreamers()
 	if a.LiveMode {
 		base = a.followStreamers()
 	}
-	if a.FollowsPlatform != "" {
-		id := a.FollowsPlatform
+	if a.getFollowsPlatform() != "" {
+		id := a.getFollowsPlatform()
 		filtered := make([]Streamer, 0, 16)
 		for _, s := range base {
 			if s.Platform == id {
@@ -911,7 +990,7 @@ func (a *App) followsList() []Streamer {
 		base = filtered
 	}
 
-	keyword := strings.ToLower(strings.TrimSpace(a.FollowsQuery))
+	keyword := strings.ToLower(strings.TrimSpace(a.getFollowsQuery()))
 	if keyword == "" {
 		return base
 	}

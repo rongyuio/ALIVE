@@ -37,19 +37,20 @@ const (
 // 操作，也不像个能久留的面板。关闭交给 PopoverBase——点面板外面、按 Esc、
 // 再点一次按钮都收得回去。清晰度 / 线路那两个是纯选项列表，仍然是 hover。
 func (a *App) danmuSettingsButton() {
-	// 面板关着时取色浮层也一起收掉：它挂在面板子树里，留着开关状态，
-	// 下次打开面板会先莫名弹出一个取色器。
-	if !a.DanmuSettingsOpen {
-		a.DanmuColorOpen, a.DanmuStrokeOpen = false, false
-	}
 	open := a.danmuSettingsFlag().Signal()
 	// 和其它控制条按钮同一套：30×30 无底色，只变色
 	btn := ui.Box().
 		Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer)).
 		Label("弹幕设置")
+	btn.Style(s.Dynamic(func() s.Attr {
+		if open.Get() {
+			return s.TextColor(colorNow(theme.Accent))
+		}
+		return s.Of(s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade())
+	}))
 	btn.OnClick(func() { a.danmuSettingsFlag().Toggle() })
-	btn.Children(func() { danmuTVIconOn(iconDanmuBadgeSettings, open.Get) })
+	btn.Children(func() { danmuTVIconOn(iconDanmuBadgeSettings) })
 
 	ui.PopoverBase(btn, open, func(panel ui.Element) {
 		panel.Style(s.Width(danmuPanelW), s.Padding(14, 16, 14, 16), s.Radius(16),
@@ -57,42 +58,40 @@ func (a *App) danmuSettingsButton() {
 			s.Shadow(s.BoxShadow{Y: 18, Blur: 40, Color: theme.MediaShadow}))
 		panel = mediaPanel(panel)
 		panel.Children(func() {
-			// 面板每开一次就重建一次，信号按当前字段起步；改动同时写回字段，
-			// 落盘与飞屏层读的仍是 App 上那几个值。
-			colorOpen := ui.NewSignal(a.DanmuColorOpen)
-			strokeOpen := ui.NewSignal(a.DanmuStrokeOpen)
-			colorful := ui.NewSignal(a.DanmuColorful)
-			font := ui.NewSignal(float64(a.DanmuFont))
-			rate := ui.NewSignal(float64(a.DanmuDur.Milliseconds()))
-			area := ui.NewSignal(float64(a.DanmuArea))
-			alpha := ui.NewSignal(float64(a.DanmuOpacity))
+			// 面板每开一次就重建一次。取色浮层的开关只活在面板子树里，
+			// 面板收掉时它跟着消失，不需要写回 App。
+			colorOpen := ui.NewSignal(false)
+			strokeOpen := ui.NewSignal(false)
+			colorful := ui.NewSignal(a.getDanmuColorful())
+			font := ui.NewSignal(float64(a.getDanmuFont()))
+			rate := ui.NewSignal(float64(a.getDanmuDur().Milliseconds()))
+			area := ui.NewSignal(float64(a.getDanmuArea()))
+			alpha := ui.NewSignal(float64(a.getDanmuOpacity()))
 
-			ui.Watch(colorOpen.Get, func(v, _ bool) { a.DanmuColorOpen = v })
-			ui.Watch(strokeOpen.Get, func(v, _ bool) { a.DanmuStrokeOpen = v })
 			ui.Watch(colorful.Get, func(v, _ bool) {
-				a.DanmuColorful = v
+				a.setDanmuColorful(v)
 				a.markDirty()
 			})
 			ui.Watch(font.Get, func(v, _ float64) {
-				a.DanmuFont = float32(v)
+				a.setDanmuFont(float32(v))
 				a.markDirty()
 			})
 			ui.Watch(rate.Get, func(v, _ float64) {
-				a.DanmuDur = millis(int(v))
+				a.setDanmuDur(millis(int(v)))
 				a.markDirty()
 			})
 			ui.Watch(area.Get, func(v, _ float64) {
-				a.DanmuArea = float32(v)
+				a.setDanmuArea(float32(v))
 				a.markDirty()
 			})
 			ui.Watch(alpha.Get, func(v, _ float64) {
-				a.DanmuOpacity = float32(v)
+				a.setDanmuOpacity(float32(v))
 				a.markDirty()
 			})
 
 			ui.Column().Style(s.Gap(12)).Children(func() {
-				a.danmuColorRow("颜色", &a.DanmuColor, colorOpen)
-				a.danmuColorRow("描边", &a.DanmuStroke, strokeOpen)
+				a.danmuColorRow("颜色", a.ensureDanmuColor(), colorOpen)
+				a.danmuColorRow("描边", a.ensureDanmuStroke(), strokeOpen)
 				a.danmuSwitchRow("彩色弹幕", colorful)
 				a.danmuSliderRow("字体", func() string { return fmt.Sprintf("%.0fpx", font.Get()) },
 					font, 14, 30, 2)
@@ -108,18 +107,13 @@ func (a *App) danmuSettingsButton() {
 }
 
 // danmuTVIconOn 是控制条上带状态的两层图标：常态一档、开着时强调色。
-func danmuTVIconOn(badge *ui.SVG, on func() bool) ui.Element {
+func danmuTVIconOn(badge *ui.SVG) ui.Element {
 	box := ui.Box().Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 	box.Children(func() {
-		ink := func() s.Color {
-			if on() {
-				return colorNow(theme.Accent)
-			}
-			return playerIcon
-		}
-		ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize), s.TextColor(ink))
+		// 颜色从按钮继承：开着是主题色，关着时 hover 提亮也一样走到。
+		ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 		ui.Icon(badge).
-			Style(s.Width(danmuTVSize), s.Height(danmuTVSize), s.TextColor(ink),
+			Style(s.Width(danmuTVSize), s.Height(danmuTVSize),
 				s.Position(s.Absolute), s.Top(0), s.Left(0))
 	})
 	return box
@@ -134,7 +128,7 @@ func danmuLabel(text string) ui.Element {
 	return ui.Text(text).Style(s.FontSize(theme.TextXS), s.TextColor(theme.White.Alpha(danmuLabelAlp)))
 }
 
-func (a *App) danmuColorRow(label string, color *s.Color, open *ui.Signal[bool]) {
+func (a *App) danmuColorRow(label string, color *ui.Signal[s.Color], open *ui.Signal[bool]) {
 	row := danmuRow()
 	row.Children(func() {
 		danmuLabel(label).Style(s.Grow(1))
@@ -148,31 +142,37 @@ func (a *App) danmuColorRow(label string, color *s.Color, open *ui.Signal[bool])
 // 外观自己画，只有取色器还用 MyGo 的 ui.ColorPicker：ColorWell 的内芯
 // 写死 36×20，再加 4px padding 和 1px 边，比这里 38×24 的容器还大，
 // 内芯会被顶出容器，颜色也填不满。
-func (a *App) danmuColorWell(label string, color *s.Color, open *ui.Signal[bool]) {
+func (a *App) danmuColorWell(label string, color *ui.Signal[s.Color], open *ui.Signal[bool]) {
 	c := ui.Current()
 	well := ui.Box().Style(s.Width(danmuWellW), s.Height(danmuWellH), s.Radius(theme.RadiusXS), s.Cursor(s.CursorPointer)).Focusable().
 		Label(label).Role(ui.RoleColorWell)
-	// 读一次：棋盘格与描边的圆角按当前窗口主题的度量算。
-	inner := ui.Untrack(c.Theme).Radius / 2
+	// 读一次：棋盘格、描边圆角与浮层间距按当前窗口主题的度量算。
+	t := ui.Untrack(c.Theme)
+	inner := t.Radius / 2
 	well.Draw(func(p *ui.Painter, r ui.Rect) {
+		col := color.Peek()
 		// 棋盘格垫底：描边色可能带 alpha，没有它看不出深浅。不透明的颜色
 		// 会把格子全盖住，那就不画。
-		if color.A < 255 {
+		if col.A < 255 {
 			danmuWellCheckers(p, r, inner)
 		}
-		p.Fill(r, *color, inner)
+		p.Fill(r, col, inner)
 		// Stroke 本来就画在矩形内侧，必须用同一个 r 和同一个半径：
 		// 手动内缩再减半径会让两条弧线对不齐，圆角上多出一圈错位的
 		// 描边（高 DPI 下看着是一排小点）。
-		p.Border(r, danmuWellRing(*color), 1, inner)
+		p.Border(r, danmuWellRing(col), 1, inner)
 	})
 	well.OnClick(func() { open.Set(!open.Peek()) })
 	ui.PopoverBase(well, open, func(panel ui.Element) {
-		t := ui.Untrack(c.Theme)
-		panel.Style(s.Direction(s.Vertical), s.Padding(t.Space(4)), s.Gap(t.Space(3)), s.Margin(t.Space(1), 0, 0, 0), s.Radius(t.Radius*1.5)).
+		panel.Style(s.Direction(s.Vertical), s.Padding(t.Space(4)), s.Gap(t.Space(3)), s.Radius(t.Radius*1.5)).
 			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)}).Style(s.TextColor(s.Palette.Text)).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Style(s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)})).Style(s.Padding(t.Space(3))).Style(s.MaxWidth(s.Percent(100)))
-		danmuColorView(color, a.markDirty)
-	})
+		// 取色后色块自己也得重画：Draw 读的是 *color 指针，不是绑定，
+		// 不标脏的话下面这颗胶囊一直停在打开时的颜色。
+		danmuColorView(color, func() {
+			a.markDirty()
+			well.Repaint()
+		})
+	}, ui.Placement{Side: ui.SideBottom, Offset: t.Space(1)})
 }
 
 // danmuWellRing 返回色块那圈 1px 描边。
@@ -330,9 +330,9 @@ func (a *App) danmuSliderRow(label string, value func() string, v *ui.Signal[flo
 		h, cy := t.Space(1), r.Y+t.Space(2.5)
 		tx, tw := r.X+thumbW/2, max(float32(0), r.W-thumbW)
 		x1 := tx + tw*frac
-		p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: tw, H: h}, s.Palette.Border, h/2)
+		p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: tw, H: h}, colorNow(theme.Border), h/2)
 		if x1 > tx {
-			p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: x1 - tx, H: h}, s.Palette.Accent, h/2)
+			p.Fill(ui.Rect{X: tx, Y: cy - h/2, W: x1 - tx, H: h}, colorNow(theme.Accent), h/2)
 		}
 		// 刻度：步数太多就不画点，吸附不变。
 		if step > 0 && hi > lo {
@@ -343,7 +343,7 @@ func (a *App) danmuSliderRow(label string, value func() string, v *ui.Signal[flo
 					p.Fill(ui.Rect{
 						X: x - t.Space(0.25), Y: cy + t.Space(3),
 						W: t.Space(0.5), H: t.Space(0.5),
-					}, s.Palette.Border, t.Space(0.25))
+					}, colorNow(theme.Border), t.Space(0.25))
 				}
 			}
 		}
@@ -373,6 +373,9 @@ func (a *App) danmuSliderRow(label string, value func() string, v *ui.Signal[flo
 				k := ui.Rect{X: x1 - thumbW/2, Y: cy - thumbH/2, W: thumbW, H: thumbH}
 				p.FocusRing(k, min(k.W, k.H)/2)
 			})
+		} else {
+			// DrawOver 不会自己消失：失焦后必须显式清掉。
+			track.DrawOver(nil)
 		}
 		track.Repaint()
 	})

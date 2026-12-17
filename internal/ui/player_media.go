@@ -633,9 +633,9 @@ func (a *App) beginSession(stage string) playbackSession {
 	}
 	m.setLoading(true)
 	m.setErr("")
-	if m.session() != nil {
-		m.session().offline = false
-	}
+	// 不在这里清 offline：重试一间已知未开播的房间时，岛与墙格要保持
+	// 未开播形态，直到真的拿到直播流并起播。清账在 startStream 的
+	// info.Live 分支和 acceptWallEngine。
 	m.buffering = false
 	m.bufferingSince = time.Time{}
 
@@ -789,6 +789,10 @@ func (a *App) startStream(keepDanmaku bool) {
 		a.applyMedia(sess, func() {
 			if a.media.session() != nil {
 				a.media.session().stream = info
+				if info.Live {
+					a.media.session().offline = false
+					a.media.session().err = ""
+				}
 			}
 			// 平台这一轮回了房间元数据（含主播背景图）：交给会话和观测墙。
 			// 这是起播唯一一次拿到它的机会——目录与搜索接口都不下发背景图。
@@ -817,7 +821,7 @@ func (a *App) startStream(keepDanmaku bool) {
 
 		if !info.Live {
 			a.applyMedia(sess, func() {
-				a.media.setLoading(false)
+				a.markSessionOffline(sessFocus)
 				a.focusFailed(a.focus)
 			}, nil)
 			return
@@ -2020,7 +2024,7 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 		BackgroundPrice:  d.BackgroundPrice,
 		BackgroundBottom: d.BackgroundBottom,
 		Born:             a.danmuTime(),
-		Dur:              a.DanmuDur,
+		Dur:              a.getDanmuDur(),
 	}
 
 	// 历史：收到就留，和飞行无关。走 appendDanmuLog 而不是直接 append：
@@ -2030,7 +2034,7 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 	a.appendDanmuLog(line)
 
 	// 画面：只有聊天弹幕上屏，且要开着弹幕、在播放
-	if !a.DanmuOn || !a.focusPlaying() || kind != danmuChat {
+	if !a.getDanmuOn() || !a.focusPlaying() || kind != danmuChat {
 		return
 	}
 	if len(a.Danmu) >= danmuFlyMax {
@@ -2040,11 +2044,11 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 	// span 是这条要占几条轨道——纯图弹幕比一行字高得多，按一条分就会压到
 	// 上下相邻轨道上，那就是「图片弹幕和文字弹幕重叠」。
 	line.Track = a.takeDanmuTrack(a.danmuTime(),
-		danmuWidthEstimate(line, a.DanmuFont), danmuLaneSpan(line, a.DanmuFont))
+		danmuWidthEstimate(line, a.getDanmuFont()), danmuLaneSpan(line, a.getDanmuFont()))
 	// 正文的 span 在这里切一次：飞屏层每秒重建三十次，进去只读。
 	if !line.imageOnly() {
-		line.spans = buildDanmuSpans(line.Platform, line.Text, line.Emotes, a.DanmuFont)
-		line.spansFor = a.DanmuFont
+		line.spans = buildDanmuSpans(line.Platform, line.Text, line.Emotes, a.getDanmuFont())
+		line.spansFor = a.getDanmuFont()
 	}
 	a.Danmu = append(a.Danmu, line)
 }

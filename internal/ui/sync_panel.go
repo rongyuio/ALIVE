@@ -33,13 +33,13 @@ const (
 // openSyncPanel 打开面板，并清掉上一次留下的页签、预览和反馈。
 func (a *App) openSyncPanel() {
 	a.syncFlag().Set(true)
-	a.SyncTab = "export"
-	a.SyncNotice = ""
-	a.SyncError = ""
-	a.SyncPath = ""
-	a.SyncPlan = nil
-	a.SyncCounts = a.configCounts()
-	a.DiagGroups, a.DiagEmpty = nil, false
+	a.setSyncTab("export")
+	a.setSyncNotice("")
+	a.setSyncError("")
+	a.setSyncPath("")
+	a.setSyncPlan(nil)
+	a.setSyncCounts(a.configCounts())
+	a.setDiagSnapshot(nil, false)
 }
 
 // syncOverlay 是顶栏「数据同步」的模态弹窗。
@@ -57,7 +57,7 @@ func (a *App) syncOverlay() {
 	// 点遮罩与 Esc 都只是「关掉」，挂成回调而不是每帧问一次。
 	closeSync := func() {
 		a.syncFlag().Set(false)
-		a.SyncPlan = nil
+		a.setSyncPlan(nil)
 	}
 	bg.OnClick(closeSync)
 	bg.OverlayShortcut(0, ui.KeyEscape, closeSync)
@@ -80,9 +80,9 @@ func (a *App) syncOverlay() {
 		panel.Children(func() {
 			a.syncHeader()
 			a.syncTabs()
-			// 内容区按投影换代：页签、导入预览、指标、上一次动作的结果全是
+			// 内容区按状态信号换代：页签、导入预览、指标、上一次动作的结果全是
 			// 打开之后才到的，建一次的话点了页签看到的还是导出页。
-			ui.DynamicOn(func() syncViewKey { return a.ensureSyncView().Get() }, func(k syncViewKey) {
+			ui.DynamicOn(func() syncViewKey { return a.syncViewKeyNow() }, func(k syncViewKey) {
 				switch k.tab {
 				case "import":
 					a.syncImportBody()
@@ -110,8 +110,9 @@ func (a *App) syncHeader() {
 		close.Style(hoverFill(theme.FillTertiary))
 		close.OnClick(func() {
 			a.syncFlag().Set(false)
-			a.SyncPlan = nil
+			a.setSyncPlan(nil)
 		})
+		close.Group()
 		close.Children(func() {
 			col := hoverInk(theme.TextTertiary, theme.TextPrimary)
 			ui.Icon(iconX).Style(s.FontSize(16), col)
@@ -148,9 +149,8 @@ func (a *App) syncTabs() {
 		x += w + syncTabGap
 	}
 	// 选中页签读信号：切页签只写字段，滑块和字色得自己跟过去。
-	sel := a.ensureSel()
 	picked := func() int {
-		cur := sel.Get().sync
+		cur := a.getSyncTab()
 		for i, t := range tabs {
 			if t.id == cur {
 				return i
@@ -179,19 +179,20 @@ func (a *App) syncTabs() {
 func (a *App) syncTab(t syncTabItem, w float32, active func() bool) {
 	tab := ui.Box().Style(s.Width(w), s.Height(syncTabH), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(t.label)
 	tab.OnClick(func() {
-		if t.id == a.SyncTab {
+		if t.id == a.getSyncTab() {
 			return
 		}
-		a.SyncTab = t.id
-		a.SyncNotice = ""
-		a.SyncError = ""
-		a.SyncPath = ""
-		a.SyncPlan = nil
+		a.setSyncTab(t.id)
+		a.setSyncNotice("")
+		a.setSyncError("")
+		a.setSyncPath("")
+		a.setSyncPlan(nil)
 		if t.id == "diag" {
-			a.DiagGroups, a.DiagEmpty = diagnosticGroups()
+			a.setDiagSnapshot(diagnosticGroups())
 		}
 	})
 
+	tab.Group()
 	tab.Children(func() {
 		// 着色只在这一处动一次：pickInk 里那条弹簧已经把颜色算出来了，
 		// 图标和文字直接吃结果。选中压过悬停——选中项常态与经过都取强调色。
@@ -218,7 +219,7 @@ func (a *App) syncExportBody() {
 // 确认才写进本机。
 func (a *App) syncImportBody() {
 	ui.Column().Style(s.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), s.Gap(theme.Space3)).Children(func() {
-		plan := a.SyncPlan
+		plan := a.getSyncPlan()
 		if plan == nil {
 			a.syncFeedback()
 			// 没有待导入的文件时，页面只有一个入口。不摆空状态的图标框和
@@ -248,10 +249,10 @@ func (a *App) syncSnapshot() {
 		n     int
 		label string
 	}{
-		{a.SyncCounts.Follows, "关注"},
-		{a.SyncCounts.Subs, "订阅"},
-		{a.SyncCounts.Watch, "观测墙"},
-		{a.SyncCounts.Filters, "屏蔽词"},
+		{a.getSyncCounts().Follows, "关注"},
+		{a.getSyncCounts().Subs, "订阅"},
+		{a.getSyncCounts().Watch, "观测墙"},
+		{a.getSyncCounts().Filters, "屏蔽词"},
 	}
 	ui.Row().Style(s.Height(64), s.Radius(theme.RadiusMD), s.Background(theme.FillQuaternary), s.Align(s.Center)).Children(func() {
 		for i, it := range items {
@@ -295,19 +296,19 @@ func syncChangeLine[T s.ColorValue](tag, text string, tint T) {
 
 // syncFeedback 画上一次动作的结果。导出、导入两页共用，切换页签时清掉。
 func (a *App) syncFeedback() {
-	if a.SyncError != "" {
+	if a.getSyncError() != "" {
 		ui.Row().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
 			ui.Icon(iconAlert).Style(s.FontSize(14), s.TextColor(theme.DangerInk))
-			ui.Text(a.SyncError).Style(s.FontSize(theme.TextXS), s.TextColor(theme.DangerInk), s.Grow(1))
+			ui.Text(a.getSyncError()).Style(s.FontSize(theme.TextXS), s.TextColor(theme.DangerInk), s.Grow(1))
 		})
 		return
 	}
-	if a.SyncNotice == "" {
+	if a.getSyncNotice() == "" {
 		return
 	}
 	ui.Row().Style(s.Gap(8), s.Padding(8, 10, 8, 10), s.Radius(theme.RadiusMD), s.Background(theme.AccentSofter), s.BorderWidth(1), s.BorderColor(theme.AccentSoft), s.Align(s.Center)).Children(func() {
 		ui.Icon(iconOkCircle).Style(s.FontSize(15), s.TextColor(theme.AccentInk))
-		ui.Text(a.SyncNotice).Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextSecondary), s.Grow(1))
+		ui.Text(a.getSyncNotice()).Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextSecondary), s.Grow(1))
 	})
 }
 
@@ -326,7 +327,7 @@ func (a *App) syncHint(text string) {
 // onBusy 非空表示这件动作忙的时候按钮不锁死，而是变成「停止」并调用它。
 // 剖析要等 30 秒，用户点错了或者只想看个大概，必须能中途停。
 func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool, on, onBusy func()) {
-	mine := a.SyncBusy && a.SyncBusyAction == action
+	mine := a.getSyncBusy() && a.getSyncBusyAction() == action
 	stoppable := mine && onBusy != nil
 	// Label 跟着屏幕文字走，但倒计时每秒变、ref 会跟着失效，所以停住态用
 	// 固定前缀「停止剖析」，自动化按它点得到。
@@ -342,7 +343,7 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 	if primary {
 		restBg, hoverBg = theme.Accent, theme.AccentHover
 	}
-	if a.SyncBusy && !stoppable {
+	if a.getSyncBusy() && !stoppable {
 		btn.Style(s.Background(restBg))
 		btn.Style(ui.LiveOpacity(0.5)).Style(s.Cursor(s.CursorDefault))
 	} else {
@@ -356,7 +357,7 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 			btn.OnClick(func() {
 				onBusy()
 			})
-		case !a.SyncBusy:
+		case !a.getSyncBusy():
 			btn.OnClick(func() {
 				on()
 			})
@@ -376,7 +377,7 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 		secs := a.ensureProfSecs()
 		text = func() string {
 			secs.Get()
-			return profileStopLabel(a.ProfStarted, time.Now())
+			return profileStopLabel(a.getProfStarted(), time.Now())
 		}
 	}
 

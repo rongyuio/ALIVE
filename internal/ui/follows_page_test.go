@@ -97,7 +97,7 @@ func TestFollowsGridRendersDuplicateRows(t *testing.T) {
 		{Platform: "bilibili", RoomID: "2", Name: "另一个主播"},
 	}
 	a := &App{}
-	a.Streamers = list
+	a.setStreamers(list)
 	view := func() {
 		ui.Column().Style(style.Grow(1)).Children(func() {
 			a.followsGrid()

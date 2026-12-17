@@ -50,9 +50,9 @@ func TestSnapshotRestoreTabLeavesPlayerForItsOrigin(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := newApp()
-			a.Platform = "douyin"
+			a.setPlatform("douyin")
 			a.playerReturnRoute, a.playerReturnSection = c.origin, c.section
-			a.FollowsSection = c.section
+			a.setFollowsSection(c.section)
 			a.Router.Push(routePlayer)
 			a.markDirty()
 
@@ -76,8 +76,8 @@ func TestSnapshotRestoreTabLeavesPlayerForItsOrigin(t *testing.T) {
 // 落盘 → 重启：平台 tab 回到上次选中的那一家。
 func TestRestoreReturnsToLastPlatformTab(t *testing.T) {
 	a := seedState(t, `{"tab":"douyin","platform":"douyin"}`)
-	if a.Platform != "douyin" {
-		t.Errorf("重启后平台 = %q，应为 douyin", a.Platform)
+	if a.getPlatform() != "douyin" {
+		t.Errorf("重启后平台 = %q，应为 douyin", a.getPlatform())
 	}
 	if a.Router.Path() != routeHome {
 		t.Errorf("重启后路由 = %q，应为首页", a.Router.Path())
@@ -87,22 +87,22 @@ func TestRestoreReturnsToLastPlatformTab(t *testing.T) {
 // 落盘 → 重启：停在关注页的悲鸣观测，就回到那一屏。
 func TestRestoreReturnsToWatchWall(t *testing.T) {
 	a := seedState(t, `{"tab":"follows","platform":"douyu","followsSection":"watch"}`)
-	if a.Platform != "douyu" {
-		t.Errorf("重启后平台 = %q，应为 douyu", a.Platform)
+	if a.getPlatform() != "douyu" {
+		t.Errorf("重启后平台 = %q，应为 douyu", a.getPlatform())
 	}
 	if a.Router.Path() != routeFollows {
 		t.Errorf("重启后路由 = %q，应为关注页", a.Router.Path())
 	}
 	if !a.onWatchWall() {
-		t.Errorf("重启后不在悲鸣观测：分区 = %d", a.FollowsSection)
+		t.Errorf("重启后不在悲鸣观测：分区 = %d", a.getFollowsSection())
 	}
 }
 
 // 落盘 → 重启：关注页的平台筛选也要还在。
 func TestRestoreReturnsToFollowsPlatformFilter(t *testing.T) {
 	a := seedState(t, `{"follows":["huya|某主播"],"followsPlatform":"huya"}`)
-	if a.FollowsPlatform != "huya" {
-		t.Errorf("重启后关注筛选 = %q，应为 huya", a.FollowsPlatform)
+	if a.getFollowsPlatform() != "huya" {
+		t.Errorf("重启后关注筛选 = %q，应为 huya", a.getFollowsPlatform())
 	}
 }
 
@@ -110,21 +110,21 @@ func TestRestoreReturnsToFollowsPlatformFilter(t *testing.T) {
 // 平台上过滤出一份空列表。
 func TestRestoreDropsFollowsPlatformWithoutFollows(t *testing.T) {
 	a := seedState(t, `{"follows":[],"followsPlatform":"huya"}`)
-	if a.FollowsPlatform != "" {
-		t.Errorf("关注里没有 huya，筛选却是 %q，应为空", a.FollowsPlatform)
+	if a.getFollowsPlatform() != "" {
+		t.Errorf("关注里没有 huya，筛选却是 %q，应为空", a.getFollowsPlatform())
 	}
 }
 
 // 文件里是坏值：不能把界面切到一个不存在的平台或页面。
 func TestRestoreIgnoresUnknownTab(t *testing.T) {
 	a := seedState(t, `{"tab":"nope","platform":"nope","followsPlatform":"nope"}`)
-	if a.Platform != "douyu" {
-		t.Errorf("坏 tab 被当成了平台：%q", a.Platform)
+	if a.getPlatform() != "douyu" {
+		t.Errorf("坏 tab 被当成了平台：%q", a.getPlatform())
 	}
 	if a.Router.Path() != routeHome {
 		t.Errorf("坏 tab 把路由带到了 %q", a.Router.Path())
 	}
-	if a.FollowsPlatform != "" {
-		t.Errorf("坏筛选项没被丢掉：%q", a.FollowsPlatform)
+	if a.getFollowsPlatform() != "" {
+		t.Errorf("坏筛选项没被丢掉：%q", a.getFollowsPlatform())
 	}
 }

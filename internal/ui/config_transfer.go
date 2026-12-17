@@ -92,12 +92,12 @@ func configFileName() string {
 
 // buildConfigFile 拍一份当前配置的完整快照。
 func (a *App) buildConfigFile() configFile {
-	follows := append([]FollowRecord(nil), a.Follows...)
-	subs := append([]Subscription(nil), a.Subs...)
-	colorful := a.DanmuColorful
+	follows := append([]FollowRecord(nil), a.getFollows()...)
+	subs := append([]Subscription(nil), a.getSubs()...)
+	colorful := a.getDanmuColorful()
 
-	wall := make([]watchRecord, 0, len(a.WatchRooms))
-	for _, s := range a.WatchRooms {
+	wall := make([]watchRecord, 0, len(a.getWatchRooms()))
+	for _, s := range a.getWatchRooms() {
 		wall = append(wall, a.watchRecordOf(s))
 	}
 
@@ -105,15 +105,15 @@ func (a *App) buildConfigFile() configFile {
 	rooms := make(map[string]roomChoice, len(a.roomChoices))
 	maps.Copy(rooms, a.roomChoices)
 
-	volume := a.DefaultVolume
+	volume := a.getDefaultVolume()
 	return configFile{
 		App:        configApp,
 		ExportedAt: time.Now().UTC().Format(time.RFC3339),
 		Theme: fileTheme{
-			Palette: a.PaletteID,
-			Mode:    a.ThemeMode,
+			Palette: a.getPaletteID(),
+			Mode:    a.getThemeMode(),
 		},
-		PlatformOrder:   append([]string(nil), a.PlatformOrder...),
+		PlatformOrder:   append([]string(nil), a.getPlatformOrder()...),
 		FollowsSections: a.followsSectionOrder(),
 		Follows:         follows,
 		Subscriptions:   subs,
@@ -121,15 +121,15 @@ func (a *App) buildConfigFile() configFile {
 		Rooms:           rooms,
 		Player:          filePlayer{Volume: &volume},
 		Danmu: &fileDanmu{
-			On:       a.DanmuOn,
-			Font:     a.DanmuFont,
-			DurMs:    a.DanmuDur.Milliseconds(),
-			Area:     a.DanmuArea,
-			Opacity:  a.DanmuOpacity,
-			Color:    colorBytes(a.DanmuColor),
-			Stroke:   colorBytes(a.DanmuStroke),
+			On:       a.getDanmuOn(),
+			Font:     a.getDanmuFont(),
+			DurMs:    a.getDanmuDur().Milliseconds(),
+			Area:     a.getDanmuArea(),
+			Opacity:  a.getDanmuOpacity(),
+			Color:    colorBytes(a.getDanmuColor()),
+			Stroke:   colorBytes(a.getDanmuStroke()),
 			Colorful: &colorful,
-			Filters:  append([]string{}, a.DanmuFilters...),
+			Filters:  append([]string{}, a.getDanmuFilters()...),
 		},
 	}
 }
@@ -240,14 +240,14 @@ type danmuAfter struct {
 
 func (a *App) danmuState() danmuAfter {
 	return danmuAfter{
-		On:       a.DanmuOn,
-		Font:     a.DanmuFont,
-		Dur:      a.DanmuDur,
-		Area:     a.DanmuArea,
-		Opacity:  a.DanmuOpacity,
-		Color:    colorBytes(a.DanmuColor),
-		Stroke:   colorBytes(a.DanmuStroke),
-		Colorful: a.DanmuColorful,
+		On:       a.getDanmuOn(),
+		Font:     a.getDanmuFont(),
+		Dur:      a.getDanmuDur(),
+		Area:     a.getDanmuArea(),
+		Opacity:  a.getDanmuOpacity(),
+		Color:    colorBytes(a.getDanmuColor()),
+		Stroke:   colorBytes(a.getDanmuStroke()),
+		Colorful: a.getDanmuColorful(),
 	}
 }
 
@@ -268,8 +268,8 @@ func (a *App) planImport(name string, f configFile) importPlan {
 	// 「身份键 → 集合」那种写法：键集合要么把 A 和 C 判成同一个人（用昵称做
 	// 键），要么把 A 和 B 判成两个人（只用房间号做键）——两种都会出错。
 	// 线性比一遍，和运行时 removeFollow 用的是同一个判据。
-	known := make([]FollowRecord, 0, len(a.Follows)+len(f.Follows))
-	known = append(known, a.Follows...)
+	known := make([]FollowRecord, 0, len(a.getFollows())+len(f.Follows))
+	known = append(known, a.getFollows()...)
 	for _, rec := range f.Follows {
 		// 空平台 / 空昵称的记录认不出是谁，落地后既画不出来也删不掉
 		//（sameFollow 先比平台），只会变成一条幽灵关注。
@@ -290,8 +290,8 @@ func (a *App) planImport(name string, f configFile) importPlan {
 		p.Follows = append(p.Follows, rec)
 	}
 
-	seenSub := make(map[string]bool, len(a.Subs)+len(f.Subscriptions))
-	for _, s := range a.Subs {
+	seenSub := make(map[string]bool, len(a.getSubs())+len(f.Subscriptions))
+	for _, s := range a.getSubs() {
 		seenSub[s.PlatformID+"|"+s.Group+"|"+s.Name] = true
 	}
 	for _, s := range f.Subscriptions {
@@ -310,11 +310,11 @@ func (a *App) planImport(name string, f configFile) importPlan {
 
 	// 观测墙：本机已有的不算新增；到上限就停，和落地后 normalizeWatchRooms
 	// 截断的位置一致——预览说加不进去的房间，确实加不进去。
-	wallKeys := make(map[string]bool, len(a.WatchRooms)+len(f.WatchWall))
-	for _, s := range a.WatchRooms {
+	wallKeys := make(map[string]bool, len(a.getWatchRooms())+len(f.WatchWall))
+	for _, s := range a.getWatchRooms() {
 		wallKeys[watchKey(s)] = true
 	}
-	wallLen := len(a.WatchRooms)
+	wallLen := len(a.getWatchRooms())
 	for _, r := range f.WatchWall {
 		if r.Platform == "" || r.RoomID == "" {
 			continue
@@ -360,18 +360,18 @@ func (a *App) planImport(name string, f configFile) importPlan {
 	}
 
 	if f.Theme.Palette != "" {
-		if pal := theme.Find(f.Theme.Palette); pal != nil && pal.ID != a.PaletteID {
+		if pal := theme.Find(f.Theme.Palette); pal != nil && pal.ID != a.getPaletteID() {
 			p.PaletteID = f.Theme.Palette
 		}
 	}
 	switch f.Theme.Mode {
 	case themeModeSystem, themeModeDark, themeModeLight:
-		if f.Theme.Mode != a.ThemeMode {
+		if f.Theme.Mode != a.getThemeMode() {
 			p.ThemeMode = f.Theme.Mode
 		}
 	}
 	if len(f.PlatformOrder) > 0 {
-		if order := normalizePlatformOrder(f.PlatformOrder); !slices.Equal(order, normalizePlatformOrder(a.PlatformOrder)) {
+		if order := normalizePlatformOrder(f.PlatformOrder); !slices.Equal(order, normalizePlatformOrder(a.getPlatformOrder())) {
 			p.PlatformOrder = order
 		}
 	}
@@ -426,8 +426,8 @@ func (a *App) planImport(name string, f configFile) importPlan {
 	p.DanmuChanged = after != before
 
 	if f.Danmu != nil && len(f.Danmu.Filters) > 0 {
-		seen := make(map[string]bool, len(a.DanmuFilters)+len(f.Danmu.Filters))
-		for _, w := range a.DanmuFilters {
+		seen := make(map[string]bool, len(a.getDanmuFilters())+len(f.Danmu.Filters))
+		for _, w := range a.getDanmuFilters() {
 			seen[w] = true
 		}
 		for _, w := range f.Danmu.Filters {
@@ -463,11 +463,11 @@ func (a *App) planLines(p *importPlan, before danmuAfter) (adds string, overwrit
 
 	if p.PaletteID != "" {
 		overwrites = append(overwrites, fmt.Sprintf("配色 %s → %s",
-			paletteName(a.PaletteID), paletteName(p.PaletteID)))
+			paletteName(a.getPaletteID()), paletteName(p.PaletteID)))
 	}
 	if p.ThemeMode != "" {
 		overwrites = append(overwrites, fmt.Sprintf("明暗 %s → %s",
-			themeModeName(a.ThemeMode), themeModeName(p.ThemeMode)))
+			themeModeName(a.getThemeMode()), themeModeName(p.ThemeMode)))
 	}
 	if n := len(p.Rooms); n > 0 {
 		overwrites = append(overwrites, fmt.Sprintf("%d 间房的清晰度与线路", n))
@@ -568,22 +568,22 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 		if rec.FollowedAt.IsZero() {
 			rec.FollowedAt = time.Now()
 		}
-		a.Follows = append(a.Follows, rec)
+		a.setFollows(append(a.getFollows(), rec))
 	}
 
 	for _, s := range p.Subs {
 		if s.Platform == "" {
 			s.Platform = platformLabel(s.PlatformID)
 		}
-		a.Subs = append(a.Subs, s)
+		a.setSubs(append(a.getSubs(), s))
 	}
 
 	if len(p.Watch) > 0 {
 		for _, r := range p.Watch {
-			a.WatchRooms = append(a.WatchRooms, r.streamer())
+			a.setWatchRooms(append(a.getWatchRooms(), r.streamer()))
 		}
 		// normalize 顺带兜住重复和上限，和 planImport 的截断一致。
-		a.WatchRooms = normalizeWatchRooms(a.WatchRooms)
+		a.setWatchRooms(normalizeWatchRooms(a.getWatchRooms()))
 	}
 
 	for key, v := range p.WallVolumes {
@@ -591,7 +591,7 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 		if s := a.watch.sessions[key]; s != nil {
 			s.volume = v
 			if key == a.focusKey() {
-				a.DefaultVolume = v
+				a.setDefaultVolume(v)
 				a.applyFocusAudio()
 			}
 		} else {
@@ -615,16 +615,16 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 	}
 
 	if p.PaletteID != "" {
-		a.PaletteID = p.PaletteID
+		a.setPaletteID(p.PaletteID)
 	}
 	if p.ThemeMode != "" {
-		a.ThemeMode = p.ThemeMode
+		a.setThemeMode(p.ThemeMode)
 	}
 	if p.PlatformOrder != nil {
-		a.PlatformOrder = p.PlatformOrder
+		a.setPlatformOrder(p.PlatformOrder)
 	}
 	if p.Sections != nil {
-		a.FollowsSectionOrder = p.Sections
+		a.setFollowsSectionOrder(p.Sections)
 	}
 	if p.Volume != nil {
 		// 走 setVolume：墙上正出声的那格同步成导入值，别的格保留自己的。
@@ -633,16 +633,16 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 
 	if p.DanmuChanged {
 		d := p.Danmu
-		a.DanmuOn = d.On
-		a.DanmuFont = d.Font
-		a.DanmuDur = d.Dur
-		a.DanmuArea = d.Area
-		a.DanmuOpacity = d.Opacity
-		a.DanmuColor = rgbaColor(d.Color)
-		a.DanmuStroke = rgbaColor(d.Stroke)
-		a.DanmuColorful = d.Colorful
+		a.setDanmuOn(d.On)
+		a.setDanmuFont(d.Font)
+		a.setDanmuDur(d.Dur)
+		a.setDanmuArea(d.Area)
+		a.setDanmuOpacity(d.Opacity)
+		a.setDanmuColor(rgbaColor(d.Color))
+		a.setDanmuStroke(rgbaColor(d.Stroke))
+		a.setDanmuColorful(d.Colorful)
 	}
-	a.DanmuFilters = append(a.DanmuFilters, p.Filters...)
+	a.setDanmuFilters(append(a.getDanmuFilters(), p.Filters...))
 
 	return p.summary()
 }
@@ -662,10 +662,10 @@ type configCounts struct {
 
 func (a *App) configCounts() configCounts {
 	return configCounts{
-		Follows: len(a.Follows),
-		Subs:    len(a.Subs),
-		Watch:   len(a.WatchRooms),
-		Filters: len(a.DanmuFilters),
+		Follows: len(a.getFollows()),
+		Subs:    len(a.getSubs()),
+		Watch:   len(a.getWatchRooms()),
+		Filters: len(a.getDanmuFilters()),
 	}
 }
 
@@ -673,14 +673,14 @@ func (a *App) configCounts() configCounts {
 //
 // 对话框会阻塞到用户选完，所以整段放 goroutine，结果用 win.Update 回到主线程。
 func (a *App) exportConfig() {
-	if a.SyncBusy || a.Win == nil {
+	if a.getSyncBusy() || a.Win == nil {
 		return
 	}
-	a.SyncBusy = true
-	a.SyncBusyAction = syncActExport
-	a.SyncError = ""
-	a.SyncNotice = ""
-	a.SyncPath = ""
+	a.setSyncBusy(true)
+	a.setSyncBusyAction(syncActExport)
+	a.setSyncError("")
+	a.setSyncNotice("")
+	a.setSyncPath("")
 	win := a.Win
 	payload := a.buildConfigFile()
 
@@ -706,16 +706,16 @@ func (a *App) exportConfig() {
 		}
 
 		win.Update(func() {
-			a.SyncBusy = false
-			a.SyncBusyAction = ""
+			a.setSyncBusy(false)
+			a.setSyncBusyAction("")
 			switch {
 			case err != nil:
-				a.SyncError = "导出失败：" + err.Error()
+				a.setSyncError("导出失败：" + err.Error())
 			case path == "":
 				// 用户取消，不提示
 			default:
-				a.SyncPath = path
-				a.SyncNotice = "已导出：" + filepath.Base(path)
+				a.setSyncPath(path)
+				a.setSyncNotice("已导出：" + filepath.Base(path))
 			}
 		})
 	}()
@@ -752,15 +752,15 @@ func readConfigFile(path string) ([]byte, error) {
 // 选完不直接落地：文件会覆盖主题、音量、弹幕这些本机正在用的值，先把
 // 「新增什么、覆盖什么」摆出来，用户点确认才写。
 func (a *App) pickImportFile() {
-	if a.SyncBusy || a.Win == nil {
+	if a.getSyncBusy() || a.Win == nil {
 		return
 	}
-	a.SyncBusy = true
-	a.SyncBusyAction = syncActImport
-	a.SyncError = ""
-	a.SyncNotice = ""
-	a.SyncPath = ""
-	a.SyncPlan = nil
+	a.setSyncBusy(true)
+	a.setSyncBusyAction(syncActImport)
+	a.setSyncError("")
+	a.setSyncNotice("")
+	a.setSyncPath("")
+	a.setSyncPlan(nil)
 	win := a.Win
 
 	go func() {
@@ -785,16 +785,16 @@ func (a *App) pickImportFile() {
 		}
 
 		win.Update(func() {
-			a.SyncBusy = false
-			a.SyncBusyAction = ""
+			a.setSyncBusy(false)
+			a.setSyncBusyAction("")
 			switch {
 			case err != nil:
-				a.SyncError = err.Error()
+				a.setSyncError(err.Error())
 			case len(paths) == 0:
 				// 用户取消，不提示
 			default:
 				plan := a.planImport(name, parsed)
-				a.SyncPlan = &plan
+				a.setSyncPlan(&plan)
 			}
 		})
 	}()
@@ -802,21 +802,21 @@ func (a *App) pickImportFile() {
 
 // confirmImport 把预览里列出的改动写进本机。
 func (a *App) confirmImport() {
-	plan := a.SyncPlan
-	if a.SyncBusy || plan == nil {
+	plan := a.getSyncPlan()
+	if a.getSyncBusy() || plan == nil {
 		return
 	}
-	a.SyncPlan = nil
+	a.setSyncPlan(nil)
 	a.applyImportPlan(*plan)
-	a.SyncNotice = plan.notice()
-	a.SyncCounts = a.configCounts()
+	a.setSyncNotice(plan.notice())
+	a.setSyncCounts(a.configCounts())
 	a.markDirty()
 }
 
 // cancelImport 丢掉待确认的导入，本机不动。
 func (a *App) cancelImport() {
-	a.SyncPlan = nil
-	a.SyncError = ""
+	a.setSyncPlan(nil)
+	a.setSyncError("")
 }
 
 // 弹幕参数的合法区间。导入和恢复走同一套钳制：手改过的文件能把这三个

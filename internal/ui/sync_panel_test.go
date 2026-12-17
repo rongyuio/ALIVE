@@ -17,11 +17,11 @@ func TestSyncActionsRefuseWithoutWindow(t *testing.T) {
 		t.Skip("这个 App 带着窗口，跳过")
 	}
 	a.exportDiagnostics()
-	if a.SyncBusy {
+	if a.getSyncBusy() {
 		t.Error("没有窗口时 exportDiagnostics 把 SyncBusy 立起来了：面板会永久锁死")
 	}
 	a.profileCPU()
-	if a.SyncBusy {
+	if a.getSyncBusy() {
 		t.Error("没有窗口时 profileCPU 把 SyncBusy 立起来了")
 	}
 }
@@ -50,9 +50,9 @@ func TestProfileStopLabelCountsDownInWallClock(t *testing.T) {
 	// 先把 Tester 的帧钟推一小时再画：Tester 的钟和挂钟不是一回事，这正是
 	// 原来那个 bug 的现场——用 c.Now() 时 left 被夹到 0，按钮恒显示「0s」。
 	a := newApp()
-	a.SyncBusy = true
-	a.SyncBusyAction = syncActProfile
-	a.ProfStarted = time.Now()
+	a.setSyncBusy(true)
+	a.setSyncBusyAction(syncActProfile)
+	a.setProfStarted(time.Now())
 	tt := ui.NewTester(func() {
 		a.syncButton(syncActProfile, iconActivity, "30 秒性能剖析", false, func() {}, func() {})
 	}, 400, 120)

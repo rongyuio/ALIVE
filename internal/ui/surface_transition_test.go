@@ -23,8 +23,8 @@ func TestIslandNeverCarriesTransition(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 
@@ -69,8 +69,8 @@ func TestIslandShowsActivityOnPlayerPage(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 
@@ -115,8 +115,8 @@ func TestIslandTapCollapsesOnPlayerPage(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 	a.playerReturnRoute, a.playerReturnSection = routeHome, 0
@@ -142,17 +142,17 @@ func TestEnterPlayerIsAHardCut(t *testing.T) {
 		name string
 		set  func(a *App)
 	}{
-		{"首页卡片", func(a *App) { a.Streamers = []Streamer{room} }},
+		{"首页卡片", func(a *App) { a.setStreamers([]Streamer{room}) }},
 		{"观测墙墙格", func(a *App) {
-			a.WatchRooms = []Streamer{room}
-			a.FollowsSection = followsSectionWatch
+			a.setWatchRooms([]Streamer{room})
+			a.setFollowsSection(followsSectionWatch)
 		}},
 		{"岛", func(a *App) {}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := newApp()
-			a.Platform = room.Platform
+			a.setPlatform(room.Platform)
 			c.set(a)
 			a.focus = &roomSession{key: key, room: room, loading: true}
 			a.Router = ui.NewRouter(routeHome)
@@ -189,8 +189,8 @@ func TestLeavePlayerIsAHardCut(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 	a.playerReturnRoute, a.playerReturnSection = routeHome, 0

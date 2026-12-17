@@ -3,116 +3,92 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// 投影层：把普通字段每帧读成一份可比较的值写进信号。
+// 投影层：把还不能直接观察的外部状态读成一份可比较的值写进信号。
 //
-// 1.0 的视图只建一次，而应用的状态大多住在普通字段上——选中的是哪一格、
-// 分区树是哪一棵、墙上现在有哪些房间。这些字段的写口遍布处理函数、后台回包
-// 和测试，不可能全部改成信号；可界面必须跟着它们走。
-//
-// 做法是：字段仍是唯一真相，每帧把它读成一个可比较的值写进信号，界面绑那个
-// 信号。同值不广播，所以一帧的成本是一次结构体比较；字段一变，下一帧的信号
-// 就把它带到界面上。
-//
-// 这和 openflag.go 的「字段 ↔ 信号门面」是同一件事，只是那份管单个开关、
-// 这份管每帧算的一整组。
+// 选中项、岛、播放器舞台、墙会话、登录对象这些来源要么是引擎/会话句柄，
+// 要么是每帧才变的外部状态，没有字段版本信号可跟，所以保留每帧投影。
+// 纯 App 状态（开关、筛选、列表、选择项）已经全部是信号，不要往这里加。
+// 迁一个域就删一轮这里的格子，不要再添加新的字段投影。
 
-// uiSel 是「哪一格被选中」这一组事实的投影。
+// wallSel 是观测墙选中态的投影。
 //
-// 选中项分散在六个字段里（顶栏 tab、一级分区、二级分区、关注页分区、关注页
-// 平台筛选、订阅 chip、同步页签），而滑块要跟、字色要跟、字重要跟、垫在下面的
-// hover 底也要跟着收场。一次 Set 里带上全部字段，读它的样式闭包在任一项变化
-// 时重算。
-type uiSel struct {
-	tab      string
-	group    int
-	category int
-	section  int
-	follows  string
-	sub      int
-	sync     string
-	// catHit 是分区搜索浮层里键盘 ↑↓ 选中的那一条。它不是「哪一格被选中」
-	// 那种持久选择，但同样只写、一次读，浮层建好之后不会自己重算。
-	catHit int
+// 墙格是否在出声、各格是否在播放依赖焦点与墙会话这些外部状态，仍每帧
+// 核对一次，值变了才 Set。纯 App 状态不在这里。
+type wallSel struct {
+	// wallActive 是墙上正在出声那一格的身份（wallActiveKey）。格子的绿点与
+	// AccessSelected 跟着它走，切焦点不重建整面墙。
+	wallActive string
+	// wallPlaying 是墙上各格播放态的指纹：底栏播放 / 暂停按钮跟着它换图标。
+	wallPlaying uint64
 }
 
 // currentSel 读一遍选中项。
-func (a *App) currentSel() uiSel {
-	return uiSel{
-		tab:      a.activeTab(),
-		group:    a.GroupIndex,
-		category: a.CategoryIndex,
-		section:  a.FollowsSection,
-		follows:  a.FollowsPlatform,
-		sub:      a.SubIndex,
-		sync:     a.SyncTab,
-		catHit:   a.CategoryHit,
+func (a *App) currentSel() wallSel {
+	// 会话状态一变，墙上的播放标记与画面归属都可能跟着变：订阅会话代次
+	// 让 Memo 在 pollWatchSessions 换代时重算，而不是每帧写一次信号。
+	_ = a.ensureWatchSessVer().Get()
+	return wallSel{
+		wallActive:  a.wallActiveKey(),
+		wallPlaying: a.wallPlayingSig(),
 	}
 }
 
-// ensureSel 是选中项那份投影。
-func (a *App) ensureSel() *ui.Signal[uiSel] {
-	if a.selSig == nil {
-		a.selSig = ui.NewSignal(a.currentSel())
+// wallPlayingSig 是墙上各格播放态的指纹（按墙上的房间顺序取，不扫 map）。
+func (a *App) wallPlayingSig() uint64 {
+	h := uint64(14695981039346656037)
+	for _, r := range a.getWatchRooms() {
+		key := watchKey(r)
+		h = fnvStr(h, key)
+		if s := a.watch.sessions[key]; s != nil && s.player != nil && s.player.Playing() {
+			h = fnvStr(h, "play")
+		} else {
+			h = fnvStr(h, "stop")
+		}
 	}
-	return a.selSig
+	return h
+}
+
+// subsSig 是订阅集合的指纹：平台、分组、分区名、分区 id。
+func subsSig(subs []Subscription) uint64 {
+	h := fnvInt(uint64(14695981039346656037), len(subs))
+	for _, s := range subs {
+		h = fnvStr(h, s.PlatformID)
+		h = fnvStr(h, s.Group)
+		h = fnvStr(h, s.Name)
+		h = fnvStr(h, s.CategoryID)
+	}
+	return h
+}
+
+// ensureSel 是选中项那份投影。
+func (a *App) ensureSel() *ui.Signal[wallSel] {
+	if a.wallSelSig == nil {
+		a.wallSelSig = ui.NewSignal(a.currentSel())
+	}
+	return a.wallSelSig
 }
 
 // publishSel 把这一帧的选中项写进投影，由 tickShell 每帧调一次。
 func (a *App) publishSel() { a.ensureSel().Set(a.currentSel()) }
 
-// ensureCatVer 是分区树的代次：换一棵树就是一整代。
-func (a *App) ensureCatVer() *ui.Signal[int64] {
-	if a.catVer == nil {
-		a.catVer = ui.NewSignal(int64(0))
-	}
-	return a.catVer
-}
-
-// bumpCategories 是一棵分区树变了的通知口。
-//
-// 只在信号已经建出来时写：applyLiveGroups 会在建视图的路径上跑，那里写一枚
-// 还没人读的信号是白写，而且会把「建视图期写信号」的告警引出来。
-func (a *App) bumpCategories() {
-	if a.catVer != nil {
-		a.catVer.Update(func(v int64) int64 { return v + 1 })
-	}
-}
-
-// catTreeSig 是当前二级分区表的指纹，给 pollCategoryTree 比对用。
-//
-// 用 FNV 而不是 strings.Join：这条每帧跑一次，拼接每帧都要分配几百字节。
-// 碰撞的后果只是「换了树而没重建」的那一格旧到下一次变化为止，值得。
-func catTreeSig(cats []string) uint64 {
+// catTreeVer 是分区树（一级分组名 + 每组的二级分区）的指纹。读 getGroups
+// 信号，键函数里调它随写随变。
+func (a *App) catTreeVer() int64 {
 	h := uint64(14695981039346656037)
-	for _, c := range cats {
-		for i := 0; i < len(c); i++ {
-			h ^= uint64(c[i])
-			h *= 1099511628211
+	for _, g := range a.getGroups() {
+		h = fnvStr(h, g.Name)
+		for _, c := range g.Categories {
+			h = fnvStr(h, c)
 		}
-		h ^= 0xff
-		h *= 1099511628211
+		h = fnvStr(h, "|")
 	}
-	return h ^ uint64(len(cats))<<40
-}
-
-// pollCategoryTree 核对手上这棵分区树还是不是上次那一棵。
-//
-// 树的正规写口（后台回包、切平台、导入）都走 bumpCategories；这条对付的是
-// 直接写字段的那条路——测试，以及任何在别处就地改切片的地方。它只比指纹，
-// 变了才换代，所以每帧跑一次也只是一次哈希。
-func (a *App) pollCategoryTree() {
-	cats := a.currentCategories()
-	sig := catTreeSig(cats)
-	if sig == a.catTreeSig {
-		return
-	}
-	a.catTreeSig = sig
-	a.bumpCategories()
+	return int64(h)
 }
 
 // ensureIslandOpen 是岛形态（activityKey 非空）的可观察版本。
@@ -126,6 +102,37 @@ func (a *App) ensureIslandOpen() *ui.Signal[bool] {
 	return a.islandOpenSig
 }
 
+// islandNow 是岛内容此刻读到的那一份普通字段的投影：这一路是谁、在不在
+// 播放页、墙上有没有在响。
+//
+// islandBody 建出来的子树只建一次，建的时候就把这三样捕获进闭包；键里
+// 没有它，换台或收起播放页之后岛还画着上一间（标题、头像、收藏星、热区
+// 和 X 的文案全是旧的，星标点的也还是上一间的关注）。
+type islandNow struct {
+	room       Streamer
+	onPlayer   bool
+	wallActive bool
+}
+
+func (a *App) islandNowOf() islandNow {
+	return islandNow{
+		room:       a.current(),
+		onPlayer:   a.routePath() == routePlayer,
+		wallActive: a.wallActiveKey() != "",
+	}
+}
+
+// ensureIslandNow 是上面那份投影的信号，第一次在视图里拿到时按当前值初始化。
+func (a *App) ensureIslandNow() *ui.Signal[islandNow] {
+	if a.islandNowSig == nil {
+		a.islandNowSig = ui.NewSignal(a.islandNowOf())
+	}
+	return a.islandNowSig
+}
+
+// publishIslandNow 每帧核对一次，由 tickShell 调。
+func (a *App) publishIslandNow() { a.ensureIslandNow().Set(a.islandNowOf()) }
+
 // ensureIslandClock 是岛显示的那一刻，纳秒精度。
 //
 // 秒级不够：翻牌那 160ms 里每秒要采四格，进度按 sub-second 算。仍是一枚
@@ -137,19 +144,11 @@ func (a *App) ensureIslandClock(now time.Time) *ui.Signal[int64] {
 	return a.islandClockSig
 }
 
-// ensureWatchVer 是观测墙房间表的代次。
-func (a *App) ensureWatchVer() *ui.Signal[int64] {
-	if a.watchVer == nil {
-		a.watchVer = ui.NewSignal(int64(0))
-	}
-	return a.watchVer
+// watchVerNow 是观测墙房间表的指纹（读 getWatchRooms 信号）。
+func (a *App) watchVerNow() int64 {
+	return int64(fnvStr(14695981039346656037, watchRoomsSig(a.getWatchRooms())))
 }
 
-// watchRoomsSig 是墙上房间表的指纹：身份与顺序。
-//
-// 写口太多（加入、移出、拖拽换位、导入、平台回包补元数据），一处一处去
-// 通知迟早漏一条；这里每帧比一次指纹，变了才换代。最多十二间，成本是
-// 十二次字符串比较。
 func watchRoomsSig(rooms []Streamer) string {
 	var b []byte
 	for _, r := range rooms {
@@ -157,31 +156,6 @@ func watchRoomsSig(rooms []Streamer) string {
 		b = append(b, 0)
 	}
 	return string(b)
-}
-
-// pollWatchRooms 核对墙上房间表还是不是上次那一份，变了就换代。
-func (a *App) pollWatchRooms() {
-	sig := watchRoomsSig(a.WatchRooms)
-	if sig == a.watchRoomsKey {
-		return
-	}
-	a.watchRoomsKey = sig
-	if a.watchVer != nil {
-		a.watchVer.Update(func(v int64) int64 { return v + 1 })
-	}
-}
-
-// syncCategoryQuery 把「只写了字段」的搜索词搬进信号。
-//
-// 输入框那一向由 categorySearch 里的 Watch 当场对齐（信号 → 字段）；这里补
-// 另一向——字段被直接写了（Esc 清词、选中一条结果、测试），而信号还停在旧值。
-func (a *App) syncCategoryQuery() {
-	if a.catQuerySig == nil {
-		return
-	}
-	if a.catQuerySig.Peek() != a.CategoryQuery {
-		a.catQuerySig.Set(a.CategoryQuery)
-	}
 }
 
 // shellKey 是外壳这一整棵树的身份：系统要的辅助设置。
@@ -217,6 +191,16 @@ func (a *App) ensureShellKey() *ui.Signal[shellKey] {
 	return a.shellKeySig
 }
 
+// ensureWinMaximized 是窗口最大化状态的可观察版本：顶栏那枚最大化 / 还原
+// 按钮的图标与文案跟着它换。初值只在第一次要它时读一次窗口；之后由
+// BindWindow 挂的 OnMaximize / OnUnmaximize 事件写，不再每帧问系统。
+func (a *App) ensureWinMaximized() *ui.Signal[bool] {
+	if a.winMaxSig == nil {
+		a.winMaxSig = ui.NewSignal(windowMaximized(a.Win))
+	}
+	return a.winMaxSig
+}
+
 // publishShellKey 每帧核对一次外壳的身份，由 tickShell 调。
 func (a *App) publishShellKey() {
 	sig := a.ensureShellKey()
@@ -230,23 +214,8 @@ func (a *App) publishShellKey() {
 // 浮层内容是「打开那一刻建一次」的，而结果是**晚到**的（防抖 220ms 加一次
 // 网络往返）：没有这一代，用户输入完只会停在「0 条 / 未找到结果」上，直到
 // 关掉再开一次才看见结果。
-type searchViewKey struct {
-	err     string
-	loading bool
-	n       int
-	sig     uint64 // 命中项身份（房间号）的指纹
-	hit     int
-}
-
-// ensureSearchKey 是搜索浮层内容的那枚换代信号。
-func (a *App) ensureSearchKey() *ui.Signal[searchViewKey] {
-	if a.searchViewSig == nil {
-		a.searchViewSig = ui.NewSignal(ui.Untrack(a.searchViewKeyNow))
-	}
-	return a.searchViewSig
-}
-
-// searchViewKeyNow 读一遍当前搜索结果的样子。
+// searchViewKeyNow 是搜索结果的样子：读的全是 getSearch*() 信号，键函数里
+// 调它就自动订阅。
 func (a *App) searchViewKeyNow() searchViewKey {
 	hits := a.searchHits()
 	h := uint64(14695981039346656037)
@@ -258,15 +227,15 @@ func (a *App) searchViewKeyNow() searchViewKey {
 		h ^= 0xff
 		h *= 1099511628211
 	}
-	return searchViewKey{err: a.SearchErr, loading: a.SearchLoading, n: len(hits), sig: h, hit: a.SearchHit}
+	// hit 不进键：键盘 ↑↓ 只换高亮，整块结果（含滚动位置）不该重画。
+	return searchViewKey{err: a.getSearchErr(), loading: a.getSearchLoading(), n: len(hits), sig: h}
 }
 
-// publishSearchView 每帧核对一次搜索结果的样子，由 tickShell 调。
-func (a *App) publishSearchView() {
-	sig := a.ensureSearchKey()
-	if k := a.searchViewKeyNow(); sig.Peek() != k {
-		sig.Set(k)
-	}
+type searchViewKey struct {
+	err     string
+	loading bool
+	n       int
+	sig     uint64 // 命中项身份（房间号）的指纹
 }
 
 // authViewKey 是一个平台登录态的一份摘要：按钮头像、面板里的二维码与文案
@@ -274,6 +243,43 @@ func (a *App) publishSearchView() {
 //
 // 扫码是异步的：面板打开时还没有码，码过一会儿才到；扫完还要等轮询确认。
 // 内容建一次的话，用户看到的是永恒的「正在获取二维码…」。
+// authViewKeyNow 是一个平台登录态的一份摘要：登录态住在 live 的 auth
+// 对象里（异步变），没有字段版本信号可跟，所以它仍走每帧投影。
+func (a *App) authViewKeyNow() authViewKey {
+	// platform 取「这一屏属于哪家」，不取 auth 自报的平台：没有登录能力的
+	// 平台（抖音）auth 为 nil，但键仍要跟着平台走，切到它时按钮才撤得掉；
+	// 播放页换台也要让键换代，否则账号入口还挂着上一家的号。
+	platform := a.viewPlatform()
+	auth := authFor(platform)
+	if auth == nil {
+		return authViewKey{platform: platform}
+	}
+	st := auth.Auth()
+	return authViewKey{
+		platform: platform,
+		loggedIn: st.LoggedIn,
+		name:     st.Name,
+		avatar:   st.Avatar,
+		qrSeq:    st.QRSeq,
+		status:   st.Status,
+		err:      st.Err,
+	}
+}
+
+func (a *App) ensureAuthViewKey() *ui.Signal[authViewKey] {
+	if a.authViewSig == nil {
+		a.authViewSig = ui.NewSignal(a.authViewKeyNow())
+	}
+	return a.authViewSig
+}
+
+func (a *App) publishAuthView() {
+	sig := a.ensureAuthViewKey()
+	if k := a.authViewKeyNow(); sig.Peek() != k {
+		sig.Set(k)
+	}
+}
+
 type authViewKey struct {
 	platform string
 	loggedIn bool
@@ -284,45 +290,6 @@ type authViewKey struct {
 	err      string
 }
 
-// ensureAuthViewKey 是登录态的那枚换代信号。
-func (a *App) ensureAuthViewKey() *ui.Signal[authViewKey] {
-	if a.authViewSig == nil {
-		a.authViewSig = ui.NewSignal(ui.Untrack(a.authViewKeyNow))
-	}
-	return a.authViewSig
-}
-
-// authViewKeyNow 读一遍当前平台的登录态；没有登录能力的平台给零值。
-func (a *App) authViewKeyNow() authViewKey {
-	auth := a.currentAuth()
-	if auth == nil {
-		return authViewKey{}
-	}
-	st := auth.Auth()
-	return authViewKey{
-		platform: string(st.Platform),
-		loggedIn: st.LoggedIn,
-		name:     st.Name,
-		avatar:   st.Avatar,
-		qrSeq:    st.QRSeq,
-		status:   st.Status,
-		err:      st.Err,
-	}
-}
-
-// publishAuthView 每帧核对一次登录态的样子，由 tickShell 调。
-func (a *App) publishAuthView() {
-	sig := a.ensureAuthViewKey()
-	if k := a.authViewKeyNow(); sig.Peek() != k {
-		sig.Set(k)
-	}
-}
-
-// syncViewKey 是数据同步面板内容的一份摘要。
-//
-// 面板是模态，内容在打开那一刻建一次；可它显示的东西几乎全是**之后**才到
-// 的：切页签、选完文件才有的导入预览、剖析跑完才有的指标、上一次动作的
-// 结果。没有这一代，用户点「诊断」页签看到的还是导出页的内容。
 type syncViewKey struct {
 	tab       string
 	counts    configCounts
@@ -381,32 +348,16 @@ func diagSig(groups []diagGroup, empty bool) uint64 {
 // syncViewKeyNow 读一遍同步面板当前的样子。
 func (a *App) syncViewKeyNow() syncViewKey {
 	return syncViewKey{
-		tab:       a.SyncTab,
-		counts:    a.SyncCounts,
-		plan:      importPlanSig(a.SyncPlan),
-		busy:      a.SyncBusy,
-		action:    a.SyncBusyAction,
-		notice:    a.SyncNotice,
-		err:       a.SyncError,
-		path:      a.SyncPath,
-		diag:      diagSig(a.DiagGroups, a.DiagEmpty),
-		diagEmpty: a.DiagEmpty,
-	}
-}
-
-// ensureSyncView 是同步面板内容的那枚换代信号。
-func (a *App) ensureSyncView() *ui.Signal[syncViewKey] {
-	if a.syncViewSig == nil {
-		a.syncViewSig = ui.NewSignal(ui.Untrack(a.syncViewKeyNow))
-	}
-	return a.syncViewSig
-}
-
-// publishSyncView 每帧核对一次同步面板的样子，由 tickShell 调。
-func (a *App) publishSyncView() {
-	sig := a.ensureSyncView()
-	if k := a.syncViewKeyNow(); sig.Peek() != k {
-		sig.Set(k)
+		tab:       a.getSyncTab(),
+		counts:    a.getSyncCounts(),
+		plan:      importPlanSig(a.getSyncPlan()),
+		busy:      a.getSyncBusy(),
+		action:    a.getSyncBusyAction(),
+		notice:    a.getSyncNotice(),
+		err:       a.getSyncError(),
+		path:      a.getSyncPath(),
+		diag:      diagSig(a.getDiagGroups(), a.getDiagEmpty()),
+		diagEmpty: a.getDiagEmpty(),
 	}
 }
 
@@ -424,7 +375,7 @@ func (a *App) ensureProfSecs() *ui.Signal[int64] {
 
 // publishProfSecs 在剖析期间每秒推一次秒数，由 tickShell 调。
 func (a *App) publishProfSecs() {
-	if !a.SyncBusy || a.SyncBusyAction != syncActProfile {
+	if !a.getSyncBusy() || a.getSyncBusyAction() != syncActProfile {
 		return
 	}
 	sec := time.Now().Unix()
@@ -441,13 +392,13 @@ func (a *App) publishProfSecs() {
 // 就再也不算了，滑条会永远停在进墙那一刻的位置。
 func (a *App) tileVolumesSig() uint64 {
 	h := uint64(14695981039346656037)
-	for _, r := range a.WatchRooms {
+	for _, r := range a.getWatchRooms() {
 		key := watchKey(r)
 		h = fnvStr(h, key)
 		h ^= uint64(math.Float32bits(a.watchVolume(key)))
 		h *= 1099511628211
 	}
-	return h ^ uint64(len(a.WatchRooms))<<40
+	return h ^ uint64(len(a.getWatchRooms()))<<40
 }
 
 // ensureWatchVolumes 是墙上音量表的代次，由 tickShell 每帧核对。
@@ -456,6 +407,65 @@ func (a *App) ensureWatchVolumes() *ui.Signal[int64] {
 		a.watchVolSig = ui.NewSignal(int64(0))
 	}
 	return a.watchVolSig
+}
+
+// wallSessState 是一格墙上会话里界面建好之后还会变的那几样。
+//
+// 墙格只建一次（见 watchWall 的身份），会话却是在它建好之后由 watchShow
+// 开出来的：引擎指针、加载/失败/未开播/重连/缓冲这些普通字段变了，播放器
+// 元素、封面遮罩、状态提示都得跟着换。它们全是可比的值，逐格存一份，变了
+// 才换代。
+type wallSessState struct {
+	key                   string
+	owner                 videoOwner
+	sess                  *roomSession
+	player                *ui.VideoPlayer
+	playing               bool
+	loading, offline      bool
+	reconnecting, stalled bool
+	err                   string
+}
+
+// wallSessStates 读出墙上每一格现在的会话状态（按墙上房间顺序）。
+func (a *App) wallSessStates() []wallSessState {
+	out := make([]wallSessState, len(a.getWatchRooms()))
+	for i, r := range a.getWatchRooms() {
+		key := watchKey(r)
+		out[i].key = key
+		// 画面归谁画随路由/焦点/全尺寸变，格子的画面层键靠这份状态换代才会
+		// 重算：不回墙时它停在离开前算好的「不归格子」，回来画面就永远丢了。
+		out[i].owner = a.videoOwnerOf(key)
+		s := a.watch.sessions[key]
+		if s == nil {
+			continue
+		}
+		out[i] = wallSessState{
+			key: key, owner: out[i].owner, sess: s, player: s.player,
+			playing: s.player != nil && s.player.Playing(),
+			loading: s.loading, offline: s.offline,
+			reconnecting: s.reconnecting, stalled: s.stalled,
+			err: s.err,
+		}
+	}
+	return out
+}
+
+// ensureWatchSessVer 是墙上会话状态的代次。
+func (a *App) ensureWatchSessVer() *ui.Signal[int64] {
+	if a.watchSessSig == nil {
+		a.watchSessSig = ui.NewSignal(int64(0))
+	}
+	return a.watchSessSig
+}
+
+// pollWatchSessions 核对墙上各格会话状态，变了才换代。
+func (a *App) pollWatchSessions() {
+	st := a.wallSessStates()
+	if slices.Equal(st, a.watchSessState) {
+		return
+	}
+	a.watchSessState = st
+	a.ensureWatchSessVer().Update(func(v int64) int64 { return v + 1 })
 }
 
 // pollWatchVolumes 每帧核一次音量表，变了才换代。最多十二格，一次哈希。
@@ -479,10 +489,19 @@ func (a *App) routePath() string {
 	return ui.Untrack(a.Router.Path)
 }
 
+// trackedRoute 同 routePath，但读 Router 自己的信号：在 binding / Dynamic
+// 里调用时会订阅路由变化，activeTab 这类「走到别页就要重算」的地方用它。
+func (a *App) trackedRoute() string {
+	if a.Router == nil {
+		return ""
+	}
+	return a.Router.Path()
+}
+
 // ---------------------------------------------------------------- 内容列表
 
 // listState 是一份列表此刻处在哪一档：在取首屏、在补页、还有没有下一页、
-// 错在哪。四样都是界面要跟着走的，且都住在普通字段上。
+// 错在哪。四样都从对应信号现算。
 type listState struct {
 	loading     bool
 	loadingMore bool
@@ -511,33 +530,17 @@ func (f feedState) of(source gridSource) listState {
 func (a *App) feedStateNow() feedState {
 	return feedState{
 		home: listState{
-			loading:     a.ListLoading,
-			loadingMore: a.ListLoadingMore,
-			hasMore:     a.ListHasMore,
-			err:         a.ErrText,
+			loading:     a.getListLoading(),
+			loadingMore: a.getListLoadingMore(),
+			hasMore:     a.getListHasMore(),
+			err:         a.getErrText(),
 		},
 		sub: listState{
-			loading:     a.SubLoading,
-			loadingMore: a.SubLoadingMore,
-			hasMore:     a.SubHasMore,
-			err:         a.SubErr,
+			loading:     a.getSubLoading(),
+			loadingMore: a.getSubLoadingMore(),
+			hasMore:     a.getSubHasMore(),
+			err:         a.getSubErr(),
 		},
-	}
-}
-
-// ensureFeedState 是两份列表状态的那枚投影。
-func (a *App) ensureFeedState() *ui.Signal[feedState] {
-	if a.feedStateSig == nil {
-		a.feedStateSig = ui.NewSignal(a.feedStateNow())
-	}
-	return a.feedStateSig
-}
-
-// publishFeedState 每帧核对一次列表状态，由 tickShell 调。
-func (a *App) publishFeedState() {
-	sig := a.ensureFeedState()
-	if now := a.feedStateNow(); sig.Peek() != now {
-		sig.Set(now)
 	}
 }
 
@@ -584,24 +587,23 @@ func followsSig(h uint64, recs []FollowRecord) uint64 {
 // listSigNow 是「屏幕上这份内容列表」的指纹。
 //
 // 三份列表（首页房间、订阅房间、关注主播）加上决定「筛哪一份」的那几个
-// 普通字段一起卷进来：切平台、换一二级分区、换订阅 chip、换关注筛选或
-// 搜索词，都算换了一份内容。写口太多（首屏回包、补页、缓存命中、关注
-// 回包、导入），一处一处去通知迟早漏一条；这里每帧比一次指纹，变了才换代。
+// 状态信号一起卷成一份指纹：切平台、换一二级分区、换订阅 chip、换关注
+// 筛选或搜索词，都算换了一份内容。键函数消费这份指纹就能自动订阅。
 func (a *App) listSigNow() uint64 {
-	h := fnvStr(14695981039346656037, a.Platform)
+	h := fnvStr(14695981039346656037, a.getPlatform())
 	h = fnvStr(h, a.currentCategory())
-	h = fnvStr(h, a.FollowsPlatform)
-	h = fnvStr(h, a.FollowsQuery)
-	h = fnvInt(h, a.GroupIndex)
-	h = fnvInt(h, a.CategoryIndex)
-	h = fnvInt(h, a.SubIndex)
-	for _, id := range a.PlatformOrder {
+	h = fnvStr(h, a.getFollowsPlatform())
+	h = fnvStr(h, a.getFollowsQuery())
+	h = fnvInt(h, a.getGroupIndex())
+	h = fnvInt(h, a.getCategoryIndex())
+	h = fnvInt(h, a.getSubIndex())
+	for _, id := range a.getPlatformOrder() {
 		h = fnvStr(h, id)
 	}
-	h = roomsSig(h, a.Streamers)
-	h = roomsSig(h, a.Rooms)
-	h = roomsSig(h, a.SubRooms)
-	return followsSig(h, a.Follows)
+	h = roomsSig(h, a.getStreamers())
+	h = roomsSig(h, a.getRooms())
+	h = roomsSig(h, a.getSubRooms())
+	return followsSig(h, a.getFollows())
 }
 
 // listSeqNow 是处理函数显式换代的那一份：navFlip 数出来的两次代次。
@@ -609,31 +611,19 @@ func (a *App) listSigNow() uint64 {
 // 有些换代数据本身看不出来——点已选中的分区是空操作，但点新分区时列表
 // 还没回来，此刻两份 Rooms 可能一模一样。这两枚计数器就是那一路的显式
 // 信号，和指纹并在一起算。
-func (a *App) listSeqNow() [2]int { return [2]int{a.navSeq, a.followsSeq} }
+func (a *App) listSeqNow() [2]int { return [2]int{a.getNavSeq(), a.getFollowsSeq()} }
 
-// ensureListVer 是内容列表的代次：一份新列表就 +1。
-func (a *App) ensureListVer() *ui.Signal[int64] {
-	if a.listVer == nil {
-		a.listVer = ui.NewSignal(int64(0))
-	}
-	return a.listVer
-}
-
-// pollListVer 每帧核一次内容列表，变了才换代。由 tickShell 调。
-func (a *App) pollListVer() {
-	sig, seq := a.listSigNow(), a.listSeqNow()
-	if sig == a.listKey && seq == a.listSeq {
-		return
-	}
-	a.listKey, a.listSeq = sig, seq
-	a.ensureListVer().Update(func(v int64) int64 { return v + 1 })
+// listVerNow 是内容列表的代次指纹（由状态信号的 getter 算出，
+// 键函数里调它就自动订阅）。
+func (a *App) listVerNow() int64 {
+	seq := a.listSeqNow()
+	return int64(a.listSigNow() ^ uint64(seq[0])<<32 ^ uint64(seq[1])<<48)
 }
 
 // followRefresh 是关注刷新按钮这一刻的样子：在不在刷、刷到第几条。
 //
-// 三样都是普通字段，写口在 refreshFollows 的 worker 回包与收尾上。按钮只建
-// 一次，读普通字段就永远停在空闲态：点了刷新没有任何反馈，圆环一格也不走，
-// 图标也不转。
+// 三样都是信号，写口在 refreshFollows 的 worker 回包与收尾上。按钮只建
+// 一次，读信号才会跟着走：点了刷新有反馈，圆环会走，图标也会转。
 type followRefresh struct {
 	busy  bool
 	done  int
@@ -661,21 +651,5 @@ func (f followRefresh) label() string {
 
 // followRefreshNow 读一遍刷新按钮的状态。
 func (a *App) followRefreshNow() followRefresh {
-	return followRefresh{busy: a.followsBusy, done: a.followRefreshDone, total: a.followRefreshTotal}
-}
-
-// ensureFollowRefresh 是刷新按钮状态的那枚投影。
-func (a *App) ensureFollowRefresh() *ui.Signal[followRefresh] {
-	if a.followRefSig == nil {
-		a.followRefSig = ui.NewSignal(a.followRefreshNow())
-	}
-	return a.followRefSig
-}
-
-// publishFollowRefresh 每帧核对一次，由 tickShell 调。
-func (a *App) publishFollowRefresh() {
-	sig := a.ensureFollowRefresh()
-	if now := a.followRefreshNow(); sig.Peek() != now {
-		sig.Set(now)
-	}
+	return followRefresh{busy: a.getfollowsBusy(), done: a.getfollowRefreshDone(), total: a.getfollowRefreshTotal()}
 }

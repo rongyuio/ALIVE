@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -26,21 +27,21 @@ func (a *App) danmuFilterButton() {
 		Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer)).
 		Label("弹幕屏蔽")
+	btn.Style(s.Dynamic(func() s.Attr {
+		if open.Get() {
+			return s.TextColor(colorNow(theme.Accent))
+		}
+		return s.Of(s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade())
+	}))
 	btn.OnClick(func() { a.danmuFilterFlag().Toggle() })
 	btn.Children(func() {
-		// 面板开着时图标是强调色，和别的控制条按钮同一套语言。
-		// 面板开着时图标是强调色：色值交给函数，跟着开关走。
-		ink := s.TextColor(func() s.Color {
-			if open.Get() {
-				return colorNow(theme.Accent)
-			}
-			return playerIcon
-		})
+		// 面板开着时图标是强调色，和别的控制条按钮同一套语言；关着时
+		// 颜色从按钮继承，hover 整个 30×30 热区都会提亮。
 		box := ui.Box().Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 		box.Children(func() {
-			ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize), ink)
+			ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 			ui.Icon(iconDanmuBadgeFilter).
-				Style(s.Width(danmuTVSize), s.Height(danmuTVSize), ink, s.Position(s.Absolute), s.Top(0), s.Left(0))
+				Style(s.Width(danmuTVSize), s.Height(danmuTVSize), s.Position(s.Absolute), s.Top(0), s.Left(0))
 		})
 	})
 
@@ -54,21 +55,40 @@ func (a *App) danmuFilterButton() {
 				a.danmuFilterHeader()
 				// 输入框与已加的词语合成一个标签输入：回车 / 逗号 / 失焦提交，
 				// 点药丸上的叉删除，去重忽略大小写。词多时在面板里滚。
+				if a.danmuFilterScroll == nil {
+					a.danmuFilterScroll = ui.NewScrollState()
+				}
 				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(danmuFilterMaxH)).
-					TrackScroll(&a.danmuFilterScroll).Children(func() {
-					tag := danmuTagInput(&a.DanmuFilters, "弹幕屏蔽词", "输入关键词，回车添加", a.markDirty)
-					tag.Style(s.Background(theme.MediaRow)).Style(s.BorderWidth(1), s.BorderColor(theme.MediaRowLine))
+					TrackScroll(a.danmuFilterScroll).Children(func() {
+					danmuTagInput(a.ensureDanmuFilters(), "弹幕屏蔽词", "输入关键词，回车添加", func() {
+						a.markDirty()
+						a.bumpDanmuFilterVer()
+					})
 				})
 			})
 		})
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 10})
 }
 
+func (a *App) ensureDanmuFilterVer() *ui.Signal[int] {
+	if a.danmuFilterVer == nil {
+		a.danmuFilterVer = ui.NewSignal(0)
+	}
+	return a.danmuFilterVer
+}
+
+func (a *App) bumpDanmuFilterVer() {
+	a.ensureDanmuFilterVer().Update(func(v int) int { return v + 1 })
+}
+
 func (a *App) danmuFilterHeader() {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.Text("屏蔽词").Style(s.FontSize(theme.TextXS), s.FontWeight(600), s.TextColor(theme.MediaText), s.Grow(1))
-		ui.Textf("%d 个", len(a.DanmuFilters)).
-			Style(s.FontSize(theme.Text2XS), s.TextColor(theme.Accent))
+		// 计数盯词表版本号：面板建一次，词表在标签输入里增删后这里要跟着变。
+		ui.Text(func() string {
+			_ = a.ensureDanmuFilterVer().Get()
+			return fmt.Sprintf("%d 个", len(a.getDanmuFilters()))
+		}).Style(s.FontSize(theme.Text2XS), s.TextColor(theme.Accent))
 	})
 }
 
@@ -77,11 +97,11 @@ func (a *App) danmuFilterHeader() {
 // 命中就整条丢：既不上屏也不进右侧历史——只挡画面、面板里照常滚动，
 // 等于没过滤。
 func (a *App) danmuBlocked(text string) bool {
-	if len(a.DanmuFilters) == 0 || text == "" {
+	if len(a.getDanmuFilters()) == 0 || text == "" {
 		return false
 	}
 	low := strings.ToLower(text)
-	for _, word := range a.DanmuFilters {
+	for _, word := range a.getDanmuFilters() {
 		if word == "" {
 			continue
 		}

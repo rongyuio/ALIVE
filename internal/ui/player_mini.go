@@ -53,7 +53,7 @@ func (a *App) togglePip() {
 	}
 	// 主窗口要是正全屏着，先退出来：隐藏一个全屏窗口，恢复时的窗口状态不可预期
 	if a.Win != nil {
-		a.WinFull = false
+		a.setWinFull(false)
 		if windowFullScreen(a.Win) {
 			windowSetFullScreen(a.Win, false)
 		}
@@ -207,6 +207,7 @@ func (a *App) MiniPlayer() {
 func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
 	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	btn.Style(hoverFill(theme.MediaHair))
+	btn.Group()
 	btn.OnClick(func() {
 		on()
 	})
@@ -273,34 +274,38 @@ var (
 // 全屏时应用自己的标题栏被画面盖住了，最小化 / 最大化 / 关闭得有地方可去。
 // 尺寸 46×32、无底色，hover 一层白 10%，关闭键 hover 转 Win11 的 #C42B1C。
 func (a *App) playerCaption() {
-	if !a.playerFullscreen() || a.Win == nil {
+	if a.Win == nil {
 		return
 	}
-	maximized := windowMaximized(a.Win)
-
-	// Key 见 chromeFade：这一排排在控制条之后，前面有兄弟来去时按位置算的
-	// 身份照样会挪，窗口按钮会跟着一帧到位。
-	row := ui.Row().Key("player-caption").Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Height(32))
-	a.chromeFade(row)
-	row.Children(func() {
-		a.captionBtn(captionMin, "最小化", false, func() { a.Win.Minimize() })
-		icon := captionMax
-		if maximized {
-			icon = captionRestore
-		}
-		a.captionBtn(icon, "最大化", false, func() {
-			if maximized {
-				a.Win.Unmaximize()
-			} else {
-				a.Win.Maximize()
-			}
+	// 全屏是活状态（窗口全屏 / 系统全屏按钮随时进得去），不能用建视图那一刻
+	// 的 playerFullscreen() 早退：这一排必须常驻、按信号开关。
+	ui.Show(func() bool { return a.pl().winFull.Get() || a.pl().sysFull.Get() }, func() {
+		maxed := a.ensureWinMaximized()
+		// Key 见 chromeFade：这一排排在控制条之后，前面有兄弟来去时按位置算的
+		// 身份照样会挪，窗口按钮会跟着一帧到位。
+		row := ui.Row().Key("player-caption").Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Height(32))
+		a.chromeFade(row)
+		row.Children(func() {
+			a.captionBtn(func() *ui.SVG { return captionMin }, "最小化", false, func() { a.Win.Minimize() })
+			a.captionBtn(func() *ui.SVG {
+				if maxed.Get() {
+					return captionRestore
+				}
+				return captionMax
+			}, "最大化", false, func() {
+				if windowMaximized(a.Win) {
+					a.Win.Unmaximize()
+				} else {
+					a.Win.Maximize()
+				}
+			})
+			a.captionBtn(func() *ui.SVG { return captionClose }, "关闭窗口", true, func() { a.Win.Close() })
 		})
-		a.captionBtn(captionClose, "关闭窗口", true, func() { a.Win.Close() })
 	})
 }
 
 // captionBtn 是一枚 caption 按钮。close 决定 hover 是不是 Win11 的关闭红。
-func (a *App) captionBtn(ico *ui.SVG, label string, close bool, on func()) {
+func (a *App) captionBtn(ico func() *ui.SVG, label string, close bool, on func()) {
 	w := float32(46)
 	// 关闭键悬停是 Win11 的红，其余是常见的浅底：两档都由样式层的
 	// Hover 承担，不用在视图里问指针。
@@ -312,6 +317,7 @@ func (a *App) captionBtn(ico *ui.SVG, label string, close bool, on func()) {
 		Style(s.Width(w), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 		Style(s.Background(s.Transparent), s.Hover(onHover), inkFade()).
 		Label(label)
+	btn.Group()
 	btn.OnClick(func() {
 		on()
 	})

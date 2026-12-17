@@ -20,7 +20,9 @@ import (
 // 换配色（Show 写 shown）时每枚抓过令牌的样式在同一帧换色，不必重建
 // 视图——1.0 的 retained 树里重建会丢列表滚动位置与焦点。
 // 读值的地方（画布、对比度计算、测试）调用一次令牌，例如 theme.BgPrimary()。
-var shown = ui.NewSignal[*Palette](nil)
+// shown 是全局配色状态：applyTheme / tickTheme 会在建树和帧循环里写它，
+// 这是主题过渡的本意，OwnedWrite 明确标出来，别当成误写。
+var shown = ui.NewSignal[*Palette](nil).OwnedWrite()
 
 // live 把「取调色板里哪个字段」包成一枚颜色令牌函数。
 func live(pick func(p *Palette) s.Color) func() s.Color {

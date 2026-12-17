@@ -31,8 +31,8 @@ func TestPaletteSwitchCrossfades(t *testing.T) {
 		t.Fatalf("want 3 dark palettes, got %d", len(dark))
 	}
 
-	a.ThemeMode = themeModeDark
-	a.PaletteID = dark[0].ID
+	a.setThemeMode(themeModeDark)
+	a.setPaletteID(dark[0].ID)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if got := theme.Current().ID; got != dark[0].ID {
@@ -41,7 +41,7 @@ func TestPaletteSwitchCrossfades(t *testing.T) {
 	key0 := a.ensureShellKey().Peek()
 
 	// 切换后的第一帧 temp=0：颜色还是旧的（不跳），目标元数据已经更新。
-	a.PaletteID = dark[1].ID
+	a.setPaletteID(dark[1].ID)
 	tt.Frame()
 	cur := theme.Current()
 	if cur.ID != dark[1].ID {
@@ -68,7 +68,7 @@ func TestPaletteSwitchCrossfades(t *testing.T) {
 
 	// 中途换目标：从当前混合色出发（不跳回上一套起点）。
 	before := theme.Current().BgPrimary
-	a.PaletteID = dark[2].ID
+	a.setPaletteID(dark[2].ID)
 	tt.Frame()
 	if got := theme.Current().BgPrimary; got != before {
 		t.Fatalf("retarget jumped: %v -> %v", before, got)

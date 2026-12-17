@@ -218,7 +218,7 @@ func (a *App) ensureDanmuLoop() {
 	// 时弹幕就冻住。
 	a.danmu.startMu.Lock()
 	defer a.danmu.startMu.Unlock()
-	if !a.DanmuOn {
+	if !a.getDanmuOn() {
 		a.danmu.active.Store(false)
 		return
 	}
@@ -352,7 +352,7 @@ func (a *App) takeDanmuTrack(now time.Time, w2 float32, span int) int {
 	if S <= 0 {
 		S = 1200
 	}
-	D := a.DanmuDur.Seconds()
+	D := a.ensureDanmuDur().Peek().Seconds()
 	if D <= 0 {
 		D = 10
 	}
@@ -511,14 +511,18 @@ const danmuFlyWeight = 700
 // 推进弹幕时钟并把帧号加一，DynamicOn 看到新帧号就重画一遍。关掉时不建、
 // 也不加帧号，一帧都不花。
 func (a *App) danmuLayer() {
-	if !a.DanmuOn {
-		// 关掉的这一段时钟不走（推动器也停了），留着这批弹幕等于把位置冻在
-		// 切换那一刻；重新打开时它们从半路复活，和面板里已经往下滚了一大截
-		// 的 DanmuLog 对不上。轨道表同样作废：它记的是弹幕时钟里的时刻。
-		a.dropDanmuFlight()
-		return
-	}
-	ui.DynamicOn(func() int { return a.pl().danmuSeq.Get() }, func(int) { a.drawDanmu() })
+	// 关掉的那一刻清场：飞屏和轨道表丢掉，重开时不会从半路复活。
+	// 写在 Watch 的 apply 里（写信号要在 handler/apply），不在视图体里做。
+	ui.Watch(func() bool { return a.getDanmuOn() }, func(on, _ bool) {
+		if !on {
+			a.dropDanmuFlight()
+		}
+	})
+	// 开关必须在 Show 里读，不能在建视图那一刻 if 一次：视图只建一次，
+	// 进播放页时关着就整层不建，之后点开开关也再不会出现。
+	ui.Show(func() bool { return a.getDanmuOn() }, func() {
+		ui.DynamicOn(func() int { return a.pl().danmuSeq.Get() }, func(int) { a.drawDanmu() })
+	})
 }
 
 // dropDanmuFlight 把飞屏上这一批丢掉，并让绘制层重画一次（画成空的）。
@@ -538,7 +542,7 @@ func (a *App) dropDanmuFlight() {
 // 33ms 的 ticker 只负责补充与清理；如果时钟也只在 tick 里推进，弹幕就是
 // 30Hz，配 60fps 的画面看起来像掉帧。所以时钟在帧循环里走。
 func (a *App) tickDanmuLayer() {
-	if !a.DanmuOn {
+	if !a.getDanmuOn() {
 		// 弹幕是中途关掉的：飞屏这一批和轨道表一起作废，别把位置冻住。
 		a.dropDanmuFlight()
 		return
@@ -560,13 +564,13 @@ func (a *App) drawDanmu() {
 		stageW -= 2 * a.bodyPadX()
 		stageH -= theme.NavbarHeight
 	}
-	if a.DanmuPanelOn && !a.sysFullscreen() {
+	if a.ensureDanmuPanelOn().Peek() && !a.sysFullscreen() {
 		stageW -= a.panelWidth()
 	}
 	if stageW <= 0 || stageH <= 0 {
 		return
 	}
-	tracks := int(stageH * a.DanmuArea / danmuLaneH(a.DanmuFont))
+	tracks := int(stageH * a.ensureDanmuArea().Peek() / danmuLaneH(a.ensureDanmuFont().Peek()))
 	if tracks < 1 {
 		tracks = 1
 	}
@@ -599,30 +603,30 @@ func (a *App) drawDanmu() {
 			var tw, imgW, imgH float32
 			var rs danmuSpans
 			if d.imageOnly() {
-				imgW, imgH = emoteSize(d.Emotes[0], a.DanmuFont*danmuStickerScale)
+				imgW, imgH = emoteSize(d.Emotes[0], a.ensureDanmuFont().Peek()*danmuStickerScale)
 				tw = imgW
 			} else {
 				// 切好的 span 在入队时算过一次（见 applyDanmu）。这一层每秒重建
 				// 三十次，原来每条弹幕每帧重建一遍 span、只为读一个 hasEmote，
 				// 是播放页上最贵的一笔分配。
 				rs = d.spans
-				if d.spansFor != a.DanmuFont {
+				if d.spansFor != a.ensureDanmuFont().Peek() {
 					// 中途改过字号：这几十条按当前字号现切，下次入队就对齐了。
-					rs = buildDanmuSpans(d.Platform, d.Text, d.Emotes, a.DanmuFont)
+					rs = buildDanmuSpans(d.Platform, d.Text, d.Emotes, a.ensureDanmuFont().Peek())
 				}
 				// spans 是入队时切的，字重还是零值（绘制时跟着元素走）。量宽
 				// 读的却是 span 自己的字重，不钉成画上去的那个，量出来就偏窄，
 				// 弹幕走到左边缘时尾巴还在画面里、整条先被丢掉。
 				rs.setWeight(danmuFlyWeight)
 				if rs.hasEmote {
-					tw = ui.ShapeRichText(rs.spans, s.Of(s.FontSize(a.DanmuFont)), 0).Width
+					tw = ui.ShapeRichText(rs.spans, s.Of(s.FontSize(a.ensureDanmuFont().Peek())), 0).Width
 				} else {
-					tw = textWidth(d.Text, a.DanmuFont, danmuFlyWeight)
+					tw = textWidth(d.Text, a.ensureDanmuFont().Peek(), danmuFlyWeight)
 				}
 			}
 			// 正文颜色：开着「彩色弹幕」且平台给了非白色时用平台色，
 			// 否则用设置里的字色。
-			fg := danmuColor(d, a.DanmuColorful, a.DanmuColor)
+			fg := danmuColor(d, a.ensureDanmuColorful().Peek(), a.getDanmuColor())
 			x := stageW - p*(stageW+tw)
 			// Track 在入队时按**当时**的轨道数定死。窗口变小之后轨道数变少，
 			// 原来那颗 Track 可能已经超出可见范围。
@@ -638,11 +642,11 @@ func (a *App) drawDanmu() {
 			if track < 0 {
 				track = 0
 			}
-			y := float32(track)*danmuLaneH(a.DanmuFont) + 16
+			y := float32(track)*danmuLaneH(a.ensureDanmuFont().Peek()) + 16
 
 			if d.imageOnly() {
 				if src := images.Image(d.Emotes[0].URL, imgW); src != nil {
-					ui.Image(images.At(src)).Style(s.Width(imgW), s.Height(imgH), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
+					ui.Image(images.At(src)).Style(s.Width(imgW), s.Height(imgH), s.Opacity(a.ensureDanmuOpacity().Peek()), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				}
 				continue
 			}
@@ -650,11 +654,11 @@ func (a *App) drawDanmu() {
 			if rs.hasEmote {
 				// 表情和文字在同一行里混排：走 RichText，表情画在内联对象上。
 				// 描边和纯文本时一样保留，飘在画面上要压得住背景。
-				rs.richText(a.DanmuFont, func() s.Color { return fg }).Style(s.FontWeight(s.Weight(danmuFlyWeight)), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
+				rs.richText(a.ensureDanmuFont().Peek(), func() s.Color { return fg }).Style(s.FontWeight(s.Weight(danmuFlyWeight)), ui.TextStroke(1, a.getDanmuStroke()), s.SingleLine(true), s.Opacity(a.ensureDanmuOpacity().Peek()), s.Position(s.Absolute), s.Left(x), s.Top(y))
 				continue
 			}
 
-			ui.Text(d.Text).Style(s.FontSize(a.DanmuFont), s.FontWeight(s.Weight(danmuFlyWeight)), s.TextColor(fg), ui.TextStroke(1, a.DanmuStroke), s.SingleLine(true), s.Opacity(a.DanmuOpacity), s.Position(s.Absolute), s.Left(x), s.Top(y))
+			ui.Text(d.Text).Style(s.FontSize(a.ensureDanmuFont().Peek()), s.FontWeight(s.Weight(danmuFlyWeight)), s.TextColor(fg), ui.TextStroke(1, a.getDanmuStroke()), s.SingleLine(true), s.Opacity(a.ensureDanmuOpacity().Peek()), s.Position(s.Absolute), s.Left(x), s.Top(y))
 		}
 	})
 }

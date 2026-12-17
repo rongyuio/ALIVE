@@ -98,9 +98,9 @@ func pickInk[R, O, P s.ColorValue](selected func() bool, rest R, on O, picked P)
 	}
 	return s.Dynamic(func() s.Attr {
 		if selected() {
-			return s.Of(s.TextColor(colorNow(picked)), s.Hover(s.TextColor(colorNow(picked))), inkFade())
+			return s.Of(s.TextColor(colorNow(picked)), s.GroupHover(s.TextColor(colorNow(picked))), inkFade())
 		}
-		return s.Of(s.TextColor(colorNow(rest)), s.Hover(s.TextColor(colorNow(on))), inkFade())
+		return s.Of(s.TextColor(colorNow(rest)), s.GroupHover(s.TextColor(colorNow(on))), inkFade())
 	})
 }
 
@@ -119,12 +119,16 @@ func pickWeight(selected func() bool) s.Attr {
 //
 // 和 hoverFill 同一族动效：同一枚控件上底色与文字必须同步，否则一半在弹、
 // 一半在跳。rest 是常态色，on 是悬停色。
+//
+// 用 GroupHover 而不是自己的 Hover：文字/图标往往只是点击容器里的一小块，
+// 自己的 Hover 只在指针压在字形上才触发，而同容器上的背景 hover 覆盖整块
+// 内边距，两边不同步。容器调用 .Group()，子元素跟着容器的整块 box 变。
 func hoverInk[R, O s.ColorValue](rest R, on O) s.Attr {
 	if colorConst(rest) && colorConst(on) {
-		return s.Of(s.TextColor(colorNow(rest)), s.Hover(s.TextColor(colorNow(on))), inkFade())
+		return s.Of(s.TextColor(colorNow(rest)), s.GroupHover(s.TextColor(colorNow(on))), inkFade())
 	}
 	return s.Dynamic(func() s.Attr {
-		return s.Of(s.TextColor(colorNow(rest)), s.Hover(s.TextColor(colorNow(on))), inkFade())
+		return s.Of(s.TextColor(colorNow(rest)), s.GroupHover(s.TextColor(colorNow(on))), inkFade())
 	})
 }
 

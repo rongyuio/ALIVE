@@ -101,7 +101,7 @@ func levelChipColor(platform live.Platform, level int) s.Color {
 	if level <= 0 {
 		return s.Color{}
 	}
-	dark := theme.Current().Dark
+	dark := theme.CurrentPeek().Dark
 	switch platform {
 	case live.Bilibili:
 		return colorFromHex(pickTier(level, biliLevelTiers))

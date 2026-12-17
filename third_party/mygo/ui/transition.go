@@ -701,7 +701,7 @@ func (e *engine) animateWith(id nodeID, a, b *cstyle, tr *Transition, anim Anima
 		e.theme = e.themeOf(id)
 		defer func() { e.theme = saved }()
 	}
-	now := e.clock()
+	now := e.time()
 	props := tr.props()
 	var m *motionState
 	if x := e.ext[id]; x != nil {
@@ -1733,7 +1733,7 @@ func (e *engine) slide(id nodeID, dx, dy float32, a Animation) {
 		return
 	}
 	m := e.motionOf(id)
-	now := e.clock()
+	now := e.time()
 	if t == nil {
 		t = &track{}
 		t.jump([]float64{float64(dx), float64(dy)}, now)
@@ -1766,7 +1766,7 @@ func (e *engine) carryFlights(id nodeID, dx, dy float32) {
 	if t == nil || dx == 0 && dy == 0 {
 		return
 	}
-	now := e.clock()
+	now := e.time()
 	for _, r := range t.flying {
 		ms := e.flight(r)
 		if ms == nil || ms.start || ms.done || r.id == id || !e.within(r.id, id) {
@@ -1809,7 +1809,7 @@ func (e *engine) sized(id nodeID, w, h float32) (float32, float32) {
 		}
 		if t != nil {
 			// On its way from the other's box.
-			t.to([]float64{float64(w), float64(h)}, tr.Animation, e.clock())
+			t.to([]float64{float64(w), float64(h)}, tr.Animation, e.time())
 			ms := m.match.(*matchState)
 			ms.w1, ms.h1 = w, h
 			if tr.ScaleContent || m.match.(*matchState).morphs || !t.moving && !t.pending {
@@ -1829,7 +1829,7 @@ func (e *engine) sized(id nodeID, w, h float32) (float32, float32) {
 		}
 		return w, h
 	}
-	now := e.clock()
+	now := e.time()
 	to := []float64{float64(w), float64(h)}
 	// The sides it animates (Width, Height): the others follow the layout.
 	wide, tall := tr.Size || tr.Width, tr.Size || tr.Height

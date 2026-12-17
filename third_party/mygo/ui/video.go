@@ -466,7 +466,11 @@ func (p *VideoPlayer) cancelTick() {
 // tick moves the video on to now: the picture due shows, which paints the
 // elements showing it, and the next is asked for.
 func (p *VideoPlayer) tick() {
-	p.timer = nil
+	// tick is also posted straight from the engine's wake (setWake) while a
+	// timer is still pending. Clearing p.timer without stopping it left
+	// that timer in the engine's list; every such wake added another, and
+	// the main loop got stuck running a growing pile of 16ms ticks.
+	p.cancelTick()
 	if p.e == nil || p.e.closed || p.closed {
 		return
 	}

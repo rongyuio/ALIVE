@@ -1733,6 +1733,7 @@ func (e *engine) layoutTight() {
 		if e.underHidden(id) {
 			// Inside a hidden element, as a page a router keeps: it keeps
 			// its marks and lays out as that shows again.
+			e.hiddenTight = append(e.hiddenTight, id)
 			continue
 		}
 		e.layWIndep, e.layHIndep = true, true

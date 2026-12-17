@@ -27,7 +27,7 @@ const (
 
 // panelWidth 是钳制到 168–320 之后的面板宽度。
 func (a *App) panelWidth() float32 {
-	w := a.DanmuPanelW
+	w := a.getDanmuPanelW()
 	if w < danmuPanelMinW {
 		w = danmuPanelMinW
 	}
@@ -53,7 +53,6 @@ func (a *App) danmuPanel() {
 			}
 			return width.Get()
 		})).
-		Style(ui.Animate(&ui.Transition{Animation: theme.Chrome(), Width: true})).
 		Style(style.Dynamic(func() style.Attr {
 			if open.Get() {
 				return style.Background(colorNow(theme.BgSecondary))
@@ -67,36 +66,22 @@ func (a *App) danmuPanel() {
 			// 左侧 1px 分隔线
 			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0),
 				style.Bottom(0), style.Width(1), style.Background(theme.Separator))
-			a.danmuResizer()
 			a.danmuPanelList()
+			a.danmuResizer()
 		})
 		a.danmuPanelHandle(open)
 	})
 }
 
-// ensurePanelOpen / ensurePanelWidth 是面板两个状态的可观察版本：
-// 字段给不建视图的路径读（落盘、画面裁切），信号给界面跟。
-func (a *App) ensurePanelOpen() *ui.Signal[bool] {
-	if a.panelOpenSig == nil {
-		a.panelOpenSig = ui.NewSignal(a.DanmuPanelOn)
-	}
-	return a.panelOpenSig
-}
+// ensurePanelOpen / ensurePanelWidth 直接返回 App 上的唯一信号，不再另拷一份。
+func (a *App) ensurePanelOpen() *ui.Signal[bool] { return a.ensureDanmuPanelOn() }
 
 func (a *App) setPanelOpen(on bool) {
-	a.DanmuPanelOn = on
-	if a.panelOpenSig != nil {
-		a.panelOpenSig.Set(on)
-	}
+	a.setDanmuPanelOn(on)
 	a.markDirty()
 }
 
-func (a *App) ensurePanelWidth() *ui.Signal[float32] {
-	if a.panelWidthSig == nil {
-		a.panelWidthSig = ui.NewSignal(a.panelWidth())
-	}
-	return a.panelWidthSig
-}
+func (a *App) ensurePanelWidth() *ui.Signal[float32] { return a.ensureDanmuPanelW() }
 
 func (a *App) setPanelWidth(w float32) {
 	if w < danmuPanelMinW {
@@ -105,21 +90,16 @@ func (a *App) setPanelWidth(w float32) {
 	if w > danmuPanelMaxW {
 		w = danmuPanelMaxW
 	}
-	if w == a.DanmuPanelW {
-		return
-	}
-	a.DanmuPanelW = w
-	if a.panelWidthSig != nil {
-		a.panelWidthSig.Set(w)
-	}
+	a.setDanmuPanelW(w)
 	a.markDirty()
 }
 
 // danmuResizer 是面板左沿 5px 的可拉伸热区。
 //
 // 参考系拿面板**右沿**：拖动中右沿不动（面板是 Row 的定宽尾元素，只会往
-// 左长），指针坐标因此稳定。1.0 的 OnPointer 给的 X 本来就是这个元素盒子
-// 里的坐标，所以贴右沿那层 1px 锚点可以省掉。
+// 左长），指针坐标因此稳定。1.0 的 OnPointer 给的 X 是相对元素自己盒子的
+// 坐标，而面板宽度一变盒子就跟着挪，ev.X 几乎不动——拖拽看起来没反应。
+// 所以用窗口坐标 ev.Window.X，和升级前读右沿锚点的 PointerPosition 等价。
 func (a *App) danmuResizer() {
 	rz := ui.Box().
 		Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0),
@@ -140,13 +120,13 @@ func (a *App) danmuResizer() {
 	rz.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
-			dragFrom, startX = a.panelWidth(), ev.X
+			dragFrom, startX = a.panelWidth(), ev.Window.X
 		case ui.PointerMove:
 			if dragFrom == 0 {
 				return
 			}
 			// 指针左移（X 变小）→ 宽度变大
-			a.setPanelWidth(dragFrom - (ev.X - startX))
+			a.setPanelWidth(dragFrom - (ev.Window.X - startX))
 		case ui.PointerRelease, ui.PointerCancel:
 			dragFrom = 0
 		}
@@ -175,6 +155,7 @@ func (a *App) danmuPanelHandle(open *ui.Signal[bool]) {
 				}
 				return "展开弹幕"
 			})
+		hot.Group()
 		hot.OnClick(func() { a.setPanelOpen(!open.Peek()) })
 		hot.Children(func() {
 			// border-radius: 10px 0 0 10px —— 只有靠面板外侧的两个角是圆的
@@ -185,7 +166,8 @@ func (a *App) danmuPanelHandle(open *ui.Signal[bool]) {
 					style.Shadow(style.BoxShadow{Y: 8, Blur: 20, Spread: -10, Color: theme.MediaShadowStrong}),
 					// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
 					style.Opacity(0),
-					style.Hover(style.Opacity(1)),
+					// 指针进 20×168 热区就算经过（不止 64 高的标签本身）。
+					style.GroupHover(style.Opacity(1)),
 					ui.Animate(&ui.Transition{Animation: theme.Chrome(), Opacity: true}))
 			tab.Children(func() {
 				ui.Icon(iconChevronLeftBold).
@@ -263,7 +245,9 @@ func (a *App) panelLines() []danmuLine {
 // 增删历史的两条路（appendDanmuLog / clearDanmuLog）都从这里推一格。
 func (a *App) danmuLogVersion() *ui.Signal[int] {
 	if a.danmuLogSeq == nil {
-		a.danmuLogSeq = ui.NewSignal(0)
+		// 换房间 / 离开播放页时 setFocus 在视图构建与帧循环里清历史，这是
+		// 有意的写入，不按误写报告。
+		a.danmuLogSeq = ui.NewSignal(0).OwnedWrite()
 	}
 	return a.danmuLogSeq
 }
@@ -424,7 +408,7 @@ func (a *App) danmuPanelItem(d danmuLine) {
 		// 正文颜色跟「彩色弹幕」开关走：开了用平台下发的原生字色（白映射回
 		// 主题正文色，浅色主题下才是白字压白底），关了统一用主题正文色。
 		fg := func() style.Color {
-			if c, ok := danmuHexColor(d, a.DanmuColorful); ok {
+			if c, ok := danmuHexColor(d, a.getDanmuColorful()); ok {
 				return c
 			}
 			return colorNow(theme.TextPrimary)

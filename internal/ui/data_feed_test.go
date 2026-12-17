@@ -34,10 +34,10 @@ func roomsN(base, n int) []live.Room {
 func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 
 	// 刷新发起时列表停在 40。
-	a.Rooms = convertRooms(roomsN(0, 40))
+	a.setRooms(convertRooms(roomsN(0, 40)))
 	a.homeCursor = 40
 	startCursor := a.homeCursor
 
@@ -47,8 +47,8 @@ func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 	}) {
 		t.Fatal("前提不成立：补页被判成旧代次")
 	}
-	if len(a.Rooms) != 120 || a.homeCursor != 120 {
-		t.Fatalf("前提不成立：补页后应有 120 条，实际 %d 条、cursor %d", len(a.Rooms), a.homeCursor)
+	if len(a.getRooms()) != 120 || a.homeCursor != 120 {
+		t.Fatalf("前提不成立：补页后应有 120 条，实际 %d 条、cursor %d", len(a.getRooms()), a.homeCursor)
 	}
 
 	// 首屏后回：必须被判过期，列表不能被缩短。
@@ -57,8 +57,8 @@ func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 	if applied {
 		t.Fatal("首屏回包被判成仍然有效")
 	}
-	if len(a.Rooms) != 120 {
-		t.Fatalf("列表从 120 条被打回 %d 条：补页结果被整段丢弃", len(a.Rooms))
+	if len(a.getRooms()) != 120 {
+		t.Fatalf("列表从 120 条被打回 %d 条：补页结果被整段丢弃", len(a.getRooms()))
 	}
 	if a.homeCursor != 120 {
 		t.Fatalf("homeCursor 从 120 退回 %d：和 feedCache 的 cursor 对不上", a.homeCursor)
@@ -69,8 +69,8 @@ func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 func TestHomeFirstChunkAppliesWhenUntouched(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
-	a.Rooms = convertRooms(roomsN(0, 40))
+	a.setPlatform("bilibili")
+	a.setRooms(convertRooms(roomsN(0, 40)))
 	a.homeCursor = 40
 	startCursor := a.homeCursor
 
@@ -78,8 +78,8 @@ func TestHomeFirstChunkAppliesWhenUntouched(t *testing.T) {
 		live.Chunk{Rooms: roomsN(0, 40), Cursor: 40, HasMore: true}) {
 		t.Fatal("列表没动过，首屏却被判过期")
 	}
-	if len(a.Rooms) != 40 {
-		t.Fatalf("首屏没应用：%d 条", len(a.Rooms))
+	if len(a.getRooms()) != 40 {
+		t.Fatalf("首屏没应用：%d 条", len(a.getRooms()))
 	}
 }
 
@@ -87,18 +87,18 @@ func TestHomeFirstChunkAppliesWhenUntouched(t *testing.T) {
 func TestSubFirstChunkRespectsTopUp(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 
-	a.SubRooms = convertRooms(roomsN(0, 40))
+	a.setSubRooms(convertRooms(roomsN(0, 40)))
 	a.subCursor = 40
 	startCursor := a.subCursor
 
 	// 补页先回：接到 120。
 	a.applySubChunk("k", 40, startCursor,
 		live.Chunk{Rooms: roomsN(40, 80), Cursor: 120, HasMore: true})
-	if len(a.SubRooms) != 120 || a.subCursor != 120 {
+	if len(a.getSubRooms()) != 120 || a.subCursor != 120 {
 		t.Fatalf("前提不成立：订阅补页后应有 120 条，实际 %d 条、cursor %d",
-			len(a.SubRooms), a.subCursor)
+			len(a.getSubRooms()), a.subCursor)
 	}
 
 	// 首屏后回：必须被判过期。
@@ -107,8 +107,8 @@ func TestSubFirstChunkRespectsTopUp(t *testing.T) {
 	if applied {
 		t.Fatal("订阅首屏回包被判成仍然有效")
 	}
-	if len(a.SubRooms) != 120 {
-		t.Fatalf("订阅列表从 120 条被打回 %d 条", len(a.SubRooms))
+	if len(a.getSubRooms()) != 120 {
+		t.Fatalf("订阅列表从 120 条被打回 %d 条", len(a.getSubRooms()))
 	}
 }
 
@@ -116,9 +116,9 @@ func TestSubFirstChunkRespectsTopUp(t *testing.T) {
 func TestStaleCacheRendersBeforeRefresh(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 	// loadRooms 要有 areaID 才会往下走：铺一个最小分区。
-	a.Groups = []CategoryGroup{{Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"}}}
+	a.setGroups([]CategoryGroup{{Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"}}})
 	key := a.feedKey()
 	cached := convertRooms(roomsN(0, 40))
 	a.feedCache[key] = feedEntry{
@@ -127,10 +127,10 @@ func TestStaleCacheRendersBeforeRefresh(t *testing.T) {
 	}
 	// Win 是 nil：loadRooms 的 goroutine 会立刻返回，只留下"渲染缓存"这一半。
 	a.loadRooms()
-	if len(a.Rooms) != 40 {
-		t.Fatalf("过期缓存没有先渲染：列表 %d 条", len(a.Rooms))
+	if len(a.getRooms()) != 40 {
+		t.Fatalf("过期缓存没有先渲染：列表 %d 条", len(a.getRooms()))
 	}
-	if a.ListLoading {
+	if a.getListLoading() {
 		t.Error("有缓存时不该显示骨架")
 	}
 }
@@ -166,11 +166,11 @@ func TestTopUpBackoffNeverShiftsNegative(t *testing.T) {
 // 出现的列表照样闪一屏骨架，封面预取白做，feedCache 里每平台留一颗孤儿项。
 func TestFeedKeyIsOneKeySpace(t *testing.T) {
 	a := newApp()
-	a.Platform = "douyu"
-	a.Groups = []CategoryGroup{{
+	a.setPlatform("douyu")
+	a.setGroups([]CategoryGroup{{
 		Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"},
-	}}
-	a.CategoryIndex = 0
+	}})
+	a.setCategoryIndex(0)
 
 	home := a.feedKey()
 	prefetch := feedKeyOf("douyu", "1")
@@ -190,7 +190,7 @@ func TestFeedKeyIsOneKeySpace(t *testing.T) {
 func TestPlatformSwitchUsesWarmCache(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "douyu"
+	a.setPlatform("douyu")
 	a.GroupsByPlatform["douyin"] = []CategoryGroup{{
 		Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"},
 	}}
@@ -211,11 +211,11 @@ func TestPlatformSwitchUsesWarmCache(t *testing.T) {
 		t.Fatalf("缓存热着还轮询了 %d 次看门狗才换，用户白等 %v",
 			a.pendingTries, time.Duration(a.pendingTries)*platformSwitchPoll)
 	}
-	if a.Platform != "douyin" {
-		t.Fatalf("点了抖音 tab，平台还是 %q", a.Platform)
+	if a.getPlatform() != "douyin" {
+		t.Fatalf("点了抖音 tab，平台还是 %q", a.getPlatform())
 	}
-	if len(a.Rooms) != 12 {
-		t.Fatalf("切过去没接上缓存里的首屏：%d 条", len(a.Rooms))
+	if len(a.getRooms()) != 12 {
+		t.Fatalf("切过去没接上缓存里的首屏：%d 条", len(a.getRooms()))
 	}
 }
 
@@ -259,7 +259,7 @@ func TestGridSurvivesListShrinkingUnderView(t *testing.T) {
 func TestGridFollowsListArrivingAfterBuild(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.ListLoading = true
+	a.setListLoading(true)
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true},
 	})
@@ -270,8 +270,8 @@ func TestGridFollowsListArrivingAfterBuild(t *testing.T) {
 	}
 
 	// 回包落地：列表从空变成 12 条。
-	a.ListLoading = false
-	a.Rooms = convertRooms(roomsN(0, 12))
+	a.setListLoading(false)
+	a.setRooms(convertRooms(roomsN(0, 12)))
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("r0") {
@@ -287,13 +287,13 @@ func TestGridFollowsListArrivingAfterBuild(t *testing.T) {
 func TestGridShowsEmptyStateWhenListSettlesEmpty(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.ListLoading = true
+	a.setListLoading(true)
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true},
 	})
 	tt.Frame()
 
-	a.ListLoading = false
+	a.setListLoading(false)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("这里还没有直播间") {
@@ -308,7 +308,7 @@ func TestGridShowsEmptyStateWhenListSettlesEmpty(t *testing.T) {
 func TestGridShowsFooterWithListState(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Rooms = convertRooms(roomsN(0, 12))
+	a.setRooms(convertRooms(roomsN(0, 12)))
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true},
 	})
@@ -319,7 +319,7 @@ func TestGridShowsFooterWithListState(t *testing.T) {
 	}
 
 	// 还有下一页：同一行换成提示。
-	a.ListHasMore = true
+	a.setListHasMore(true)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("继续下滑加载更多") {
@@ -333,7 +333,7 @@ func TestGridShowsFooterWithListState(t *testing.T) {
 // 从首页切关注页后那颗放大镜会一直挂在顶栏上（升级前每帧重建不会）。
 func TestNavbarSearchFollowsTab(t *testing.T) {
 	a := newApp()
-	a.Platform = "douyu"
+	a.setPlatform("douyu")
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true},
 	})

@@ -50,8 +50,8 @@ func probeColor(tt *ui.Tester, x, y int) [3]uint8 {
 // 顶栏平台 tab：悬停邻居时那一格有 hover 底，点下去之后必须立刻交给滑块。
 func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 	a := newApp()
-	a.Platform = "bilibili"
-	a.PlatformOrder = []string{"bilibili", "douyu", "huya", "douyin"}
+	a.setPlatform("bilibili")
+	a.setPlatformOrder([]string{"bilibili", "douyu", "huya", "douyin"})
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
 	tt.Frame()
@@ -87,10 +87,10 @@ func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 func TestGroupTabHoverFillSettlesWhileSelected(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Groups = []CategoryGroup{
+	a.setGroups([]CategoryGroup{
 		{Name: "热门", Categories: []string{"推荐"}, CategoryIDs: []string{"1"}},
 		{Name: "手游", Categories: []string{"王者荣耀"}, CategoryIDs: []string{"2"}},
-	}
+	})
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
 	tt.Frame()

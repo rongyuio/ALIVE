@@ -62,7 +62,7 @@ func samplePendingCover(t *testing.T) [][3]uint8 {
 	}
 	tt := ui.NewTester(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.BgPrimary), s.Padding(20)).Children(func() {
-			Card(room, 280, false, func() {}, func() {}, func() {})
+			Card(room, 280, func() bool { return false }, func() {}, func() {}, func() {})
 		})
 	}, 400, 300)
 	tt.Frame()

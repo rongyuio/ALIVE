@@ -80,11 +80,32 @@ func (e *engine) setHidden(id nodeID, on bool) {
 		}
 	} else {
 		n.flags &^= flagHidden
+		e.showTight(id)
 	}
 	e.moved++
 	e.mark(n.parent, dirtyLayout|dirtyPaint|dirtyAccess)
 	e.mark(id, dirtyLayout|dirtyPaint)
 	e.syncLayers()
+}
+
+// showTight puts back in tightDirty the tight boxes under id that
+// layoutTight skipped while they were hidden.
+func (e *engine) showTight(id nodeID) {
+	if len(e.hiddenTight) == 0 {
+		return
+	}
+	k := e.hiddenTight[:0]
+	for _, x := range e.hiddenTight {
+		if !e.within(x, id) {
+			k = append(k, x)
+			continue
+		}
+		xn := e.n(x)
+		if xn.flags&flagRemoved == 0 && xn.laid && !xn.deferred && xn.dirty&(dirtyLayout|dirtyLayout<<16) != 0 {
+			e.tightDirty = append(e.tightDirty, x)
+		}
+	}
+	e.hiddenTight = k
 }
 
 // mutable are the flags of a layer that take input, which a layer hidden

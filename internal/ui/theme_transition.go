@@ -24,10 +24,10 @@ const themeSwitchDur = theme.MotionChrome
 // resolveThemeTarget 算出这一刻该显示的目标调色板（含高对比的替换）以及
 // 高对比开关，并按开关更新 theme 包的高对比标志。
 func (a *App) resolveThemeTarget() (*theme.Palette, bool) {
-	target := theme.Find(a.PaletteID)
+	target := theme.Find(a.ensurePaletteSig().Peek())
 	if target == nil {
 		target = &theme.Palettes[0]
-		a.PaletteID = target.ID
+		a.setPaletteID(target.ID)
 	}
 	hc := ui.Untrack(ui.Current().Preferences).HighContrast
 	theme.SetHighContrast(hc)
@@ -78,7 +78,7 @@ func (a *App) tickTheme() {
 		return
 	}
 	if target.ID != a.themeTargetID {
-		a.themeFrom = theme.Current()
+		a.themeFrom = theme.CurrentPeek()
 		a.themeTo = target
 		a.themeTargetID = target.ID
 		a.themeActive = true

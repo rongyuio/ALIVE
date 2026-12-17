@@ -19,7 +19,7 @@ func TestIslandReturnRestoresPausedMuted(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
+	a.setPlatform(room.Platform)
 	a.Router = ui.NewRouter(routeHome)
 	s := a.sessionFor(key, room)
 	a.focus = s
@@ -46,10 +46,10 @@ func TestWallActivateStillListens(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
+	a.setPlatform(room.Platform)
 	a.Router = ui.NewRouter(routeFollows)
-	a.FollowsSection = followsSectionWatch
-	a.WatchRooms = []Streamer{room}
+	a.setFollowsSection(followsSectionWatch)
+	a.setWatchRooms([]Streamer{room})
 	s := a.sessionFor(key, room)
 	s.playing = false
 	s.volume = 0
@@ -75,8 +75,8 @@ func TestSingleVideoOwner(t *testing.T) {
 
 	base := func() *App {
 		a := newApp()
-		a.Platform = room.Platform
-		a.WatchRooms = []Streamer{room}
+		a.setPlatform(room.Platform)
+		a.setWatchRooms([]Streamer{room})
 		s := a.sessionFor(key, room)
 		a.focus = s
 		return a
@@ -93,7 +93,7 @@ func TestSingleVideoOwner(t *testing.T) {
 	t.Run("观测墙且不在播放页：格子", func(t *testing.T) {
 		a := base()
 		a.Router = ui.NewRouter(routeFollows)
-		a.FollowsSection = followsSectionWatch
+		a.setFollowsSection(followsSectionWatch)
 		if got := a.videoOwnerOf(key); got != videoTile {
 			t.Fatalf("得到 %v，应当是格子", got)
 		}
@@ -147,8 +147,8 @@ func TestCardContextMenuAddsToTheWall(t *testing.T) {
 	room := Streamer{Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题", Live: true}
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.Router = ui.NewRouter(routeHome)
 
 	tt := ui.NewTester(a.Shell, 1280, 800)
@@ -164,8 +164,8 @@ func TestCardContextMenuAddsToTheWall(t *testing.T) {
 	}
 	tt.Frame()
 
-	if len(a.WatchRooms) != 1 || watchKey(a.WatchRooms[0]) != watchKey(room) {
-		t.Fatalf("收进墙的是 %+v，应当正好是这一间", a.WatchRooms)
+	if len(a.getWatchRooms()) != 1 || watchKey(a.getWatchRooms()[0]) != watchKey(room) {
+		t.Fatalf("收进墙的是 %+v，应当正好是这一间", a.getWatchRooms())
 	}
 }
 
@@ -177,12 +177,12 @@ func TestWallTileAndIslandAgree(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.WatchRooms = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setWatchRooms([]Streamer{room})
 	s := a.sessionFor(key, room)
 	a.focus = s
 	a.Router = ui.NewRouter(routeFollows)
-	a.FollowsSection = followsSectionWatch
+	a.setFollowsSection(followsSectionWatch)
 
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
@@ -231,7 +231,7 @@ func TestBackgroundListeningKeepsRenderSize(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
+	a.setPlatform(room.Platform)
 	a.Router = ui.NewRouter(routeHome)
 	s := a.sessionFor(key, room)
 	a.focus = s
@@ -247,8 +247,8 @@ func TestBackgroundListeningKeepsRenderSize(t *testing.T) {
 	}
 
 	// 墙格仍然要缩：一墙十几路，按原始尺寸渲染没必要。
-	a.WatchRooms = []Streamer{room}
-	a.FollowsSection = followsSectionWatch
+	a.setWatchRooms([]Streamer{room})
+	a.setFollowsSection(followsSectionWatch)
 	a.Router = ui.NewRouter(routeFollows)
 	a.watch.rects[key] = watch.Rect{X: 0, Y: 0, W: 320, H: 180}
 	if got := a.presentSizeForSession(s); got.W == 0 && got.H == 0 {
@@ -263,7 +263,7 @@ func TestBackgroundListeningKeepsRenderSize(t *testing.T) {
 // 演到一半的进 / 出播放页 Match 直接切掉（「按 F 画面跳一下」）。
 func TestFullscreenEdgeKeepsInFlightMatch(t *testing.T) {
 	a := newApp()
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 	a.Router = ui.NewRouter(routeHome)
 	a.Router.Push(routePlayer)
 	a.focus = &roomSession{key: "bilibili|42", room: Streamer{Platform: "bilibili", RoomID: "42", Name: "甲"}}
@@ -277,7 +277,7 @@ func TestFullscreenEdgeKeepsInFlightMatch(t *testing.T) {
 	a.routeTransitionUntil = until
 
 	// 全屏边沿。
-	a.WinFull = true
+	a.setWinFull(true)
 	tt.Frame()
 
 	if a.routeTransitionUntil.IsZero() {

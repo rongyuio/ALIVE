@@ -24,7 +24,7 @@ func TestBackdropFollowsTheRoomsRecord(t *testing.T) {
 	}
 
 	a := newApp()
-	a.Platform = card.Platform
+	a.setPlatform(card.Platform)
 	s := a.sessionFor(watchKey(poor), poor)
 	p, err := ui.NewVideoPlayer(&endlessDecoder{})
 	if err != nil {
@@ -53,7 +53,7 @@ func TestPoorRecordDoesNotWipeBackdrop(t *testing.T) {
 		BackdropURL: "https://example.invalid/bg.jpg",
 	}
 	a := newApp()
-	a.Platform = card.Platform
+	a.setPlatform(card.Platform)
 	a.sessionFor(watchKey(card), card)
 
 	placeholder := Streamer{Platform: "bilibili", RoomID: "42", Name: "直播间 42"}

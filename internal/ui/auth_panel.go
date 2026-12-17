@@ -20,8 +20,8 @@ const (
 
 // authFor 返回某个平台的登录入口（扫码），没有则 nil。
 //
-// 与 currentAuth 的区别只在于平台由调用方给：切平台时要预取的是
-// 「所有平台」的头像，而不只是当前这个。
+// 平台由调用方给：切平台时要预取的是「所有平台」的头像，而不只是当前
+// 这个；界面里的动作也按换代键里的平台现取。
 //
 // 抽成变量是为了能在测试里验登录界面：真实实现会去问平台、发网络请求，
 // 而「点登录之后屏幕上出现什么」是纯界面的事，不该依赖网络。测试注入一个
@@ -43,7 +43,7 @@ func (a *App) syncAuthAvatars() {
 	if a.Win == nil {
 		return // 视图测试不发真实请求
 	}
-	for _, id := range a.PlatformOrder {
+	for _, id := range a.getPlatformOrder() {
 		auth := authFor(id)
 		if auth == nil {
 			continue
@@ -65,19 +65,15 @@ func (a *App) closeAuthPanel() {
 	a.setAuthOpen(false)
 }
 
-// setAuthOpen 是登录浮层开关的唯一写入口：普通字段给不建视图的路径读
-// （切平台、全屏、失焦收尾），信号给界面跟。
+// setAuthOpen 是登录浮层开关的唯一写入口。
 func (a *App) setAuthOpen(open bool) {
-	a.AuthOpen = open
-	if a.authOpen != nil {
-		a.authOpen.Set(open)
-	}
+	a.ensureAuthOpen().Set(open)
 }
 
-// ensureAuthOpen 在视图里拿到那张信号，第一次调用时按普通字段初始化。
+// ensureAuthOpen 是登录浮层开关的唯一状态。
 func (a *App) ensureAuthOpen() *ui.Signal[bool] {
 	if a.authOpen == nil {
-		a.authOpen = ui.NewSignal(a.AuthOpen)
+		a.authOpen = ui.NewSignal(false)
 	}
 	return a.authOpen
 }
@@ -88,13 +84,16 @@ func (a *App) ensureAuthOpen() *ui.Signal[bool] {
 // 播放页跟着正在看的主播走（viewPlatform），不是进房之前停留的那个 tab。
 // 没有登录能力的平台（抖音）整块不出现，而不是摆一个点了没用的图标。
 func (a *App) authButton() {
-	auth := a.currentAuth()
-	if auth == nil {
-		return
-	}
 	// 登录态是异步变的（二维码晚到、扫码成功、退出），而顶栏按钮和浮层都
 	// 只在建视图那一帧读过一次：整块按登录态的摘要换代。
+	//
+	// auth 必须在换代回调里按 k.platform 现取：外层捕获的 auth 是建视图
+	// 那一刻那家平台的，平台切过去之后按钮重画了、动作还落在旧平台上。
 	ui.DynamicOn(func() authViewKey { return a.ensureAuthViewKey().Get() }, func(k authViewKey) {
+		auth := authFor(k.platform)
+		if auth == nil {
+			return
+		}
 		a.authButtonBody(auth, k)
 	})
 }
@@ -126,6 +125,7 @@ func (a *App) authButtonBody(auth live.Authenticator, k authViewKey) {
 			inkFade(),
 		)
 	}))
+	btn.Group()
 
 	btn.OnClick(func() {
 		next := !open.Peek()

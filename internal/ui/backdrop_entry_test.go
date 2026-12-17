@@ -46,13 +46,13 @@ func installBackdropImages(t *testing.T, bgURL, coverURL string) *backdropImages
 		green: solid(color.RGBA{G: 255, A: 255}),
 	}
 	old := backdropSource
-	backdropSource = func(url string, _ float32) ui.ImageSource {
+	backdropSource = func(url string, _ float32) ui.Reader[ui.ImageSource] {
 		bi.asked = append(bi.asked, url)
 		switch url {
 		case bgURL:
-			return bi.red
+			return fixedSource{src: bi.red}
 		case coverURL:
-			return bi.green
+			return fixedSource{src: bi.green}
 		}
 		return nil
 	}
@@ -79,7 +79,7 @@ func probeLetterbox(t *testing.T, tt *ui.Tester) (uint8, uint8, uint8) {
 func playingSessionApp(t *testing.T, room Streamer) *App {
 	t.Helper()
 	a := newApp()
-	a.Platform = room.Platform
+	a.setPlatform(room.Platform)
 	p, err := ui.NewVideoPlayer(&endlessDecoder{})
 	if err != nil {
 		t.Fatalf("造播放器失败：%v", err)
@@ -195,13 +195,13 @@ func TestWallSessionPicksUpBackdropWhenOpenedFromACard(t *testing.T) {
 	installBackdropImages(t, probeBG, probeCover)
 
 	a := newApp()
-	a.Platform = card.Platform
+	a.setPlatform(card.Platform)
 	// 墙上那一格：restart 之后 state.json 里只有封面（老版本写下的记录）。
 	wall := (&App{}).watchRecordOf(Streamer{
 		Platform: card.Platform, RoomID: card.RoomID, Name: card.Name,
 		Title: card.Title, CoverURL: probeCover,
 	}).streamer()
-	a.WatchRooms = []Streamer{wall}
+	a.setWatchRooms([]Streamer{wall})
 	s := a.sessionFor(watchKey(wall), wall)
 	p, err := ui.NewVideoPlayer(&endlessDecoder{})
 	if err != nil {

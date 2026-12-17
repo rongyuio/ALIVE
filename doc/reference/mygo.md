@@ -4,7 +4,6 @@
 
 差了几个文件、分别是哪些，不写在这里：跑 `make fork-diff` 现算（它按 `go.mod` 钉住的版本去模块缓存里跟 `third_party/mygo` 比）。手抄的数字没有一次活到下一次补丁。
 
-界面从即时模式搬到 retained + signal 的施工顺序在 [mygo-1.0-port.md](mygo-1.0-port.md)。
 
 ## A 组：把引擎契约导出
 
@@ -30,11 +29,32 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 
 `libmpv-2.dll` 为什么不在这个插件里：mpv 官方不发 Windows 二进制，第三方构建（shinchiro）只发整个 `.7z`，而 `mygo-plugin.json` 只能吃一个文件 + sha256。所以我们取包、验包、抽单文件（`tools/buildkit` 的 `fetch-mpv`），产物是应用资源 `resources/libmpv-2.dll`；运行时只听 `App.Path(PathResources)`。
 
-升级时：这批文件是本地新增，冲突面在 `ui.NewEngineVideoPlayer` 的签名和 `media.Engine` 接口；签名一变它们会一起编译失败，这就是最好的提醒。已知欠账：`plugins/video/README.md` 指向的 docs/plugins/video.md 与 examples/content-native 两个文件不存在，上游也没有。
+升级时：这批文件是本地新增，冲突面在 `ui.NewEngineVideoPlayer` 的签名和 `media.Engine` 接口；签名一变它们会一起编译失败，这就是最好的提醒。视频文档在 `third_party/mygo/docs/ui/video.md`，示例在 `third_party/mygo/examples/video/`；README 原有两处失效链接已改到这两条实际路径。
 
 ## D 组：安装器文案走 LangString
 
 安装器里「应用正在运行 / 仍未退出」两句原本写死英文，声明了语言的安装包只有向导是中文、弹框还是英文。现在按应用声明的语言取 `LangString`，没有的回落英文。坑在 `cmd/mygo/nsis.go` 的注释里：`nsisString` 会把 `$` 转义成 `$$`，这两句不能过它。升级时这处要一起搬回去。
+
+## E 组：VideoPlayer 的 tick 定时器泄漏（卡死）
+
+`ui/video.go` 的 `VideoPlayer.tick()` 原来只把 `p.timer = nil`，不取消已经挂上的定时器。
+引擎唤醒（`setWake`）会把 `p.tick` 直接 post 到主线程，这时如果还有一个 16ms 定时器在引擎的
+`timers` 里，它会被丢掉引用但继续留在队列里；每次唤醒都多挂一个。墙上多路真实取流跑一会儿
+后，主线程一直在 `runTimers` 里循环处理越来越多的 16ms tick，窗口变「未响应」。
+本地改成 tick 开头先 `p.cancelTick()`（从定时器回调进来时该定时器已由 `runTimers` 摘掉，
+取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。升级时如果上游已经处理，删掉这处。
+
+## F 组：隐藏页里的 tight 布局盒
+
+Router 留在后台的页面是 `Hidden` 的。`layoutTight` 遇到 `underHidden(id)` 的 tight box 直接
+`continue`，末尾却把这一轮 `tightDirty` 整段丢掉——页面重新显示时，这个盒子的新内容没有
+再排过，尺寸停在旧值或 0。墙上从播放页返回后底栏高度不对、内容不布局，就是这条。
+
+本地在 `ui/engine.go` 加 `hiddenTight` 记录被跳过的 id，`ui/layout_flex.go` 的 `layoutTight`
+在 `underHidden` 分支存进去，`ui/boundary.go` 的 `setHidden` 与 `ui/engine.go` 的
+`Element.Hidden` 在显示时调用 `showTight` 把它放回 `tightDirty`。回归测试
+`ui/hidden_tight_test.go` 的 `TestShowWhileHiddenLaysOutOnShow` 覆盖「隐藏页里切换内容再返回」。
+升级时如果上游已经修好，整组删掉。
 
 ## 升级怎么做
 

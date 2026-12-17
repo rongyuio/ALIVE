@@ -31,6 +31,10 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
+
+	// 抖音封面是 WebP。netimage 走 image.Decode，格式靠 blank import 注册；
+	// 漏了它只有抖音图挂，其它平台都是 JPEG。
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -215,7 +219,7 @@ func refererFor(host string) string {
 		return "https://www.douyu.com/"
 	case hasHost(host, "huya.com"), hasHost(host, "huyacdn.com"):
 		return "https://www.huya.com/"
-	case hasHost(host, "douyin.com"), hasHost(host, "amemv.com"), hasHost(host, "byteimg.com"):
+	case hasHost(host, "douyin.com"), hasHost(host, "amemv.com"), hasHost(host, "byteimg.com"), hasHost(host, "douyinpic.com"):
 		return "https://live.douyin.com/"
 	}
 	return ""

@@ -29,8 +29,8 @@ import (
 // 三个内容区各有自己的代次——首页、关注页、订阅分区。只切其中一个，
 // 别的区块的 key 不能跟着变：共用一份的话，在关注页切完平台回到首页，
 // 首页会凭空换代一次，而它根本没有换内容。
-func (a *App) navFlip(seq *int) {
-	*seq++
+func (a *App) navFlip(seq *ui.Signal[int]) {
+	seq.Update(func(v int) int { return v + 1 })
 }
 
 // rowBox 是一排横放选项的几何：每一项的起点和宽度。
@@ -133,7 +133,7 @@ func slideFor(box rowBox) ui.Animation {
 // 顺序只有这一处定义：platformTabs 按它排，switchTab 按它算方向。
 // 分成两份写过一次就会走样——重排之后高亮和滑向会对不上。
 func (a *App) tabIDs() []string {
-	ids := make([]string, 0, 1+len(a.PlatformOrder))
+	ids := make([]string, 0, 1+len(a.getPlatformOrder()))
 	ids = append(ids, "follows")
-	return append(ids, a.PlatformOrder...)
+	return append(ids, a.getPlatformOrder()...)
 }

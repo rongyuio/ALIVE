@@ -666,6 +666,10 @@ func SetHighContrast(on bool) { highContrast = on }
 // 读的是 shown 信号：视图里调用会订阅它，配色一变就在同一帧跟上。
 func Current() *Palette { return shown.Get() }
 
+// CurrentPeek 读当前配色但不订阅：给事件处理、布局/绘制回调这类不在绑定里
+// 的路径用（那些地方调用 Current 会被运行时告警为绑定外读信号）。
+func CurrentPeek() *Palette { return shown.Peek() }
+
 // legacyIDs 把旧版落盘的配色 ID 迁到新族。
 //
 // 按色系就近迁移：绿 → 屏青，黑白 → 墨白，暖 → 灯暖。

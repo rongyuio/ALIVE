@@ -35,14 +35,22 @@ var (
 // 直播流最后再接，现在画面先用当前直播间的封面顶着——版式、圆角、
 // 压暗、chrome 对比度都能照常验证。
 func (a *App) PlayerPage() {
-	a.ensureDanmuLoop()
-	// 焦点就是播放页要画的那一间。setFocus 已经在换焦点时收好旧的一路：
-	// 在墙上静音留着，不在墙上连引擎一起关；墙上已经活着的引擎不会重取。
-	a.ensureFocusMedia()
-	// 弹幕只属于播放页：不管画面是刚起的还是从墙上接过来的，进页面就连一条新的。
-	a.ensureDanmaku()
-	// syncPlayer 与首帧预算都在 tickShell 里每帧跑：它们是"每帧观察一次
-	// 播放器状态"的东西，挂在构建里只会在进页面那一帧跑一次。
+	// 浮层淡出值是这一页子树里的一条动画：ui.NewAnimated 把帧循环登记在
+	// 创建它的作用域上，页面一被丢弃（收起 / 关闭 / 换页），帧循环和
+	// target 的 Watch 一起停。缓在 App 上跨页面复用的话，再进播放页拿到
+	// 的是一条停住不动的值——离开时刚好淡到 0，之后无论从墙还是从平台
+	// 进来，顶栏和控制条永远不显示。
+	a.chromeFadeAnim = ui.AnimateTo(func() float32 {
+		if a.pl().chrome.Get() {
+			return 0
+		}
+		return 1
+	}, theme.EaseOut(chromeFadeDur))
+	// 起播 / 连弹幕 / 推动器都在 tickShell 里每帧问（见那里的三个 ensure）：
+	// 0.x 的播放页每帧重建，写在页面体里就等于每帧跑；1.0 的播放页只建
+	// 一次，同路由换台（Router.Replace）连重建都没有。syncPlayer 与首帧
+	// 预算在 tickShell 里每帧跑：它们是"每帧观察一次播放器状态"的东西，
+	// 挂在构建里只会在进页面那一帧跑一次。
 	// 左右 14（窄屏 10）、底部不留：整块一直铺到窗口下沿。
 	// 两种全屏下四边都不留（shellFull 是 inset:0）。
 	//
@@ -53,27 +61,11 @@ func (a *App) PlayerPage() {
 	ui.OnCleanup(a.stopDanmuLoop)
 
 	page := ui.Box().
-		Style(s.Grow(1), s.PaddingY(0), s.PaddingX(a.pagePadX)).
+		Style(s.Grow(1), s.PaddingY(0), s.PaddingX(func() float32 { return a.pagePadX() })).
 		Label("播放页")
 
-	// 指针在页面上动、进出都记一笔：浮层亮起来，空闲计时从这一刻重来。
-	//
-	// 指针移到浮层面板上时页面收到的是「离开」——面板是独立的根，不在
-	// 这棵树上。所以有面板开着时不算离开，否则指针刚挪进菜单，顶栏和
-	// 控制条就一起跑了。
-	page.OnHover(func(in bool) {
-		if in {
-			a.chromeActive()
-			return
-		}
-		if a.popoverOpen() {
-			return
-		}
-		a.chrome.ptrSeen = false
-		a.chrome.outside = true
-		a.hideChrome()
-	})
-	page.OnPointerMove(func(x, y float32) { a.chromeActive() })
+	// 指针进出窗口由 Shell 的根元素记（home.go 的 shellBody）：这里只
+	// 覆盖播放页那块的 OnHover 会把「挪到灵动岛/顶栏」当成离开窗口。
 
 	// 这一屏要每帧跑的两件事：浮层的空闲计时、弹幕层的推进。挂在页面上，
 	// 离开播放页就一起收掉。
@@ -142,12 +134,12 @@ func (a *App) PlayerPage() {
 						return
 					}
 					switch {
-					case a.WinFull:
-						a.WinFull = false
+					case a.getWinFull():
+						a.setWinFull(false)
 					case windowFullScreen(a.Win):
 						windowSetFullScreen(a.Win, false)
 					default:
-						a.WinFull = true
+						a.setWinFull(true)
 					}
 				})
 				// 右侧弹幕列表。
@@ -230,6 +222,11 @@ func (a *App) tickChrome(f ui.Frame) {
 	show := func() {
 		a.chrome.Hidden = false
 		a.chrome.idleAt = now
+		// 界面读的是这枚投影信号：只改字段的话，暂停/快捷键说明/浮层
+		// 把浮层叫回来的那条路不会真的显示。
+		if a.pl().chrome.Peek() {
+			a.pl().chrome.Set(false)
+		}
 	}
 	// 指针已经离开窗口：这一条排在最前，连「暂停常显」也压过去。
 	if a.chrome.outside {
@@ -271,7 +268,7 @@ func (a *App) tickChrome(f ui.Frame) {
 // 「离开」。有面板开着时就不该按指针离开处理，否则手刚进菜单，顶栏和
 // 控制条就一起跑了。
 func (a *App) popoverOpen() bool {
-	return a.qualityFlag().Value() || a.LineOpen ||
+	return a.qualityFlag().Value() || a.lineFlag().Value() ||
 		a.danmuSettingsFlag().Value() || a.danmuFilterFlag().Value()
 }
 
@@ -284,7 +281,7 @@ func (a *App) pagePadX() float32 {
 	if a.fullscreenNow() {
 		return 0
 	}
-	return a.bodyPadX()
+	return a.bodyPadXLive()
 }
 
 // hideChrome 让全部浮层一起让位，顺手把开着的浮层收掉。
@@ -322,24 +319,11 @@ func (a *App) hideChrome() {
 // 元素的身份全挪一位，新通道从目标值开始，淡出就成了一帧到位。共用一条
 // 值，谁站在前面都不影响。
 func (a *App) chromeFade(e ui.Element) *ui.Animated {
-	fade := a.ensureChromeFade()
+	fade := a.chromeFadeAnim
 	e.Style(ui.LiveOpacity(fade))
 	e.IgnoreInput(func() bool { return a.pl().chrome.Get() })
 	e.AccessHidden(func() bool { return a.pl().chrome.Get() })
 	return fade
-}
-
-// ensureChromeFade 是浮层共用的那条淡出值：1 全亮、0 全隐。
-func (a *App) ensureChromeFade() *ui.Animated {
-	if a.chromeFadeAnim == nil {
-		a.chromeFadeAnim = ui.AnimateTo(func() float32 {
-			if a.pl().chrome.Get() {
-				return 0
-			}
-			return 1
-		}, theme.EaseOut(chromeFadeDur))
-	}
-	return a.chromeFadeAnim
 }
 
 // playerFullscreen 报告播放页是否处于任意一种全屏：应用内的窗口全屏
@@ -348,7 +332,7 @@ func (a *App) playerFullscreen() bool {
 	if a.routePath() != routePlayer {
 		return false
 	}
-	return a.WinFull || a.winFullscreen
+	return a.getWinFull() || a.winFullscreen
 }
 
 // sysFullscreen 报告窗口是否处于系统原生全屏。
@@ -385,6 +369,35 @@ var windowSetFullScreen = func(w *mygo.Window, on bool) {
 	}
 }
 
+// BindWindow 记下主窗口，把窗口状态（系统全屏、最大化）改成事件驱动。
+//
+// 以前这两样都在 tickShell 里每帧问窗口：IsFullScreen / IsMaximized 走
+// onMainValue，帧循环里同步等主线程。只要帧不是主线程跑的，这就是死锁；
+// 窗口状态没变时还每帧白问一次。现在只在绑定和事件里写。
+func (a *App) BindWindow(w *mygo.Window) {
+	a.Win = w
+	if w == nil {
+		a.winFullscreen = false
+		return
+	}
+	a.winFullscreen = windowFullScreen(w)
+	// 最大化信号由播放页第一次需要时按当时的窗口状态创建；这里只挂事件，
+	// 不提前创建视图信号。事件来早了信号还没建也没关系，创建时会读到
+	// 已经变化后的窗口状态。
+	w.OnEnterFullScreen(func() { a.winFullscreen = true })
+	w.OnLeaveFullScreen(func() { a.winFullscreen = false })
+	w.OnMaximize(func() { a.setWinMaximized(true) })
+	w.OnUnmaximize(func() { a.setWinMaximized(false) })
+}
+
+// setWinMaximized 写窗口最大化信号，只写变化。信号还没建时什么都不用做：
+// 第一次建它的人会从窗口读当前状态。
+func (a *App) setWinMaximized(v bool) {
+	if a.winMaxSig != nil && a.winMaxSig.Peek() != v {
+		a.winMaxSig.Set(v)
+	}
+}
+
 // leavePlayer 收掉播放页留下的窗口级与界面级状态，离开播放页时调用。
 //
 // 两种全屏必须在这里退出。系统全屏留着不走，窗口回到首页时还是整屏、
@@ -397,13 +410,13 @@ var windowSetFullScreen = func(w *mygo.Window, on bool) {
 //
 // 幂等，每帧调用都没问题；判据由调用方给（Router 不是播放页）。
 func (a *App) leavePlayer() {
-	a.WinFull = false
+	a.setWinFull(false)
 	if windowFullScreen(a.Win) {
 		windowSetFullScreen(a.Win, false)
 	}
 	a.chrome = playerChrome{}
 	a.qualityFlag().Set(false)
-	a.LineOpen = false
+	a.lineFlag().Set(false)
 	a.danmuSettingsFlag().Set(false)
 	a.danmuFilterFlag().Set(false)
 	a.shortcutsFlag().Set(false)
@@ -480,22 +493,19 @@ func backdropReading(n stageNow) ui.Reader[ui.ImageSource] {
 	if n.backdrop == "" || n.winW <= 0 {
 		return nil
 	}
-	return fixedSource{backdropSource(n.backdrop, n.winW*(1+theme.MediaBackdropOverscan))}
+	return backdropSource(n.backdrop, n.winW*(1+theme.MediaBackdropOverscan))
 }
 
-// fixedSource 把「取一次就定下来的图源」当成 Reader 交给界面。
-//
-// 背景图的取用分两段：backdropSource 按地址取一张（一个缓存键一张图），
-// 界面这一侧要的是能反复读的 Reader。src 为 nil 时 Get 也返回 nil，
-// images.Shown 会判成「还没到」，这一层就不画。
+// fixedSource 是测试里把一张固定的图源当 Reader 用。
 type fixedSource struct{ src ui.ImageSource }
 
 func (f fixedSource) Get() ui.ImageSource  { return f.src }
 func (f fixedSource) Peek() ui.ImageSource { return f.src }
 
-// backdropSource 取一张背景图。测试里换成直接给图，不联网。
-var backdropSource = func(url string, width float32) ui.ImageSource {
-	return images.At(images.Image(url, width))()
+// backdropSource 取一张背景图：生产里就是 images.Image 的异步 Reader，
+// 图到了界面跟着更新；测试里换成直接给固定图。
+var backdropSource = func(url string, width float32) ui.Reader[ui.ImageSource] {
+	return images.Image(url, width)
 }
 
 // backdropLayers 在当前元素里铺黑边模糊底：过扫的底图 + 模糊 + 压暗。
@@ -641,14 +651,17 @@ func (a *App) overlayText(text string) {
 func (a *App) overlayButton(label string, on func()) {
 	btn := ui.Row().Style(s.Height(40), s.Padding(0, 24, 0, 24), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
 	btn.Style(hoverFillRest(theme.White, theme.MediaOverlayBtnHover))
-	// 按下的一层压暗由样式层承担，不再自己叠一块遮罩元素。
-	btn.Style(s.Pressed(s.Background(theme.Black.Alpha(pressDimAlpha))))
 	btn.OnClick(func() {
 		on()
 	})
+	btn.Group()
 	btn.Children(func() {
 		ui.Icon(iconSync).Style(s.FontSize(13), s.TextColor(theme.MediaOverlayBtnInk))
 		ui.Text(label).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.MediaOverlayBtnInk))
+		// 压暗盖在内容上：同元素的 s.Pressed 会被 hoverFillRest 的颜色过渡拖慢。
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Radius(theme.RadiusFull), s.Background(s.Transparent),
+			s.GroupPressed(s.Background(theme.Black.Alpha(pressDimAlpha)))).PassThrough(true)
 	})
 }
 
@@ -817,12 +830,18 @@ func (a *App) playerControlsBody(m controlMetrics) {
 				//
 				// 显示的值读当前这一路自己的房间记录，不读全局：同一个
 				// 控件在切房间后必须立刻换成那一间的档位名。
-				a.playerDropdown("清晰度", a.pl().qOpts.Get, a.pl().quality.Get,
-					a.qualityFlag().Signal(), &a.QualityHover, a.PickQuality)
+				// 选项为空时整块不出现：按键在平台返回档位/线路之前只是
+				// 一个带箭头的空壳。选项信号来自每帧投影，到了才建。
+				ui.Show(func() bool { return a.pl().qOpts.Get() != "" }, func() {
+					a.playerDropdown("清晰度", a.pl().qOpts.Get, a.pl().quality.Get,
+						a.qualityFlag(), &a.QualityHover, a.PickQuality)
+				})
 				// 线路只列平台真实给出的节点：抖音这类没有多线路概念的平台
 				// 整块不出现——网页端也没有「自动线路」这一项。
-				a.playerDropdown("线路", a.pl().lOpts.Get, a.pl().line.Get,
-					a.lineFlag().Signal(), &a.LineHover, a.pickLine)
+				ui.Show(func() bool { return a.pl().lOpts.Get() != "" }, func() {
+					a.playerDropdown("线路", a.pl().lOpts.Get, a.pl().line.Get,
+						a.lineFlag(), &a.LineHover, a.pickLine)
+				})
 
 				// 弹幕组：开关 / 设置 / 屏蔽词；三颗和外层用同一个 gap，
 				// 整条控制条只有一个节奏（12，窄屏 8）。
@@ -1012,14 +1031,14 @@ func (a *App) volumeControlFor(m controlMetrics, name string) {
 		})
 
 		// .slider.active .rail：hover 或拖动时轨道 4 → 6、底色 18% → 26%
+		hot.Group()
 		hot.Children(func() {
 			track := ui.Box().Style(s.Width(m.volumeW), s.Height(4), s.Radius(999), s.Background(theme.MediaTrack))
-			// 拖动是状态（信号），悬停是样式层（s.Hover）：两个来源、
-			// 同一个结果。轨道是 hot 的子元素，指针在 hot 上时它也有
-			// hover 状态，所以这里不必再自己记一遍指针。
+			// 拖动是状态（信号），悬停是样式层（GroupHover）：两个来源、
+			// 同一个结果。轨道比 hot 的 18 高热区矮得多，用 GroupHover 跟
+			// 整个热区，指针落在轨道上下也算经过。
 			track.Style(s.When(func() bool { return drag.Get() }, s.Height(6), s.Background(theme.MediaTrackFill)))
-			track.Style(s.Hover(s.Height(6), s.Background(theme.MediaTrackFill)))
-			track.Style(ui.Animate(&ui.Transition{Animation: theme.Micro(), Colors: true, Height: true}))
+			track.Style(s.GroupHover(s.Height(6), s.Background(theme.MediaTrackFill)))
 			track.Children(func() {
 				// 填充用强调色，而且必须是**墨面那一支**（AccentOnInk）。
 				//
@@ -1075,7 +1094,9 @@ type hoverClose struct {
 const hoverCloseDelay = 220 * time.Millisecond
 
 // enter 是指针进来的那一半：压着的话（刚点关）就先不响。
-func (h *hoverClose) enter(open *ui.Signal[bool]) {
+//
+// open 统一走 openFlag.Set，同值不写且不建视图的读者读同一枚信号。
+func (h *hoverClose) enter(open *openFlag) {
 	h.hovering = true
 	if !h.suppress {
 		open.Set(true)
@@ -1086,9 +1107,9 @@ func (h *hoverClose) enter(open *ui.Signal[bool]) {
 //
 // 到点再确认一次 hovering——指针可能已经绕回来了，那时候不能关。
 // 计时走 c.After，Tester 的 Advance 会把它推到点上，测试推得动时间。
-func (h *hoverClose) leave(open *ui.Signal[bool]) {
+func (h *hoverClose) leave(open *openFlag) {
 	h.hovering, h.suppress = false, false
-	if !open.Get() {
+	if !open.Value() {
 		return
 	}
 	ui.Current().After(hoverCloseDelay, func() {
@@ -1100,8 +1121,8 @@ func (h *hoverClose) leave(open *ui.Signal[bool]) {
 
 // click 是触发条被点下的处理：开着就关（并压住 hover 重开），
 // 关着就开——点一下就是 toggle。
-func (h *hoverClose) click(open *ui.Signal[bool]) {
-	if open.Get() {
+func (h *hoverClose) click(open *openFlag) {
+	if open.Value() {
 		open.Set(false)
 		h.suppress = true
 		return
@@ -1116,7 +1137,8 @@ func (h *hoverClose) click(open *ui.Signal[bool]) {
 //
 // onPick 在选中一项之后调用：值和菜单的关闭在本函数里完成，但「选中之后
 // 要做什么」是调用方的事（换清晰度要重起一路流，换线路要重新取流）。
-func (a *App) playerDropdown(label string, options func() string, value func() string, open *ui.Signal[bool], h *hoverClose, onPick func(string)) {
+func (a *App) playerDropdown(label string, options func() string, value func() string, open *openFlag, h *hoverClose, onPick func(string)) {
+	sig := open.Signal()
 	// 触发条：gap 6、左右各 6 的 padding、12px 白字，
 	// 没有底色也没有圆角，hover / 展开时只是把字提亮到纯白。
 	btn := ui.Row().Style(s.Height(30), s.Padding(0, 6, 0, 6), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label)
@@ -1132,7 +1154,7 @@ func (a *App) playerDropdown(label string, options func() string, value func() s
 	})
 	// 展开或悬停时字提到纯白：展开是信号，悬停是样式层，两档先后合并。
 	ink := func() s.Color {
-		if open.Get() {
+		if sig.Get() {
 			return playerIconOn
 		}
 		return playerIcon
@@ -1141,17 +1163,19 @@ func (a *App) playerDropdown(label string, options func() string, value func() s
 	btn.Style(inkAttrs)
 	// 箭头跟着展开转 180°。
 	caret := ui.AnimateTo(func() float32 {
-		if open.Get() {
+		if sig.Get() {
 			return 180
 		}
 		return 0
 	}, theme.Chrome())
 	btn.Children(func() {
-		ui.Text(value).Style(s.FontSize(theme.TextXS), s.TextColor(ink))
-		ui.Icon(iconChevron).Style(s.FontSize(12), s.TextColor(ink), s.Rotate(caret.Get))
+		// 颜色继承按钮的 TextColor / Hover：子元素另设 TextColor 会把
+		// 父级的 hover 提亮盖掉。
+		ui.Text(value).Style(s.FontSize(theme.TextXS))
+		ui.Icon(iconChevron).Style(s.FontSize(12), s.Rotate(caret.Get))
 	})
 
-	ui.PopoverBase(btn, open, func(panel ui.Element) {
+	ui.PopoverBase(btn, sig, func(panel ui.Element) {
 		// 下拉面板是 min-width: 130px，不是固定宽：档位名带「1080P 原画」
 		// 这种前缀，写死 130 会把「自动（720P 超清）」挤成两行。
 		panel.Style(s.MinWidth(130), s.Padding(10, 12, 10, 12), s.Radius(14),
@@ -1181,7 +1205,7 @@ func (a *App) playerDropdown(label string, options func() string, value func() s
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
 }
 
-func (a *App) playerDropdownItem(opt string, value string, open *ui.Signal[bool], onPick func(string)) {
+func (a *App) playerDropdownItem(opt string, value string, open *openFlag, onPick func(string)) {
 	active := opt == value
 	// --player-accent-strong = color-mix(in srgb, accent 24%, transparent)
 	// 注意用 Alpha 而不是 Mix(Transparent)：后者逐通道插值，会把 RGB 一起
@@ -1250,23 +1274,25 @@ func (a *App) iconBtnSizedLive(ico func() *ui.SVG, size, hit float32, active fun
 	btn.OnClick(func() {
 		on()
 	})
-	// 按下的一层压暗：原来是一个绝对定位的遮罩子元素，1.0 里就是样式层
-	// 的一个状态。
-	btn.Style(s.Pressed(s.Background(theme.Black.Alpha(pressDimAlpha))))
-	// 三态颜色：激活走主题色、hover 纯白、其余常态。激活态要读状态，
-	// 所以挂在图标自己的样式上——指针在按钮上时图标也在 hover 链里，
-	// s.Hover 一样生效。
-	ink := s.Of(s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade())
+	btn.Group()
+	// 三态颜色：激活走主题色、hover 纯白、其余常态。颜色挂在按钮上、
+	// 图标继承——指针落在按钮热区的 3px 边上同样算经过；激活态压过悬停，
+	// hover 不提亮（和升级前 playerIconColor 一致）。
 	if active != nil {
-		ink = s.Of(s.TextColor(func() s.Color {
+		btn.Style(s.Dynamic(func() s.Attr {
 			if active() {
-				return colorNow(theme.Accent)
+				return s.TextColor(colorNow(theme.Accent))
 			}
-			return playerIcon
-		}), s.Hover(s.TextColor(playerIconOn)), inkFade())
+			return s.Of(s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade())
+		}))
+	} else {
+		btn.Style(s.Of(s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade()))
 	}
 	btn.Children(func() {
-		ui.Icon(ico).Style(s.FontSize(size), ink)
+		ui.Icon(ico).Style(s.FontSize(size))
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Radius(hit/2), s.Background(s.Transparent),
+			s.GroupPressed(s.Background(theme.Black.Alpha(pressDimAlpha)))).PassThrough(true)
 	})
 }
 

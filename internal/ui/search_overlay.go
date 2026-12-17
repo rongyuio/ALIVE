@@ -39,7 +39,7 @@ func searchHint(platform string) string {
 
 // searchHit 是一条搜索结果：命中项在哪个池子里的下标，以及它本身。
 type searchHit struct {
-	Remote bool // true 表示来自 a.Remote（接口回来的真实直播间）
+	Remote bool // true 表示来自 a.getRemote()（接口回来的真实直播间）
 	Index  int
 	S      Streamer
 }
@@ -77,15 +77,16 @@ func (a *App) searchButton() {
 		Label("搜索")
 	btn.OnClick(func() { a.searchFlag().Toggle() })
 
+	btn.Group()
 	btn.Children(func() {
+		// 打开压过悬停：打开时图标是强调色，不随指针变。
 		ui.Icon(iconSearch).
 			Style(style.FontSize(18)).
-			Style(hoverInk(theme.TextSecondary, theme.TextPrimary)).
 			Style(style.Dynamic(func() style.Attr {
 				if open.Get() {
 					return style.TextColor(colorNow(theme.AccentInk))
 				}
-				return style.Attr{}
+				return hoverInk(colorNow(theme.TextSecondary), colorNow(theme.TextPrimary))
 			}))
 	})
 
@@ -112,7 +113,7 @@ func (a *App) searchButton() {
 
 func (a *App) searchPanelWidth() float32 {
 	// Peek：面板宽度按当下窗口算，跟着窗口走的活值由绑定的函数承担。
-	w := ui.Current().Size().Peek().Width
+	w := ui.Current().Size().Get().Width
 	if w-24 < searchPanelW {
 		return w - 24
 	}
@@ -126,13 +127,17 @@ func (a *App) searchPopover() {
 
 	// ---- 输入框：38 高、圆角 8、fill-quaternary 底，描边只在聚焦时出现
 	query := a.ensureSearchQuery()
+	// 浮层只在打开那一刻构建一次：键入后由这条 Watch 触发一次防抖搜索。
+	ui.Watch(query.Get, func(_, _ string) {
+		a.syncSearch()
+	})
 	field := ui.Row().
 		Style(style.Height(searchFieldH), style.Padding(0, 10, 0, 10), style.Gap(8),
 			style.Radius(theme.RadiusXS), style.Background(theme.FillQuaternary),
 			style.Align(style.Center), style.Justify(style.Center),
 			style.BorderWidth(1), style.BorderColor(style.Transparent),
 			style.Dynamic(func() style.Attr {
-				return style.Focused(style.BorderColor(colorNow(theme.AccentInk)))
+				return style.FocusWithin(style.BorderColor(colorNow(theme.AccentInk)))
 			}),
 			ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 
@@ -145,13 +150,16 @@ func (a *App) searchPopover() {
 			AutoFocus()
 
 		// 加载中转圈；不在加载且有关键词时才给清空按钮。
-		ui.Show(func() bool { return a.SearchLoading }, func() { spinner(14) })
-		ui.Show(func() bool { return !a.SearchLoading && query.Get() != "" }, func() {
+		// SearchLoading 是信号（syncSearch 与回包写它），这里读同一个信号
+		// 的那份摘要——直接读字段的话视图建一次就冻在 false 上。
+		ui.Show(func() bool { return a.getSearchLoading() }, func() { spinner(14) })
+		ui.Show(func() bool { return !a.getSearchLoading() && query.Get() != "" }, func() {
 			clear := ui.Box().
 				Style(style.Width(22), style.Height(22), style.Radius(11), style.Align(style.Center),
 					style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 				Style(hoverFill(theme.FillTertiary)).
 				Label("清空搜索")
+			clear.Group()
 			clear.OnClick(func() { a.setSearchQuery("") })
 			clear.Children(func() {
 				ui.Icon(iconX).Style(style.FontSize(12), hoverInk(theme.TextTertiary, theme.TextPrimary))
@@ -175,7 +183,7 @@ func (a *App) searchPopover() {
 // 整块按结果集的摘要换代：浮层是打开那一刻建的一次性内容，而结果是晚到的，
 // 不换代的话输入完屏幕上永远停在「0 条 / 未找到结果」。
 func (a *App) searchResults() {
-	ui.DynamicOn(func() searchViewKey { return a.ensureSearchKey().Get() }, func(searchViewKey) {
+	ui.DynamicOn(func() searchViewKey { return a.searchViewKeyNow() }, func(searchViewKey) {
 		a.searchResultsBody()
 	})
 }
@@ -185,7 +193,7 @@ func (a *App) searchResultsBody() {
 	hits := a.searchHits()
 
 	count := fmt.Sprintf("%d 条", len(hits))
-	if a.SearchLoading {
+	if a.getSearchLoading() {
 		count = "搜索中"
 	}
 	ui.Row().Style(style.Padding(4, 8, 6, 8), style.Gap(10), style.Align(style.Center)).Children(func() {
@@ -197,11 +205,11 @@ func (a *App) searchResultsBody() {
 	})
 
 	switch {
-	case a.SearchErr != "":
-		ui.Text(a.SearchErr).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextSecondary), style.TextAlign(style.Center), style.Padding(20, 12, 20, 12), style.Grow(1))
+	case a.getSearchErr() != "":
+		ui.Text(a.getSearchErr()).Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextSecondary), style.TextAlign(style.Center), style.Padding(20, 12, 20, 12), style.Grow(1))
 		return
 	case len(hits) == 0:
-		if a.SearchLoading {
+		if a.getSearchLoading() {
 			return
 		}
 		text := "未找到结果，试试直接输入房间号"
@@ -221,24 +229,26 @@ func (a *App) searchResultsBody() {
 	})
 }
 
-// searchItem 一条结果。高亮按选中项算：这一整块在换代时已经重建，
-// 所以这里的 active 一定是这一代的值。
+// searchItem 一条结果。高亮跟着 SearchHit 信号走：行元素不重建，键盘
+// ↑↓ 只让各行的底色绑定重算，结果列表的滚动位置与行身份都留着。
 func (a *App) searchItem(i int, hit searchHit) {
-	active := i == a.SearchHit
+	active := func() bool { return a.getSearchHit() == i }
 	row := ui.Row().Style(style.Padding(8, 10, 8, 10), style.Gap(11), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Cursor(style.CursorPointer)).
 		Label("搜索结果:" + hit.S.Name)
 	// 选中与悬停共用一处赋值：Background 是赋值不是叠加，先写选中色再被
 	// 悬停底覆盖的话，键盘 ↑↓ 选中的那一行会没有底色——用户回车
 	// 会跳到一条看不见的项上。常态色（选中色 / 透明）当场传进去。
-	rest := func() style.Color { return style.Transparent }
-	if active {
-		rest = theme.FillQuaternary
-	}
 	// 指针只影响绘制，不写模型。指针停在结果上时每帧写 SearchHit，会把键盘
 	// ↑↓ 刚选中的项覆盖掉——用户看到的是「按 ↑↓ 没反应，挪开鼠标又好了」。
-	row.Style(hoverFillRestOn(!active, rest, theme.FillSecondary))
+	row.Style(style.Dynamic(func() style.Attr {
+		rest := style.Color(style.Transparent)
+		if active() {
+			rest = colorNow(theme.FillQuaternary)
+		}
+		return hoverFillRestOn(!active(), rest, theme.FillSecondary)
+	}))
 	row.OnClick(func() {
-		a.SearchHit = i
+		a.setSearchHit(i)
 		a.openSearchHit(hit)
 	})
 
@@ -271,21 +281,21 @@ func (a *App) searchKey(k ui.TextKey) bool {
 		if len(hits) == 0 {
 			return false
 		}
-		a.SearchHit = (a.SearchHit + 1) % len(hits)
+		a.setSearchHit((a.getSearchHit() + 1) % len(hits))
 		return true
 	case ui.KeyUp:
 		if len(hits) == 0 {
 			return false
 		}
-		a.SearchHit = (a.SearchHit - 1 + len(hits)) % len(hits)
+		a.setSearchHit((a.getSearchHit() - 1 + len(hits)) % len(hits))
 		return true
 	case ui.KeyEnter:
-		if len(hits) > 0 && a.SearchHit >= 0 && a.SearchHit < len(hits) {
-			a.openSearchHit(hits[a.SearchHit])
+		if len(hits) > 0 && a.getSearchHit() >= 0 && a.getSearchHit() < len(hits) {
+			a.openSearchHit(hits[a.getSearchHit()])
 			return true
 		}
 		// 没有高亮项时，纯数字直接当房间号进
-		if q := strings.TrimSpace(a.SearchQuery); q != "" && isRoomNumber(q) {
+		if q := strings.TrimSpace(a.ensureSearchQuery().Peek()); q != "" && isRoomNumber(q) {
 			a.openRoomNumber(q)
 			return true
 		}
@@ -310,25 +320,24 @@ func isRoomNumber(s string) bool {
 // 才退回「在当前平台的假数据池里按名字/标题/分区过滤」这套。
 func (a *App) searchHits() []searchHit {
 	if a.LiveMode {
-		hits := make([]searchHit, 0, len(a.SearchResults))
-		for i, s := range a.SearchResults {
+		hits := make([]searchHit, 0, len(a.getSearchResults()))
+		for i, s := range a.getSearchResults() {
 			hits = append(hits, searchHit{Remote: true, Index: i, S: s})
-		}
-		if a.SearchHit >= len(hits) {
-			a.SearchHit = 0
 		}
 		return hits
 	}
 
-	q := strings.TrimSpace(a.SearchQuery)
+	q := strings.TrimSpace(a.ensureSearchQuery().Peek())
 	if q == "" {
 		if a.searchHitQuery != "" {
-			a.searchHitQuery, a.SearchHit = "", 0
+			a.searchHitQuery = ""
+			a.setSearchHit(0)
 		}
 		return nil
 	}
 	if a.searchHitQuery != q {
-		a.searchHitQuery, a.SearchHit = q, 0
+		a.searchHitQuery = q
+		a.setSearchHit(0)
 	}
 
 	var hits []searchHit
@@ -347,11 +356,8 @@ func (a *App) searchHits() []searchHit {
 			}
 		}
 	}
-	collect(false, a.Streamers)
-	collect(true, a.Remote)
-	if a.SearchHit >= len(hits) {
-		a.SearchHit = 0
-	}
+	collect(false, a.getStreamers())
+	collect(true, a.getRemote())
 	return hits
 }
 

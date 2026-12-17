@@ -24,12 +24,12 @@ import (
 // HSV 才是拖动期间的权威，RGB 只是它的投影：平面拖到底边（v=0）或左上角
 // （s=0）时 8 位 RGB 里既没有色相也没有饱和度，每次 set 都反推一遍会把它们
 // 抹成 0，拖回来就变成红色、色相条跟着跳。见 TestColorPlaneKeepsHSVAtZeroValue。
-func danmuColorView(value *style.Color, onChange func()) ui.Element {
+func danmuColorView(value *ui.Signal[style.Color], onChange func()) ui.Element {
 	c := ui.Current()
 	// 读一次：尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
 
-	hsv := ui.NewSignal(rgbToHSV(*value))
+	hsv := ui.NewSignal(rgbToHSV(value.Peek()))
 	format := ui.NewSignal(0)
 
 	out := ui.Column().
@@ -37,22 +37,28 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 			style.MinWidth(0), style.Gap(t.Space(2))).
 		Role(ui.RoleGroup)
 
+	// 颜色一变就推进版本号：滑杆的绘制闭包读的是 *value 指针，不盯信号，
+	// 不靠它通知就只会重画圆钮，色带停在旧颜色上（改动前不透明度条一直
+	// 画着初始白色）。
+	colorVer := ui.NewSignal(0)
+
 	// 五格输入各一枚草稿：聚焦期间草稿归用户，失焦后回到颜色本身。
+	// 初值直接给：建视图期间写信号会被告警，首帧的草稿该按初始格式算好。
 	var drafts [5]*ui.Signal[string]
 	for i := range drafts {
-		drafts[i] = ui.NewSignal("")
+		drafts[i] = ui.NewSignal(colorFieldText(value.Peek(), 0, i))
 	}
 	syncDrafts := func() {
 		f := format.Peek()
 		for i := range drafts {
-			drafts[i].Set(colorFieldText(*value, f, i))
+			drafts[i].Set(colorFieldText(value.Peek(), f, i))
 		}
 	}
-	syncDrafts()
 
 	set := func(next style.Color) {
-		if next != *value {
-			*value = next
+		if next != value.Peek() {
+			value.Set(next)
+			colorVer.Update(func(v int) int { return v + 1 })
 			onChange()
 		}
 		syncDrafts()
@@ -79,7 +85,7 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 				return
 			}
 			hsv.Set(x)
-			set(x.color(value.A))
+			set(x.color(value.Peek().A))
 		}
 		plane.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
@@ -102,7 +108,7 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 				x.s = max(0, min(1, x.s+ds))
 				x.v = max(0, min(1, x.v+dv))
 				hsv.Set(x)
-				set(x.color(value.A))
+				set(x.color(value.Peek().A))
 			}
 		}
 		plane.OnShortcut(0, ui.KeyRight, nudge(.01, 0))
@@ -143,6 +149,9 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 			press.Get()
 			if plane.FocusVisible() {
 				plane.DrawOver(func(p *ui.Painter, r ui.Rect) { p.FocusRing(r, t.Radius) })
+			} else {
+				// DrawOver 不会自己消失：失焦后必须显式清掉，否则焦点环留在元素上。
+				plane.DrawOver(nil)
 			}
 			plane.Repaint()
 		})
@@ -156,9 +165,9 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 			}
 			x.h = v
 			hsv.Set(x)
-			set(x.color(value.A))
+			set(x.color(value.Peek().A))
 		})
-		colorChannel(h, 360, "色相", func(p *ui.Painter, r ui.Rect) {
+		colorChannel(h, colorVer, 360, "色相", func(p *ui.Painter, r ui.Rect) {
 			for i := 0; i < 6; i++ {
 				a := hsvColor{h: float64(i) * 60, s: 1, v: 1}.color(255)
 				b := hsvColor{h: float64(i+1) * 60, s: 1, v: 1}.color(255)
@@ -168,15 +177,15 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 		})
 
 		// ---- 不透明度条 ----
-		alpha := ui.NewSignal(float64(value.A) / 255)
+		alpha := ui.NewSignal(float64(value.Peek().A) / 255)
 		ui.Watch(alpha.Get, func(v, _ float64) {
-			next := *value
+			next := value.Peek()
 			next.A = uint8(math.Round(max(0, min(1, v)) * 255))
 			set(next)
 		})
-		colorChannel(alpha, 1, "不透明度", func(p *ui.Painter, r ui.Rect) {
+		colorChannel(alpha, colorVer, 1, "不透明度", func(p *ui.Painter, r ui.Rect) {
 			paintChecks(p, r, t.Space(1.5))
-			p.FillGradient(r, ui.LinearGradient{From: value.Alpha(0), To: value.Alpha(1), Angle: 90}, 0)
+			p.FillGradient(r, ui.LinearGradient{From: value.Peek().Alpha(0), To: value.Peek().Alpha(1), Angle: 90}, 0)
 		})
 
 		// ---- 格式与复制 ----
@@ -207,15 +216,17 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 			copyBtn.Menu(func(m *ui.Menu) {
 				for _, f := range []string{"RGBA", "HSBA", "HSLA", "HEX"} {
 					f := f
-					m.Item(f).OnClick(func() { c.WriteClipboard(colorCopyText(*value, f)) })
+					m.Item(f).OnClick(func() { c.WriteClipboard(colorCopyText(value.Peek(), f)) })
 				}
 			})
 		})
 
 		// ---- 五格输入 ----
 		field := func(i int, label string) {
-			colorField(drafts[i], label, func(text string) {
-				next, ok := parseColorField(text, *value, format.Peek(), i)
+			colorField(drafts[i], label, func() string {
+				return colorFieldText(value.Peek(), format.Peek(), i)
+			}, func(text string) {
+				next, ok := parseColorField(text, value.Peek(), format.Peek(), i)
 				if !ok {
 					return
 				}
@@ -226,28 +237,34 @@ func danmuColorView(value *style.Color, onChange func()) ui.Element {
 				alpha.Set(float64(next.A) / 255)
 			})
 		}
+		// 三格/两格的标签与字段随格式换代：格式从 RGBA 切到 HSBA/HSLA 时，
+		// 三个分量名和草稿单位都换，不能停在建视图那一刻的 R/G/B。
 		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(2))).Children(func() {
-			names := [3]string{"R", "G", "B"}
-			switch format.Peek() {
-			case 1:
-				names = [3]string{"H", "S", "B"}
-			case 2:
-				names = [3]string{"H", "S", "L"}
-			}
-			for i, label := range names {
-				field(i, label)
-			}
+			ui.DynamicOn(format.Get, func(f int) {
+				names := [3]string{"R", "G", "B"}
+				switch f {
+				case 1:
+					names = [3]string{"H", "S", "B"}
+				case 2:
+					names = [3]string{"H", "S", "L"}
+				}
+				for i, label := range names {
+					field(i, label)
+				}
+			})
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(2))).Children(func() {
-			field(3, "#")
-			field(4, "A")
+			ui.DynamicOn(format.Get, func(int) {
+				field(3, "#")
+				field(4, "A")
+			})
 		})
 	})
 	return out
 }
 
 // colorChannel 是一条 20 高的色带滑杆。值放在信号里，滑杆自己收发。
-func colorChannel(value *ui.Signal[float64], hi float64, label string, paint func(*ui.Painter, ui.Rect)) ui.Element {
+func colorChannel(value *ui.Signal[float64], colorVer *ui.Signal[int], hi float64, label string, paint func(*ui.Painter, ui.Rect)) ui.Element {
 	c := ui.Current()
 	// 读一次：尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
@@ -295,6 +312,7 @@ func colorChannel(value *ui.Signal[float64], hi float64, label string, paint fun
 	})
 	ui.Effect(func() {
 		value.Get()
+		colorVer.Get()
 		grow.Get()
 		if e.FocusVisible() {
 			e.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -303,13 +321,16 @@ func colorChannel(value *ui.Signal[float64], hi float64, label string, paint fun
 				k := ui.Rect{X: r.X + d/2 + (r.W-d)*float32(value.Peek()/hi) - 4, Y: r.Y + d/2 - 4, W: 8, H: 8}
 				p.FocusRing(k, 4)
 			})
+		} else {
+			// DrawOver 不会自己消失：失焦后必须显式清掉。
+			e.DrawOver(nil)
 		}
 		e.Repaint()
 	})
 	return e
 }
 
-func colorField(draft *ui.Signal[string], label string, commit func(string)) ui.Element {
+func colorField(draft *ui.Signal[string], label string, reset func() string, commit func(string)) ui.Element {
 	c := ui.Current()
 	// 读一次：尺寸按当前窗口主题的度量算。
 	t := ui.Untrack(c.Theme)
@@ -323,7 +344,9 @@ func colorField(draft *ui.Signal[string], label string, commit func(string)) ui.
 			style.Gap(t.Space(2)), style.Padding(t.Space(1.5), t.Space(2.5)), style.Radius(t.Radius),
 			style.Background(style.Palette.Surface.Alpha(0.5)),
 			style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-			style.Focused(style.BorderColor(style.Palette.Accent)),
+			style.Dynamic(func() style.Attr {
+				return style.FocusWithin(style.BorderColor(colorNow(theme.Accent)))
+			}),
 			ui.Animate(&ui.Transition{Animation: theme.Chrome(), Colors: true}))
 		row.Children(func() {
 			ui.Text(label).Style(style.FontSize(t.FontSize), style.TextColor(style.Palette.TextMuted))
@@ -332,6 +355,14 @@ func colorField(draft *ui.Signal[string], label string, commit func(string)) ui.
 				Label(label).FocusRing(false)
 			// 键入即生效：值和草稿由输入框自己写，这里只把词换成颜色。
 			in.OnChange(func() { commit(draft.Peek()) })
+			// 失焦时把格子的显示恢复到当前值的合法文本：以前只认 OnChange，
+			// 输一串非法字符、再把焦点移走，格子里就一直留着那句废词。
+			in.OnFocusLeave(func() {
+				want := reset()
+				if draft.Peek() != want {
+					draft.Set(want)
+				}
+			})
 		})
 	})
 	return box

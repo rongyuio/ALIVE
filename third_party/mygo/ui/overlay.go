@@ -87,12 +87,22 @@ func PopoverBase(anchor Element, open *Signal[bool], fn func(panel Element), pla
 
 func popoverBase(c *Context, anchor Element, open *Signal[bool], fn func(panel Element), place []Placement) {
 	held, dismiss := refusable(func() { open.Set(false) })
-	l := &layer{flags: layerOutside | layerEscape, anchor: anchor.node(), dismiss: dismiss}
+	anchorID := anchor.node()
+	anchorGen := c.e.n(anchorID).gen
+	l := &layer{flags: layerOutside | layerEscape, anchor: anchorID, dismiss: dismiss}
 	if len(place) > 0 {
 		l.place = place[0]
 	}
 	expands(anchor, open.Get)
-	c.showLayer(func() bool { return open.Get() || held() }, l, func(panel Element) {
+	// A page kept in the history stays built while hidden, and its popover
+	// watches the same app signal as the page showing. A popover whose anchor
+	// is hidden must not open: it would find its anchor gone and dismiss the
+	// signal the showing page just set. The anchor's generation keeps a later
+	// node reusing its id from standing in for it.
+	anchored := func() bool {
+		return anchorID != 0 && c.e.alive(anchorID, anchorGen) && c.e.anchorShown(anchorID)
+	}
+	c.showLayer(func() bool { return (open.Get() || held()) && anchored() }, l, func(panel Element) {
 		panel.Role(RolePopup)
 		fn(panel)
 	})

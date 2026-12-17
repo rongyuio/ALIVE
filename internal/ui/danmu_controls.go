@@ -20,17 +20,21 @@ const danmuTVSize = playerIconSize
 // 两张 SVG 必须同尺寸、同原点：机身在右下角用 mask 挖了一个圆口，徽标
 // 正好压在这个口子上，读起来才是「徽标盖在电视机上」而不是两个并排的图形。
 // 徽标单独取色，开启态的勾才能是主题色。
-func danmuTVIcon(badge func() *ui.SVG, badgeColor func() s.Color) ui.Element {
+func danmuTVIcon(badge func() *ui.SVG, active func() bool) ui.Element {
 	box := ui.Box().Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 	box.Children(func() {
-		// 机身和徽标都跟着按钮的 hover 提亮：指针在按钮上时它们也在
-		// hover 链里，s.Hover 一样生效，不必自己记指针。
-		ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize),
-			s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade())
+		// 机身和徽标都继承按钮的 TextColor / Hover：指针在热区任何位置
+		// 都提亮。徽标在开启态是主题色，压过悬停。
+		ui.Icon(iconDanmuTV).Style(s.Width(danmuTVSize), s.Height(danmuTVSize))
 		ui.Show(func() bool { return badge() != nil }, func() {
 			ui.Icon(badge).Style(s.Width(danmuTVSize), s.Height(danmuTVSize),
-				s.TextColor(badgeColor), s.Hover(s.TextColor(playerIconOn)),
-				s.Position(s.Absolute), s.Top(0), s.Left(0), inkFade())
+				s.Position(s.Absolute), s.Top(0), s.Left(0),
+				s.Dynamic(func() s.Attr {
+					if active() {
+						return s.TextColor(colorNow(theme.Accent))
+					}
+					return s.Attr{}
+				}))
 		})
 	})
 	return box
@@ -49,9 +53,10 @@ func (a *App) danmuToggleButton() {
 			}
 			return "开启弹幕"
 		})
-	btn.Style(s.Pressed(s.Background(theme.Black.Alpha(pressDimAlpha))))
+	btn.Group()
+	btn.Style(s.Of(s.TextColor(playerIcon), s.Hover(s.TextColor(playerIconOn)), inkFade()))
 	btn.OnClick(func() {
-		a.setDanmuOn(!a.DanmuOn)
+		a.setDanmuOn(!a.getDanmuOn())
 	})
 	btn.Children(func() {
 		danmuTVIcon(func() *ui.SVG {
@@ -59,21 +64,20 @@ func (a *App) danmuToggleButton() {
 				return iconDanmuBadgeCheck
 			}
 			return iconDanmuBadgeOff
-		}, func() s.Color {
-			if on.Get() {
-				return colorNow(theme.Accent)
-			}
-			return playerIcon
-		})
+		}, on.Get)
+		// 压暗盖在内容上：同元素挂状态会被 inkFade 的颜色过渡拖慢，覆盖层
+		// 走 GroupPressed，按下那一帧就到位。
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Radius(15), s.Background(s.Transparent),
+			s.GroupPressed(s.Background(theme.Black.Alpha(pressDimAlpha)))).PassThrough(true)
 	})
 }
 
-// setDanmuOn 是弹幕开关的唯一写入口：字段给不建视图的路径读（落盘、
-// 裁切、播放页收尾），信号给界面跟。
+// setDanmuOn 是弹幕开关的唯一写入口：状态就是 pl().danmuOn 这一枚信号。
 func (a *App) setDanmuOn(on bool) {
-	a.DanmuOn = on
-	if a.pstate.danmuOn != nil {
-		a.pstate.danmuOn.Set(on)
+	sig := a.pl().danmuOn
+	if sig.Peek() != on {
+		sig.Set(on)
 	}
 	a.markDirty()
 }

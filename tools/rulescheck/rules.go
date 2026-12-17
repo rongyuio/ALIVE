@@ -636,6 +636,231 @@ func checkFollowsTabDeferred(root string) ([]Finding, error) {
 	return out, err
 }
 
+// 播放页浮层淡出值必须每张播放页各建一条，不许缓在 App 上跨页面复用。
+//
+// ui.NewAnimated 把帧循环登记在创建它的作用域上：页面被丢弃（收起 /
+// 关闭 / 换页），帧循环和 target 的 Watch 一起停。缓在 App 上（懒建
+// ensure 之类）复用的话，再进播放页拿到的是停住的值——离开时刚好淡到
+// 0，之后顶栏和控制条永远不显示。
+func checkChromeFadePerPage(root string) ([]Finding, error) {
+	var out []Finding
+	sites := 0
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				as, ok := n.(*ast.AssignStmt)
+				if !ok {
+					return true
+				}
+				for _, lhs := range as.Lhs {
+					sel, ok := lhs.(*ast.SelectorExpr)
+					if !ok {
+						continue
+					}
+					id, ok := sel.X.(*ast.Ident)
+					if !ok || id.Name != "a" || sel.Sel.Name != "chromeFadeAnim" {
+						continue
+					}
+					sites++
+					if fd.Name.Name != "PlayerPage" {
+						out = append(out, Finding{"chrome-fade-per-page", rel, fset.Position(sel.Pos()).Line,
+							"a.chromeFadeAnim 在 " + fd.Name.Name + " 里被赋值：淡出动画每张播放页各建一条，只在 PlayerPage 里建"})
+					}
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if sites == 0 {
+		out = append(out, Finding{"chrome-fade-per-page", "internal/ui", 0,
+			"找不到 a.chromeFadeAnim 的赋值：这条判据的对象没了，先确认它是不是改名了"})
+	}
+	return out, nil
+}
+
+// 那些 0.x 里每帧问、1.0 里必须继续每帧问的 ensure/sync 只许在 tickShell 里调：
+// 播放页起播 / 连弹幕 / 弹幕推动器 / 各平台登录头像预取。
+//
+// 0.x 的 PlayerPage 每帧重建，这三件写在页面体里就等于每帧跑；1.0 的
+// 播放页只建一次，同路由换台（Router.Replace）连重建都没有——留在页面
+// 体里就只有进页面那一帧跑过一次：换台之后不再起播（没有媒体轮次，地址
+// 不续、断流不重连），新房间不连弹幕，弹幕开关重新打开推动器也不回来。
+func checkPlayerFrameEnsures(root string) ([]Finding, error) {
+	want := map[string]bool{"ensureFocusMedia": true, "ensureDanmaku": true, "ensureDanmuLoop": true, "syncAuthAvatars": true}
+	seen := map[string]int{}
+	var out []Finding
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || !want[sel.Sel.Name] {
+					return true
+				}
+				if id, ok := sel.X.(*ast.Ident); !ok || id.Name != "a" {
+					return true
+				}
+				seen[sel.Sel.Name]++
+				if fd.Name.Name != "tickShell" {
+					out = append(out, Finding{"player-frame-ensures", rel, fset.Position(sel.Pos()).Line,
+						"a." + sel.Sel.Name + " 在 " + fd.Name.Name + " 里被调：播放页每帧要问的事只在 tickShell 里问"})
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for name := range want {
+		if seen[name] == 0 {
+			out = append(out, Finding{"player-frame-ensures", "internal/ui", 0,
+				"找不到 a." + name + " 的调用：这条判据的对象没了，先确认它是不是改名了"})
+		}
+	}
+	return out, nil
+}
+
+// 岛的内容不许在构建体里直接捕获普通字段。
+//
+// 岛挂在壳根上、不在路由视图里，视图只建一次：构建体里读 a.current() /
+// a.routePath() 就是把「这一路是谁、在哪一页」写死在第一次展开那一刻，
+// 换台、收起之后标题、头像、收藏星、热区文案全是旧的。这些每帧由
+// publishIslandNow 投影进 islandNow，构建体只能绑它（见 playerIsland 的
+// nowOf / roomOf）。这是读法的结构约束，不是行为——写错了画面上第一帧
+// 完全正常。
+func checkIslandProjection(root string) ([]Finding, error) {
+	var out []Finding
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) || !strings.HasSuffix(rel, "island.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			switch fd.Name.Name {
+			case "Island", "islandBody", "playerIsland":
+			default:
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				id, ok := sel.X.(*ast.Ident)
+				if !ok || id.Name != "a" {
+					return true
+				}
+				switch sel.Sel.Name {
+				case "current", "focus", "routePath", "wallActiveKey", "islandCloseLabel":
+					out = append(out, Finding{"island-projection", rel, fset.Position(sel.Pos()).Line,
+						"岛的构建体直接读了 a." + sel.Sel.Name + "：走 islandNow 投影，普通字段建一次就冻住了"})
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// 进关注页的路由边沿只许留在 tickShell 里查。
+//
+// 0.x 的 Shell 每帧重建，这段写在构建体里等于每帧跑；1.0 的外壳只建一次，
+// 留在构建体里就只在启动那一帧查过一次，之后进关注页再也不会自动刷新。
+// lastRoute 是这条边沿的闸门：它只该在 tickShell 里写。
+func checkFollowsEnterEdge(root string) ([]Finding, error) {
+	var out []Finding
+	sites := 0
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) || !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				as, ok := n.(*ast.AssignStmt)
+				if !ok {
+					return true
+				}
+				for _, lhs := range as.Lhs {
+					sel, ok := lhs.(*ast.SelectorExpr)
+					if !ok {
+						continue
+					}
+					id, ok := sel.X.(*ast.Ident)
+					if !ok || id.Name != "a" || sel.Sel.Name != "lastRoute" {
+						continue
+					}
+					sites++
+					if fd.Name.Name != "tickShell" {
+						out = append(out, Finding{"follows-enter-edge", rel, fset.Position(sel.Pos()).Line,
+							"a.lastRoute 在 " + fd.Name.Name + " 里被写：进关注页的边沿只在 tickShell 里查"})
+					}
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if sites == 0 {
+		out = append(out, Finding{"follows-enter-edge", "internal/ui", 0,
+			"找不到 a.lastRoute 的写入：这条判据的对象没了，先确认它是不是改名了"})
+	}
+	return out, nil
+}
+
 // leavePlayer 只许在「刚从播放页离开」那一帧调一次。
 //
 // 它里面有一次平台往返（windowFullScreen）。写成「只要不在播放页就每帧调」，
@@ -695,6 +920,65 @@ func checkLeavePlayerEdge(root string) ([]Finding, error) {
 	if len(sites) > 1 {
 		out = append(out, Finding{"leave-player-edge", "internal/ui", 0,
 			"leavePlayer 有不止一处调用点：每多一处就多一次没人数的平台往返"})
+	}
+	return out, nil
+}
+
+// watchShow 是墙可见时的每帧同步，只许在 tickShell 里每帧调（视图建的
+// 那一帧由 watchWall 带新 rects 调一次）。
+//
+// 0.x 的墙视图每帧重建，watchShow 写在墙体里就等于每帧跑；1.0 的墙只在
+// 尺寸/房间表变化时重建，从播放页回墙时它不会再跑：hiddenSince 清不掉、
+// 离线格不再重探、格子的会话不补齐，墙就停在那里。
+func checkWallFrameShow(root string) ([]Finding, error) {
+	var out []Finding
+	seenTick := 0
+	err := walkGo(root, func(abs, rel string) error {
+		if !inUIDir(rel) {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, perr := parser.ParseFile(fset, abs, nil, 0)
+		if perr != nil {
+			return perr
+		}
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "watchShow" {
+					return true
+				}
+				if id, ok := sel.X.(*ast.Ident); !ok || id.Name != "a" {
+					return true
+				}
+				if fd.Name.Name == "tickShell" {
+					seenTick++
+					return true
+				}
+				if fd.Name.Name == "watchWall" {
+					return true
+				}
+				out = append(out, Finding{"wall-frame-show", rel, fset.Position(sel.Pos()).Line,
+					"a.watchShow 在 " + fd.Name.Name + " 里被调：墙可见时的每帧同步只在 tickShell 里每帧问"})
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if seenTick == 0 {
+		out = append(out, Finding{"wall-frame-show", "internal/ui", 0,
+			"找不到 tickShell 里 a.watchShow 的调用：这条判据的对象没了，先确认它是不是改名了"})
 	}
 	return out, nil
 }

@@ -11,6 +11,15 @@ import (
 	"alive/internal/theme"
 )
 
+// testDanmuApp 是只带字号和滚动时长的测试 App（原先用结构体字面量写这两项，
+// 现在它们是信号，经写口落进去）。
+func testDanmuApp(font float32, dur time.Duration) *App {
+	a := &App{}
+	a.setDanmuFont(font)
+	a.setDanmuDur(dur)
+	return a
+}
+
 // TestDanmuAdvance 钉住弹幕时钟的两条走法：在播按墙钟走，用户暂停就冻住。
 //
 // 判据只有「用户是不是在看」这一条。画面有没有真的前进（缓冲、卡死、换路）
@@ -115,7 +124,7 @@ func TestDanmuImageSpansTracks(t *testing.T) {
 // 图片占了 track 和 track+1，下一条弹幕就不能再被分到 track+1。
 func TestDanmuImageTakesConsecutiveTracks(t *testing.T) {
 	const font = danmuFontSize
-	a := &App{DanmuFont: font, DanmuDur: danmuDuration}
+	a := testDanmuApp(font, danmuDuration)
 	a.danmuTracks = 8
 	a.danmuStageW = 1200
 
@@ -168,7 +177,7 @@ func TestDanmuImageDoesNotCoverText(t *testing.T) {
 	}
 
 	for _, every := range []int{1, 3, 0} { // 全是图 / 每三条一图 / 全是字
-		a := &App{DanmuFont: font, DanmuDur: danmuDuration}
+		a := testDanmuApp(font, danmuDuration)
 		a.danmuStageW = S
 		a.danmuTracks = int(viewH * danmuAreaFrac / lane)
 
@@ -314,7 +323,7 @@ func TestDanmuTrackFitsNarrowStage(t *testing.T) {
 	now := time.Now()
 	for tracks := 1; tracks <= 3; tracks++ {
 		for span := 1; span <= 4; span++ {
-			a := &App{DanmuFont: font, DanmuDur: danmuDuration}
+			a := testDanmuApp(font, danmuDuration)
 			a.danmuTracks = tracks
 			a.danmuStageW = 1200
 			got := a.takeDanmuTrack(now, 100, span) // 越界会在这里 panic
@@ -336,7 +345,7 @@ func TestDanmuTrackFitsNarrowStage(t *testing.T) {
 func TestDanmuTrackKeepsQueuedLifespan(t *testing.T) {
 	const font = danmuFontSize
 	const w float32 = 150
-	a := &App{DanmuFont: font, DanmuDur: 15 * time.Second}
+	a := testDanmuApp(font, 15*time.Second)
 	a.danmuTracks = 3
 	a.danmuStageW = 1200
 	base := time.Now()
@@ -352,7 +361,7 @@ func TestDanmuTrackKeepsQueuedLifespan(t *testing.T) {
 	// 调快到 5 秒。1 秒时前两条连身子都没进完——它们的入场要
 	// 150*15/(1200+150) ≈ 1.7 秒；按 5 秒算却只要 0.56 秒。所以第三条该排到空着的
 	// 第 2 轨，而不是压回第 0 轨。
-	a.DanmuDur = 5 * time.Second
+	a.setDanmuDur(5 * time.Second)
 	if got := a.takeDanmuTrack(base.Add(time.Second), w, 1); got != 2 {
 		t.Fatalf("下一条排到第 %d 轨：按调快后的 5 秒算，会以为前两条已经进完了", got)
 	}
@@ -392,7 +401,8 @@ func TestDanmuWidthEstimateRuneClasses(t *testing.T) {
 // 冻在切换时。重新打开时它们从半路接着飞，而 DanmuLog 已经往下滚了一大截，
 // 飞屏和面板对不上。
 func TestDanmuOffDropsFlight(t *testing.T) {
-	a := &App{DanmuFont: danmuFontSize, DanmuDur: danmuDuration}
+	a := testDanmuApp(danmuFontSize, danmuDuration)
+	a.setDanmuOn(false)
 	born := time.Now()
 	a.Danmu = []danmuLine{{Text: "还在飞", Born: born, Dur: danmuDuration}}
 	a.danmuLanes = []danmuLane{{at: born, w: 100, dur: danmuDuration}}
@@ -407,7 +417,7 @@ func TestDanmuOffDropsFlight(t *testing.T) {
 	}
 
 	// 开着的时候一条都不清：这条用例不能靠「无条件清空」通过。
-	a.DanmuOn = true
+	a.setDanmuOn(true)
 	a.clock = time.Now
 	a.Danmu = []danmuLine{{Text: "还在飞", Born: born, Dur: danmuDuration}}
 	tt.Frame()

@@ -78,12 +78,12 @@ func (a *App) setFocus(s *roomSession, intent focusIntent) {
 				if a.volumeBeforeMute > 0 {
 					s.volume = a.volumeBeforeMute
 				} else {
-					s.volume = a.DefaultVolume
+					s.volume = a.getDefaultVolume()
 				}
 			}
 		}
 		if s.volume > 0 {
-			a.DefaultVolume = s.volume
+			a.setDefaultVolume(s.volume)
 		}
 		a.applyFocusAudio()
 	}
@@ -182,7 +182,7 @@ func (a *App) openRoom(room Streamer) {
 		return
 	}
 	// 记下退回哪一页。
-	a.playerReturnRoute, a.playerReturnSection = a.Router.Path(), a.FollowsSection
+	a.playerReturnRoute, a.playerReturnSection = a.Router.Path(), a.getFollowsSection()
 	from := a.Router.Path()
 	a.Router.Transition = ui.PageNone
 	a.Router.Push(routePlayer)
