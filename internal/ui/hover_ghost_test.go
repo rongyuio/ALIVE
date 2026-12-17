@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -31,7 +32,7 @@ func pillProbe(t *testing.T, tt *ui.Tester, label string, dx, dy float32) (int, 
 }
 
 // isClose 是「同一种填充」：实色填充渲染出来就是那个值，留 3 给抗锯齿。
-func isClose(c [3]uint8, want ui.Color) bool {
+func isClose(c [3]uint8, want s.Color) bool {
 	d := func(a, b uint8) int {
 		if a > b {
 			return int(a - b)
@@ -49,8 +50,8 @@ func probeColor(tt *ui.Tester, x, y int) [3]uint8 {
 // 顶栏平台 tab：悬停邻居时那一格有 hover 底，点下去之后必须立刻交给滑块。
 func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 	a := newApp()
-	a.Platform = "bilibili"
-	a.PlatformOrder = []string{"bilibili", "douyu", "huya", "douyin"}
+	a.setPlatform("bilibili")
+	a.setPlatformOrder([]string{"bilibili", "douyu", "huya", "douyin"})
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
 	tt.Frame()
@@ -59,22 +60,22 @@ func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 	b, _ := tt.Find("斗鱼")
 	cx, cy := b.X+b.W/2, b.Y+b.H/2
 
-	tt.Move(cx, cy)
+	tt.MoveTo(ui.Point{X: cx, Y: cy})
 	tt.Advance(400 * time.Millisecond)
-	if c := probeColor(tt, px, py); !isClose(c, theme.FillTertiary) {
+	if c := probeColor(tt, px, py); !isClose(c, theme.FillTertiary()) {
 		t.Fatalf("悬停时取样点 %d,%d 是 %v，应为 FillTertiary %v——取样点不在胶囊里，后面两条判据都是空的",
-			px, py, c, theme.FillTertiary)
+			px, py, c, theme.FillTertiary())
 	}
 
-	tt.Press(cx, cy)
-	tt.Release(cx, cy)
+	tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	tt.Release(ui.Point{X: cx, Y: cy})
 	// 松手那一帧滑块还在 B站（弹簧下一帧才起动），此时斗鱼这一格就该没有底了。
-	if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary) {
+	if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary()) {
 		t.Errorf("点中斗鱼的那一帧，它自己还铺着 hover 底：滑块同时往这一格走，两层颜色叠在一起")
 	}
 	for _, d := range []time.Duration{16 * time.Millisecond, 48 * time.Millisecond, 120 * time.Millisecond, 260 * time.Millisecond} {
 		tt.Advance(d)
-		if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary) {
+		if c := probeColor(tt, px, py); isClose(c, theme.FillTertiary()) {
 			t.Errorf("点中斗鱼 %v 后它仍是 hover 底 %v：淡出盖在滑块上", d, c)
 		}
 	}
@@ -86,10 +87,10 @@ func TestNavTabClickLeavesNoHoverGhost(t *testing.T) {
 func TestGroupTabHoverFillSettlesWhileSelected(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Groups = []CategoryGroup{
+	a.setGroups([]CategoryGroup{
 		{Name: "热门", Categories: []string{"推荐"}, CategoryIDs: []string{"1"}},
 		{Name: "手游", Categories: []string{"王者荣耀"}, CategoryIDs: []string{"2"}},
-	}
+	})
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
 	tt.Frame()
@@ -104,10 +105,10 @@ func TestGroupTabHoverFillSettlesWhileSelected(t *testing.T) {
 		t.Fatal("找不到「热门」分区 tab")
 	}
 	click := func(b ui.Rect) {
-		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		tt.Advance(400 * time.Millisecond)
-		tt.Press(b.X+b.W/2, b.Y+b.H/2)
-		tt.Release(b.X+b.W/2, b.Y+b.H/2)
+		tt.Press(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0)
+		tt.Release(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	}
 
 	// 先选中「手游」，让它带着 hover 底进入选中态。
@@ -118,7 +119,7 @@ func TestGroupTabHoverFillSettlesWhileSelected(t *testing.T) {
 	click(hot)
 	for _, d := range []time.Duration{0, 16 * time.Millisecond, 48 * time.Millisecond, 120 * time.Millisecond} {
 		tt.Advance(d)
-		if c := probeColor(tt, px, py); isClose(c, theme.FillQuaternary) {
+		if c := probeColor(tt, px, py); isClose(c, theme.FillQuaternary()) {
 			t.Errorf("换到「热门」%v 后，「手游」那格还留着 hover 底 %v：选中期间色值没跟上去", d, c)
 		}
 	}

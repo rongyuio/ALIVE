@@ -38,8 +38,8 @@ func newPlayingPlayerApp(t *testing.T, playing bool) *App {
 	t.Helper()
 	room := Streamer{Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题", Live: true}
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	s := &roomSession{key: watchKey(room), room: room, playing: playing, firstFrame: true}
 	p, err := ui.NewVideoPlayer(&endlessDecoder{})
 	if err != nil {
@@ -64,7 +64,7 @@ var chromeProbes = []string{"收起播放页", "重新加载"}
 func assertChromeShown(t *testing.T, tt *ui.Tester, when string) {
 	t.Helper()
 	for _, name := range chromeProbes {
-		if _, ok := tt.Access(name); !ok {
+		if _, ok := tt.AccessNamed(name); !ok {
 			t.Errorf("%s：%q 不在无障碍树里，浮层没回来", when, name)
 		}
 	}
@@ -73,7 +73,7 @@ func assertChromeShown(t *testing.T, tt *ui.Tester, when string) {
 func assertChromeGone(t *testing.T, tt *ui.Tester, a *App, when string) {
 	t.Helper()
 	for _, name := range chromeProbes {
-		if _, ok := tt.Access(name); ok {
+		if _, ok := tt.AccessNamed(name); ok {
 			t.Errorf("%s：%q 还在无障碍树里，浮层没让位", when, name)
 		}
 	}
@@ -93,7 +93,7 @@ func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 进直播间那一下指针本来就在窗口里。
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针刚进窗口")
@@ -104,7 +104,7 @@ func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 	assertChromeGone(t, tt, a, "指针停住之后")
 
 	// 动一下：全部回来，不用再等。
-	tt.Move(700, 420)
+	tt.MoveTo(ui.Point{X: 700, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针再动一下")
@@ -120,18 +120,18 @@ func TestPlayerChromeHidesWhenPointerLeavesWindow(t *testing.T) {
 	a := newPlayingPlayerApp(t, true)
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针在窗口里")
 
-	tt.FingerUp(640, 420)
+	tt.FingerUp(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeGone(t, tt, a, "指针离开窗口")
 
 	// 回到窗口里：立刻亮，不用等计时。
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeShown(t, tt, "指针回到窗口")
@@ -142,7 +142,7 @@ func TestPlayerChromeStaysWhilePaused(t *testing.T) {
 	a := newPlayingPlayerApp(t, false)
 	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Advance(chromeIdleAfter * 2)
 	tt.Frame()
@@ -152,7 +152,7 @@ func TestPlayerChromeStaysWhilePaused(t *testing.T) {
 	assertChromeShown(t, tt, "暂停")
 
 	// 但指针离开窗口照样立刻让位：人不在这一屏了，这一条排在「暂停常显」前面。
-	tt.FingerUp(640, 420)
+	tt.FingerUp(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 	assertChromeGone(t, tt, a, "暂停 + 指针离开窗口")
@@ -168,9 +168,9 @@ func TestPlayerChromeStaysWhilePaused(t *testing.T) {
 // 到位。窗口模式没这块拖窗区，所以只有全屏露出马脚。
 func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 	a := newPlayingPlayerApp(t, true)
-	a.WinFull = true
+	a.setWinFull(true)
 	tt := ui.NewTester(a.Shell, 1280, 800)
-	tt.Move(640, 420)
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
 	tt.Frame()
 	tt.Frame()
 
@@ -194,7 +194,7 @@ func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 	}
 
 	// 回来：动了指针之后同样要过渡，不是啪一下全亮。
-	tt.Move(700, 420)
+	tt.MoveTo(ui.Point{X: 700, Y: 420})
 	tt.Frame()
 	showBack, showPlay := chromeTravel(t, tt, 18)
 	if n := midSamples(showBack, back0.Y-10, back0.Y); n < 3 {
@@ -220,6 +220,48 @@ func chromeTravel(t *testing.T, tt *ui.Tester, frames int) (back, play []float32
 		play = append(play, p.Y)
 	}
 	return back, play
+}
+
+// 浮层淡出的那条动画是页面树里的东西：页面被丢弃（收起 / 关闭 / 换页）
+// 时，它的帧循环和 Watch 也跟着停。缓存在 App 上跨页面复用的话，下一次
+// 进播放页拿到的是一条停住不动的值——离开时刚好淡到 0 的话，之后无论
+// 从观测墙还是从平台进来，顶栏和控制条永远不显示（光标可见，因为显隐
+// 信号是 false）。
+func TestPlayerChromeShowsAgainAfterLeavingHidden(t *testing.T) {
+	room := Streamer{Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题", Live: true}
+	a := newPlayingPlayerApp(t, true)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
+	tt.Frame()
+	tt.Frame()
+	assertChromeShown(t, tt, "刚进播放页")
+
+	// 指针停住：浮层一起让位，淡到全隐。
+	tt.Advance(chromeIdleAfter + 100*time.Millisecond)
+	tt.Frame()
+	assertChromeGone(t, tt, a, "指针停住")
+
+	// 浮层藏着的时候收起（Esc / 岛的 X 走的是同一类离开）。
+	a.collapsePlayer()
+	tt.Frame()
+	tt.Frame()
+	if a.Router.Path() == routePlayer {
+		t.Fatal("前提：收起之后不该还在播放页")
+	}
+
+	// 从平台 / 观测墙再进来，动一下指针。
+	a.openRoom(room)
+	tt.Frame()
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: 700, Y: 420})
+	tt.Frame()
+	for range 5 {
+		tt.Frame()
+	}
+	if f := a.chromeFadeAnim.Get(); f < 0.99 {
+		t.Fatalf("回到播放页后浮层淡出值停在 %.2f：控件永远看不见", f)
+	}
+	assertChromeShown(t, tt, "重新进入后")
 }
 
 // midSamples 数 series 里严格落在 a 与 b 之间的采样点数：一帧到位时是 0。

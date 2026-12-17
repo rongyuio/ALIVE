@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -132,18 +133,18 @@ func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, f
 	pos := 0
 	for _, p := range parts {
 		if p.emote == nil {
-			out.spans = append(out.spans, ui.Span{Text: p.text, Size: fontSize})
+			out.spans = append(out.spans, ui.Span{Text: p.text, Style: style.FontSize(fontSize)})
 			pos += len([]rune(p.text))
 			continue
 		}
 		w, h := danmuEmoteSize(*p.emote, fontSize)
 		out.spans = append(out.spans, ui.Span{
 			Text: "￼",
-			Size: fontSize,
+
 			// 表情不坐在基线上：留一点下沉，和汉字的重心对齐。
 			ObjectWidth:   w,
 			ObjectHeight:  h * 0.78,
-			ObjectDescent: h * 0.22,
+			ObjectDescent: h * 0.22, Style: style.FontSize(fontSize),
 		})
 		out.objs[pos] = danmuObject{emote: *p.emote, w: w}
 		out.hasEmote = true
@@ -158,7 +159,7 @@ func buildDanmuSpans(platform live.Platform, text string, emotes []live.Emote, f
 // 的字重，和画上去的那个不一致时量出来偏窄，尾巴会提前离开画面。
 func (s danmuSpans) setWeight(w int) {
 	for i := range s.spans {
-		s.spans[i].Weight = w
+		s.spans[i].Style = style.Of(s.spans[i].Style, style.FontWeight(style.Weight(w)))
 	}
 }
 
@@ -166,18 +167,25 @@ func (s danmuSpans) setWeight(w int) {
 //
 // 取图在构建期完成，绘制回调里只画：回调可能被反复调用（纯重绘帧会复用它），
 // 在里面取图会变成每帧一次缓存查询，甚至触发加载。
-func (s danmuSpans) richText(c *ui.Context, fontSize float32, color ui.Color) ui.Element {
-	el := ui.RichText(c, s.spans...).FontSize(fontSize).TextColor(color)
-	srcs := make(map[int]ui.ImageSource, len(s.objs))
-	for at, ob := range s.objs {
-		if src := images.Image(c, ob.emote.URL, ob.w); src != nil {
-			srcs[at] = src
-		}
-	}
-	el.DrawObjects(func(p *ui.Painter, at int, r ui.Rect) {
-		if src, ok := srcs[at]; ok {
-			p.Image(src, r, ui.Contain)
+func (s danmuSpans) richText(fontSize float32, color func() style.Color) ui.Element {
+	// 1.0 里内联对象就是元素本身：把它摆到字中间，RichText 按行排版。
+	// 取图仍在构建期完成，绘制时只画。
+	el := ui.RichText(func() {
+		at := 0
+		for _, sp := range s.spans {
+			if sp.ObjectWidth > 0 {
+				if ob, ok := s.objs[at]; ok {
+					if src := images.Image(ob.emote.URL, ob.w); src != nil {
+						ui.Image(images.At(src)).Fit(ui.Contain).
+							Style(style.Width(sp.ObjectWidth), style.Height(sp.ObjectHeight))
+					}
+				}
+				at++
+				continue
+			}
+			ui.Text(sp.Text).Style(style.FontSize(fontSize))
+			at += len([]rune(sp.Text))
 		}
 	})
-	return el
+	return el.Style(style.FontSize(fontSize), style.TextColor(color))
 }

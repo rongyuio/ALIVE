@@ -17,7 +17,7 @@ func TestShortcutPanelTogglesClosedWithQuestionMark(t *testing.T) {
 
 	tt.Key(ui.Shift, ui.KeySlash)
 	tt.Frame()
-	if !a.ShortcutsOpen {
+	if !a.shortcutsFlag().Value() {
 		t.Fatal("? 没有打开快捷键说明")
 	}
 	if !tt.HasText("快捷键") {
@@ -27,7 +27,7 @@ func TestShortcutPanelTogglesClosedWithQuestionMark(t *testing.T) {
 	// 再按一次同一个键：面板关掉。
 	tt.Key(ui.Shift, ui.KeySlash)
 	tt.Frame()
-	if a.ShortcutsOpen {
+	if a.shortcutsFlag().Value() {
 		t.Fatal("再按一次 ? 没有关掉面板")
 	}
 	if tt.HasText("快捷键") {

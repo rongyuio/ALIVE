@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -26,7 +27,7 @@ const (
 
 // panelWidth 是钳制到 168–320 之后的面板宽度。
 func (a *App) panelWidth() float32 {
-	w := a.DanmuPanelW
+	w := a.getDanmuPanelW()
 	if w < danmuPanelMinW {
 		w = danmuPanelMinW
 	}
@@ -39,93 +40,97 @@ func (a *App) panelWidth() float32 {
 // danmuPanel 是播放页右侧的弹幕列表。
 //
 // 收起时它仍然占一个零宽的位置——面板本身不渲染，但边缘把手始终在，
-// 鼠标移到右边缘才浮出小舌。之前我把把手写在面板内部，一收起就整个
-// 消失，再没有入口能把它叫回来。
-func (a *App) danmuPanel(c *ui.Context) {
-	open := a.DanmuPanelOn
-	w := a.panelWidth()
-	if !open {
-		w = 0
-	}
+// 鼠标移到右边缘才浮出小舌。1.0 的视图只建一次，所以「开着吗」和
+// 「多宽」都活在信号里：把手只写信号，宽度、内容、把手方向都跟着它走。
+func (a *App) danmuPanel() {
+	open := a.ensurePanelOpen()
+	width := a.ensurePanelWidth()
 
-	// 高度由父级 Row 的 Stretch 撑满，这里只定宽——
-	// 写成 Fill 会把宽度也一起改成 100%。
-	panel := ui.Column(c).Width(w)
-	if open {
-		panel.Background(theme.BgSecondary).Label("弹幕列表")
-	}
+	panel := ui.Column().
+		Style(style.Width(func() float32 {
+			if !open.Get() {
+				return 0
+			}
+			return width.Get()
+		})).
+		Style(style.Dynamic(func() style.Attr {
+			if open.Get() {
+				return style.Background(colorNow(theme.BgSecondary))
+			}
+			return style.Attr{}
+		})).
+		Label("弹幕列表")
+
 	panel.Children(func() {
-		if open {
+		ui.Show(open.Get, func() {
 			// 左侧 1px 分隔线
-			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(1).
-				Background(theme.Separator)
-			a.danmuResizer(c)
-			a.danmuPanelList(c)
-		}
-		a.danmuPanelHandle(c, open)
+			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0),
+				style.Bottom(0), style.Width(1), style.Background(theme.Separator))
+			a.danmuPanelList()
+			a.danmuResizer()
+		})
+		a.danmuPanelHandle(open)
 	})
+}
+
+// ensurePanelOpen / ensurePanelWidth 直接返回 App 上的唯一信号，不再另拷一份。
+func (a *App) ensurePanelOpen() *ui.Signal[bool] { return a.ensureDanmuPanelOn() }
+
+func (a *App) setPanelOpen(on bool) {
+	a.setDanmuPanelOn(on)
+	a.markDirty()
+}
+
+func (a *App) ensurePanelWidth() *ui.Signal[float32] { return a.ensureDanmuPanelW() }
+
+func (a *App) setPanelWidth(w float32) {
+	if w < danmuPanelMinW {
+		w = danmuPanelMinW
+	}
+	if w > danmuPanelMaxW {
+		w = danmuPanelMaxW
+	}
+	a.setDanmuPanelW(w)
+	a.markDirty()
 }
 
 // danmuResizer 是面板左沿 5px 的可拉伸热区。
 //
-// 两处坑：
-//
-//  1. Pressed / PointerPosition 的 over 都要求指针还停在那 5px 里，一拖出去
-//     信号就断，松手前再也收不到位置。Dragged 是 press 级状态，指针跑到
-//     元素外仍然为真。
-//  2. 热区自己会跟着面板左移，用它的局部坐标算位移会自我放大——实测拖 60
-//     宽了 66。改成拿面板**右沿**做参考系：拖动中右沿不动（面板是 Row 的
-//     定宽尾元素，只会往左长），贴右沿那块 1px 锚点的局部 x 就是稳定的
-//     指针坐标。（Bounds 也不能用来拼绝对坐标：文档写明它给的是上一帧的
-//     盒，和当帧的局部 x 混用每帧都会叠一点误差。）
-func (a *App) danmuResizer(c *ui.Context) {
-	// 右沿锚点：只提供参考系，不画、不吃鼠标
-	anchor := ui.Box(c).Absolute().Right(0).Top(0).Bottom(0).Width(1)
-	ax, _, _ := anchor.PointerPosition()
+// 参考系拿面板**右沿**：拖动中右沿不动（面板是 Row 的定宽尾元素，只会往
+// 左长），指针坐标因此稳定。1.0 的 OnPointer 给的 X 是相对元素自己盒子的
+// 坐标，而面板宽度一变盒子就跟着挪，ev.X 几乎不动——拖拽看起来没反应。
+// 所以用窗口坐标 ev.Window.X，和升级前读右沿锚点的 PointerPosition 等价。
+func (a *App) danmuResizer() {
+	rz := ui.Box().
+		Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0),
+			style.Width(5), style.Cursor(style.CursorResizeEW)).
+		Style(style.Background(style.Transparent),
+			// .resizer:hover { background: color-mix(in srgb, var(--accent) 46%, transparent) }
+			//
+			// 必须是 Alpha 而不是 Mix(Transparent, …)：Mix 是逐通道不预乘
+			// 插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见的
+			// 暗线。
+			style.Dynamic(func() style.Attr {
+				return style.Hover(style.Background(colorNow(theme.Accent).Alpha(0.46)))
+			})).
+		Label("拖动调整弹幕面板宽度")
 
-	rz := ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(5).
-		Cursor(ui.CursorResizeEW).Label("拖动调整弹幕面板宽度")
-	if rz.Hovered() || a.panelDragW != 0 {
-		// .resizer:hover { background: color-mix(in srgb, var(--accent) 46%, transparent) }
-		//
-		// 这里必须是 Alpha 而不是 Mix(Transparent, …)：MyGo 的 Mix 是逐通道
-		// 不预乘插值，混透明色会把 RGB 一起乘到 46%，拖出来是一条几乎看不见
-		// 的暗线；CSS 的 color-mix 预乘，只掉 alpha、颜色本身保持原样。
-		rz.Background(theme.Accent.Alpha(0.46))
-	}
-
-	_, _, held := rz.Dragged()
-	pressed := rz.Pressed()
-
-	// 指针被系统抢走（PressCanceled）：显式复位，不靠「pressed/held 同时为假」
-	// 这个巧合。窗口失焦、触摸被中断都会走到这里。
-	if rz.PressCanceled() {
-		a.panelDragW = 0
-		return
-	}
-	if pressed && a.panelDragW == 0 {
-		a.panelDragW = a.panelWidth()
-		a.panelDragX = ax
-	}
-	if a.panelDragW == 0 {
-		return
-	}
-	if !pressed && !held {
-		a.panelDragW = 0
-		return
-	}
-	// 指针左移 → ax 变小 → 宽度变大
-	next := a.panelDragW - (ax - a.panelDragX)
-	if next < danmuPanelMinW {
-		next = danmuPanelMinW
-	}
-	if next > danmuPanelMaxW {
-		next = danmuPanelMaxW
-	}
-	if next != a.DanmuPanelW {
-		a.DanmuPanelW = next
-		a.markDirty()
-	}
+	// 拖动状态：按下那一帧记下起点宽度与起点 X，之后按位移改宽度。
+	dragFrom, startX := float32(0), float32(0)
+	rz.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			dragFrom, startX = a.panelWidth(), ev.Window.X
+		case ui.PointerMove:
+			if dragFrom == 0 {
+				return
+			}
+			// 指针左移（X 变小）→ 宽度变大
+			a.setPanelWidth(dragFrom - (ev.Window.X - startX))
+		case ui.PointerRelease, ui.PointerCancel:
+			dragFrom = 0
+		}
+	})
 }
 
 // danmuPanelHandle 是面板左沿那个收起 / 展开小舌。
@@ -136,92 +141,156 @@ func (a *App) danmuResizer(c *ui.Context) {
 //
 // 外层铺满整列并 Center，把固定高度的热区摆到正中，这样不用自己算
 // 面板高度（顶栏在不在、是不是全屏都会变）。
-func (a *App) danmuPanelHandle(c *ui.Context, open bool) {
-	wrap := ui.Box(c).Absolute().Left(-20).Top(0).Bottom(0).Width(20).Center()
+func (a *App) danmuPanelHandle(open *ui.Signal[bool]) {
+	wrap := ui.Box().
+		Style(style.Position(style.Absolute), style.Left(-20), style.Top(0), style.Bottom(0),
+			style.Width(20), style.Align(style.Center), style.Justify(style.Center))
 	wrap.Children(func() {
-		label := "展开弹幕"
-		if open {
-			label = "收起弹幕"
-		}
-		hot := ui.Box(c).Width(20).Height(168).Center().
-			Cursor(ui.CursorPointer).Label(label)
-		if hot.Clicked() {
-			a.DanmuPanelOn = !open
-			a.markDirty()
-		}
+		hot := ui.Box().
+			Style(style.Width(20), style.Height(168), style.Align(style.Center),
+				style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+			Label(func() string {
+				if open.Get() {
+					return "收起弹幕"
+				}
+				return "展开弹幕"
+			})
+		hot.Group()
+		hot.OnClick(func() { a.setPanelOpen(!open.Peek()) })
 		hot.Children(func() {
 			// border-radius: 10px 0 0 10px —— 只有靠面板外侧的两个角是圆的
-			tab := ui.Box(c).Width(20).Height(64).Radius(10, 0, 0, 10).
-				Background(theme.Accent).Center()
-			tab.Shadow(0, 8, 20, -10, theme.MediaShadowStrong)
-			// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
-			op := tab.AnimateTo("panel-tab", boolF(hot.Hovered()),
-				theme.Chrome())
-			tab.Opacity(op)
-			ico := iconChevronLeftBold
-			if open {
-				ico = iconChevronRightBold
-			}
+			tab := ui.Box().
+				Style(style.Width(20), style.Height(64), style.Background(theme.Accent),
+					style.Align(style.Center), style.Justify(style.Center),
+					style.Radius(10, 0, 0, 10),
+					style.Shadow(style.BoxShadow{Y: 8, Blur: 20, Spread: -10, Color: theme.MediaShadowStrong}),
+					// .panelHandleTab { opacity: 0; transition: opacity var(--dur-2) }
+					style.Opacity(0),
+					// 指针进 20×168 热区就算经过（不止 64 高的标签本身）。
+					style.GroupHover(style.Opacity(1)),
+					ui.Animate(&ui.Transition{Animation: theme.Chrome(), Opacity: true}))
 			tab.Children(func() {
-				ui.Icon(c, ico).FontSize(14).TextColor(theme.AccentText)
+				ui.Icon(iconChevronLeftBold).
+					Style(style.FontSize(14), style.TextColor(theme.AccentText),
+						style.Rotate(func() float32 {
+							if open.Get() {
+								return 180
+							}
+							return 0
+						}),
+						ui.Animate(&ui.Transition{Animation: theme.Chrome(), Pose: true}))
 			})
 		})
 	})
 }
 
-func (a *App) danmuPanelList(c *ui.Context) {
-	// 贴底由 ListState.FollowEnd 自己管：贴底时新弹幕把底推上来，用户上滑就脱离、
-	// 滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。这里只负责在脱离时累计
-	// 「N 条新弹幕」。
-	n := a.panelNewDanmu()
-	if a.PanelList.AtEnd() {
-		a.panelPending = 0
-	} else if n > 0 {
-		a.panelPending += n
-	}
+func (a *App) danmuPanelList() {
+	// 行的身份是 Seq，不是位置：日志被截断、前面的行挤掉时，剩下每行的
+	// 身份不会跟着漂。列表自己按身份对齐，滚动位置也由它保持。
+	//
+	// 项目给的是**读得出来的东西**：1.0 的视图只建一次，直接把切片传进去
+	// 等于把建它的那一帧的历史定死，之后新弹幕照进，面板再也不长。版本号
+	// 每长一条推一格，列表才重新取一次切片。
+	//
+	// 空列表不画占位文案：连接状态在后台，界面根本拿不到「正在连接」
+	// 这个事实——连上了只是没人在说话，也会一直挂着那行字。
+	a.panelList = ui.List(a.panelLines, func(d danmuLine) uint64 { return d.Seq }, func(d danmuLine, _ ui.ListRow) {
+		a.danmuPanelItem(d)
+	}).
+		// 贴底：新弹幕把底推上来，用户上滑就脱离、滑回底部又跟上，
+		// 视口变高变矮也不用谁来重新钉 Y。
+		FollowEnd().
+		Style(style.Grow(1), style.Padding(12, 10, 16, 10), style.Gap(danmuPanelListGap))
 
-	// 数据层只产出 chat 和 SC，这里不用再过滤——礼物、进场、公告
-	// 根本不会进 DanmuLog。只按上限截断。
+	// 「N 条新弹幕」：计数本身仍是普通字段（同一个真相），信号是它给界面
+	// 的那一面——tickDanmuPanel 每帧把字段写进去。
+	pending := a.ensurePanelPending()
+	ui.Show(func() bool { return pending.Get() > 0 }, func() {
+		pill := ui.Row().Style(style.Height(28), style.Padding(0, 12, 0, 12), style.Gap(5), style.Radius(theme.RadiusFull), style.Background(theme.Accent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Attach(
+
+			style.AnchorBottom, style.AnchorBottom), style.Bottom(12)).Label("回到最新弹幕")
+
+		pill.OnClick(func() {
+			if a.panelList != nil {
+				a.panelList.ScrollToEnd()
+			}
+			a.panelPending = 0
+			pending.Set(0)
+		})
+		pill.Children(func() {
+			// 胶囊前面有一枚 ArrowDown（12px / 2.6）
+			ui.Icon(iconArrowDown).Style(style.FontSize(12), style.TextColor(theme.AccentText))
+			ui.Textf("%d 条新弹幕", pending).
+				Style(style.FontSize(theme.TextXS), style.FontWeight(600), style.TextColor(theme.AccentText))
+		})
+	})
+}
+
+// panelLines 是面板要显示的那一段历史，尾部截断到 danmuPanelMaxLines。
+//
+// 先读一下版本号：ui.List 的项目就是绑在这个读数上的，日志每长一条，
+// 版本号推一格，列表才重新取一次切片。
+func (a *App) panelLines() []danmuLine {
+	a.danmuLogVersion().Get()
 	list := a.DanmuLog
 	if len(list) > danmuPanelMaxLines {
 		list = list[len(list)-danmuPanelMaxLines:]
 	}
-	// Key 不捕获这一帧的局部 list。它被存进长期 ListState：面板收起后
-	// danmuPanelList 不再执行，闭包一直是旧快照；任何在别的路径上对这个
-	// ListState 调 Key 的地方（ScrollToEnd 一族）都会拿到过期切片并越界。
-	a.PanelList.Key = func(i int) any {
-		log := a.DanmuLog
-		if len(log) > danmuPanelMaxLines {
-			log = log[len(log)-danmuPanelMaxLines:]
-		}
-		if i < 0 || i >= len(log) {
-			return i
-		}
-		return log[i].Seq
-	}
+	return list
+}
 
-	// 空列表不画占位文案：连接状态在后台，界面根本拿不到「正在连接」
-	// 这个事实——连上了只是没人在说话，也会一直挂着那行字。
-	ui.List(c, &a.PanelList, len(list), func(i int) {
-		a.danmuPanelItem(c, list[i])
-	}).Grow(1).Padding(12, 10, 16, 10).Gap(danmuPanelListGap)
-
-	if a.panelPending > 0 {
-		pill := ui.Row(c).Height(28).Padding(0, 12, 0, 12).Gap(5).
-			Radius(theme.RadiusFull).Background(theme.Accent).Center().
-			Cursor(ui.CursorPointer).Label("回到最新弹幕").
-			Attach(ui.AnchorBottom, ui.AnchorBottom).Bottom(12)
-		if pill.Clicked() {
-			a.PanelList.ScrollToEnd()
-			a.panelPending = 0
-		}
-		pill.Children(func() {
-			// 胶囊前面有一枚 ArrowDown（12px / 2.6）
-			ui.Icon(c, iconArrowDown).FontSize(12).TextColor(theme.AccentText)
-			ui.Text(c, fmt.Sprintf("%d 条新弹幕", a.panelPending)).
-				FontSize(theme.TextXS).FontWeight(600).TextColor(theme.AccentText)
-		})
+// danmuLogVersion 是弹幕历史的版本号。
+//
+// 1.0 的视图只建一次，切片是值不是读口：换了切片没有任何人会醒来。
+// 增删历史的两条路（appendDanmuLog / clearDanmuLog）都从这里推一格。
+func (a *App) danmuLogVersion() *ui.Signal[int] {
+	if a.danmuLogSeq == nil {
+		// 换房间 / 离开播放页时 setFocus 在视图构建与帧循环里清历史，这是
+		// 有意的写入，不按误写报告。
+		a.danmuLogSeq = ui.NewSignal(0).OwnedWrite()
 	}
+	return a.danmuLogSeq
+}
+
+// appendDanmuLog 记一条历史，并推一格版本号。
+func (a *App) appendDanmuLog(d danmuLine) {
+	a.DanmuLog = append(a.DanmuLog, d)
+	if len(a.DanmuLog) > danmuLogMax {
+		a.DanmuLog = a.DanmuLog[len(a.DanmuLog)-danmuLogMax:]
+	}
+	a.danmuLogVersion().Update(func(v int) int { return v + 1 })
+}
+
+// clearDanmuLog 清空历史（换台、离开播放页），同样推一格版本号。
+func (a *App) clearDanmuLog() {
+	a.DanmuLog = nil
+	a.danmuLogVersion().Update(func(v int) int { return v + 1 })
+}
+
+// ensurePanelPending 是「N 条新弹幕」给界面的那一面。
+func (a *App) ensurePanelPending() *ui.Signal[int] {
+	if a.panelPendingSig == nil {
+		a.panelPendingSig = ui.NewSignal(0)
+	}
+	return a.panelPendingSig
+}
+
+// tickDanmuPanel 每帧结算一次面板的未读计数，由播放页的帧循环调用。
+//
+// 结算本身（panelNewDanmu）读的是普通字段，所以必须有地方每帧调一次：
+// 1.0 的视图只建一次，把它写在视图里等于只算建视图那一帧。
+func (a *App) tickDanmuPanel() {
+	if !a.ensurePanelOpen().Peek() {
+		return
+	}
+	n := a.panelNewDanmu()
+	atEnd := a.panelList == nil || ui.Untrack(func() bool { return a.panelList.AtEnd() })
+	if atEnd {
+		a.panelPending = 0
+	} else if n > 0 {
+		a.panelPending += n
+	}
+	a.ensurePanelPending().Set(a.panelPending)
 }
 
 // panelLineMark 是「上次结算时最后看到的那一条」的身份。
@@ -285,45 +354,50 @@ func (a *App) panelNewDanmu() int {
 //
 // 正文的 line-height 是 1.5（继承自 .item），Meta 行也一样——不写的话
 // MyGo 的默认行高会把每条弹幕撑得高出一截。
-func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
+func (a *App) danmuPanelItem(d danmuLine) {
 	if d.Kind == danmuSuperChat {
-		a.danmuPanelSuperChat(c, d)
+		a.danmuPanelSuperChat(d)
 		return
 	}
 
-	item := ui.Column(c).Gap(danmuPanelRowGap).
-		FillWidth().
-		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Radius(theme.RadiusXS)
-	item.Background(hoverSurface(item, "danmu-item-bg", item.Hovered(), theme.FillQuaternary))
+	item := ui.Column().Style(style.Gap(danmuPanelRowGap), style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Radius(theme.RadiusXS))
+	item.Style(hoverFill(theme.FillQuaternary))
 
 	item.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
 			if d.Level > 0 {
-				a.danmuChip(c, fmt.Sprintf("Lv.%d", d.Level), levelChipColor(d.Platform, d.Level), ui.Color{})
+				// 斗鱼的等级色表分深浅两套，按当前配色明暗取；换日/夜时重建这一枚。
+				ui.DynamicOn(func() bool { return theme.Current().Dark }, func(bool) {
+					a.danmuChip(fmt.Sprintf("Lv.%d", d.Level), levelChipColor(d.Platform, d.Level), style.Color{})
+				})
 			}
 			// 粉丝牌：名称 + 牌子等级。名称过长时截断——牌子名可以很长，
 			// 不能把昵称挤没。
 			if d.Medal.Name != "" {
 				bg, bgEnd := medalChipColors(d)
-				a.danmuChip(c, fmt.Sprintf("%s %d", d.Medal.Name, d.Medal.Level), bg, bgEnd)
+				a.danmuChip(fmt.Sprintf("%s %d", d.Medal.Name, d.Medal.Level), bg, bgEnd)
 			}
 			// .user { nowrap; overflow: hidden; text-overflow: ellipsis }
 			// 靠一层 Grow 的盒子给昵称一个上界，长昵称才不会顶出面板。
-			ui.Box(c).Grow(1).Children(func() {
-				ui.Text(c, d.Nick).FontSize(theme.Text2XS).FontWeight(600).
-					SingleLine().LineHeight(1.5).TextColor(theme.TextPrimary)
+			ui.Box().Style(style.Grow(1)).Children(func() {
+				ui.Text(d.Nick).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(theme.TextPrimary))
 			})
 		})
 
 		// 纯图弹幕：整条就是一张表情，正文是空串。
 		if d.imageOnly() {
 			w, h := emoteSize(d.Emotes[0], theme.TextSM*danmuStickerScale)
-			if src := images.Image(c, d.Emotes[0].URL, w); src != nil {
-				ui.Image(c, src).Size(w, h)
+			// 一行只建一次，而表情图是异步下下来的：不跟着「图在不在」换代，
+			// 先到的那几条会永远停在一块空白上。
+			if src := images.Image(d.Emotes[0].URL, w); src != nil {
+				ui.Show(images.Shown(src), func() {
+					ui.Image(images.At(src)).Style(style.Width(w), style.Height(h))
+				}, func() {
+					ui.Box().Style(style.Width(w), style.Height(h))
+				})
 			} else {
 				// 图还在路上：留一块同尺寸的空位，别让这一行塌掉再回弹
-				ui.Box(c).Size(w, h)
+				ui.Box().Style(style.Width(w), style.Height(h))
 			}
 			return
 		}
@@ -333,13 +407,17 @@ func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
 		//
 		// 正文颜色跟「彩色弹幕」开关走：开了用平台下发的原生字色（白映射回
 		// 主题正文色，浅色主题下才是白字压白底），关了统一用主题正文色。
-		fg := danmuColor(d, a.DanmuColorful, theme.TextPrimary)
+		fg := func() style.Color {
+			if c, ok := danmuHexColor(d, a.getDanmuColorful()); ok {
+				return c
+			}
+			return colorNow(theme.TextPrimary)
+		}
 		if rs := buildDanmuSpans(d.Platform, d.Text, d.Emotes, theme.TextSM); rs.hasEmote {
-			rs.richText(c, theme.TextSM, fg).LineHeight(1.5)
+			rs.richText(theme.TextSM, fg).Style(style.LineHeight(1.5))
 			return
 		}
-		ui.Text(c, d.Text).FontSize(theme.TextSM).LineHeight(1.5).
-			TextColor(fg)
+		ui.Text(d.Text).Style(style.FontSize(theme.TextSM), style.LineHeight(1.5), style.TextColor(fg))
 	})
 }
 
@@ -357,24 +435,21 @@ func (a *App) danmuPanelItem(c *ui.Context, d danmuLine) {
 //
 // 上下内边距不相等，这是有意的：行盒的字垂直位置由字体度量决定，字面
 // 并不在行盒正中（见 chipOpticalLift），对称的内边距会让字看着压在下沿。
-func (a *App) danmuChip(c *ui.Context, text string, bg, bgEnd ui.Color) {
+func (a *App) danmuChip(text string, bg, bgEnd style.Color) {
 	lift := chipOpticalLift()
-	chip := ui.Box(c).Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5).
-		Radius(theme.RadiusFull).Shrink(0).MaxWidth(96)
+	chip := ui.Box().Style(style.Padding(danmuChipPadV-lift, 5, danmuChipPadV+lift, 5), style.Radius(theme.RadiusFull), style.NoShrink(true), style.MaxWidth(96))
 	fg := chipTextColor(bg)
-	if bg.A != 0 {
-		if bgEnd.A != 0 && bgEnd != bg {
-			chip.Gradient(bg, bgEnd, 45)
-		} else {
-			chip.Background(bg)
-		}
-	} else {
-		chip.Background(theme.FillTertiary)
+	switch {
+	case bg.A == 0:
+		chip.Style(style.Background(theme.FillTertiary))
+	case bgEnd.A != 0 && bgEnd != bg:
+		// 两段色：从左下到右上 45°，和 CSS 的 linear-gradient 同一方向。
+		chip.Style(ui.GradientFill(ui.LinearGradient{From: bg, To: bgEnd, Angle: 45}))
+	default:
+		chip.Style(style.Background(bg))
 	}
 	chip.Children(func() {
-		ui.Text(c, text).FontSize(theme.Text2XS).FontWeight(600).
-			SingleLine().LineHeight(1.5).TextColor(fg).
-			FontFeatures("tnum")
+		ui.Text(text).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(fg), style.FontFeatures("tnum"))
 	})
 }
 
@@ -410,16 +485,16 @@ var chipOpticalLift = sync.OnceValue(func() float32 {
 // 有平台底色：纯白，不描边、不按亮度换深字——底色是平台定的，网页端
 // 也是白字直铺，我们自己加描边只会在 11px 中文笔画间糊出黑框。
 // 没有平台配色（中性胶囊）时退一档灰，不抢平台上真牌子的位置。
-func chipTextColor(bg ui.Color) ui.Color {
+func chipTextColor(bg style.Color) func() style.Color {
 	if bg.A == 0 {
 		return theme.TextSecondary
 	}
-	return theme.White
+	return func() style.Color { return theme.White }
 }
 
 // validHexRGB 检查平台下发的是不是合法的 #RRGGBB。
 //
-// ui.Hex 遇到非十六进制字符直接 panic，而醒目留言的背景色是平台 JSON
+// s.Hex 遇到非十六进制字符直接 panic，而醒目留言的背景色是平台 JSON
 // 里的任意字符串（B 站只校验过长度和 '#' 前缀）。不合法就退回档位配色，
 // 不能让一条 '#ZZZZZZ' 打崩整个进程。
 func validHexRGB(s string) bool {
@@ -476,7 +551,7 @@ func superChatTierFor(price int) superChatTier {
 // 平台把卡拆成三段时（B 站）用平台给的那三支；缺任何一支就整张按金额落档
 // 查表。斗鱼、虎牙只给一支头部色，混着用会做出三段同色的卡：金额胶囊压在
 // 头部上，没有对比度就等于没有胶囊。
-func superChatColors(d danmuLine) (head, amount, body ui.Color) {
+func superChatColors(d danmuLine) (head, amount, body style.Color) {
 	if validHexRGB(d.Background) && validHexRGB(d.BackgroundPrice) && validHexRGB(d.BackgroundBottom) {
 		return theme.HexColor(d.Background), theme.HexColor(d.BackgroundPrice), theme.HexColor(d.BackgroundBottom)
 	}
@@ -489,34 +564,26 @@ func superChatColors(d danmuLine) (head, amount, body ui.Color) {
 // 上段是头部色，摆金额胶囊和昵称；下段是正文色块。两段的底色由
 // superChatColors 决定，字色按底色对比度取（theme.InkOn），不写死白：
 // 这套底色从 #EDF5FF 的近白到 #AB1A32 的深红都有。
-func (a *App) danmuPanelSuperChat(c *ui.Context, d danmuLine) {
+func (a *App) danmuPanelSuperChat(d danmuLine) {
 	head, amount, body := superChatColors(d)
 
 	// 上段：金额胶囊 + 昵称。只有上方两个角是圆的——它和下段拼成一张卡片。
-	ui.Column(c).FillWidth().Radius(theme.RadiusXS, theme.RadiusXS, 0, 0).
-		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Background(head).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Background(head), style.Radius(theme.RadiusXS, theme.RadiusXS, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Baseline)).Children(func() {
 			lift := chipOpticalLift()
-			badge := ui.Box(c).Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6).
-				Radius(theme.RadiusFull).Background(amount).Shrink(0)
+			badge := ui.Box().Style(style.Padding(danmuChipPadV-lift, 6, danmuChipPadV+lift, 6), style.Radius(theme.RadiusFull), style.Background(amount), style.NoShrink(true))
 			badge.Children(func() {
-				ui.Text(c, fmt.Sprintf("¥%d", d.Price)).
-					FontSize(theme.Text2XS).FontWeight(700).
-					TextColor(theme.InkOn(amount)).FontFeatures("tnum")
+				ui.Textf("¥%d", d.Price).
+					Style(style.FontSize(theme.Text2XS), style.FontWeight(700), style.TextColor(theme.InkOn(amount)), style.FontFeatures("tnum"))
 			})
-			ui.Box(c).Grow(1).Children(func() {
-				ui.Text(c, d.Nick).FontSize(theme.Text2XS).FontWeight(600).
-					SingleLine().LineHeight(1.5).TextColor(theme.InkOn(head))
+			ui.Box().Style(style.Grow(1)).Children(func() {
+				ui.Text(d.Nick).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.SingleLine(true), style.LineHeight(1.5), style.TextColor(theme.InkOn(head)))
 			})
 		})
 	})
 
 	// 下段：正文。
-	ui.Box(c).FillWidth().Radius(0, 0, theme.RadiusXS, theme.RadiusXS).
-		Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH).
-		Background(body).Children(func() {
-		ui.Text(c, d.Text).FontSize(theme.TextSM).LineHeight(1.5).
-			TextColor(theme.InkOn(body))
+	ui.Box().Style(style.Width(style.Fill), style.Padding(danmuPanelPadV, danmuPanelPadH, danmuPanelPadV, danmuPanelPadH), style.Background(body), style.Radius(0, 0, theme.RadiusXS, theme.RadiusXS)).Children(func() {
+		ui.Text(d.Text).Style(style.FontSize(theme.TextSM), style.LineHeight(1.5), style.TextColor(theme.InkOn(body)))
 	})
 }

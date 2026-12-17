@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/applog"
@@ -58,28 +59,27 @@ type diagGroup struct {
 // 它不读 state.json、不读登录态；只打包日志、最近事件、崩溃/卡死现场、
 // 环境指纹和指标。顺序是「状态 → 动作 → 结果」：用户先看清现在什么样，
 // 再决定导不导，导出后的产物就在正下方，带复制路径和定位。
-func (a *App) syncDiagBody(c *ui.Context) {
-	ui.Column(c).Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4).
-		Gap(theme.Space3).Children(func() {
-		a.syncHint(c, "导出日志、最近事件、崩溃/卡死现场、环境指纹和指标。不包含登录态和 state.json。")
+func (a *App) syncDiagBody() {
+	ui.Column().Style(style.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), style.Gap(theme.Space3)).Children(func() {
+		a.syncHint("导出日志、最近事件、崩溃/卡死现场、环境指纹和指标。不包含登录态和 state.json。")
 
-		a.updateLine(c)
+		a.updateLine()
 
-		a.diagCard(c)
+		a.diagCard()
 
-		ui.Row(c).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
-			if !a.DiagEmpty {
-				a.diagTextAction(c, "复制摘要", func() {
+		ui.Row().Style(style.Gap(theme.Space2), style.Align(style.Center)).Children(func() {
+			if !a.getDiagEmpty() {
+				a.diagTextAction("复制摘要", func() {
 					mygo.Clipboard.WriteText(a.diagText())
 					a.toastTone("诊断摘要已复制", toastSuccess)
 				})
 			}
-			ui.Box(c).Grow(1)
-			a.syncButton(c, syncActProfile, iconActivity, "30 秒性能剖析", false, a.profileCPU, a.stopProfile)
-			a.syncButton(c, syncActExport, iconUpload, "导出诊断包", true, a.exportDiagnostics, nil)
+			ui.Box().Style(style.Grow(1))
+			a.syncButton(syncActProfile, iconActivity, "30 秒性能剖析", false, a.profileCPU, a.stopProfile)
+			a.syncButton(syncActExport, iconUpload, "导出诊断包", true, a.exportDiagnostics, nil)
 		})
 
-		a.diagResult(c)
+		a.diagResult()
 	})
 }
 
@@ -87,40 +87,35 @@ func (a *App) syncDiagBody(c *ui.Context) {
 //
 // 全零时整块压成一句话。冷启动的截图原来是一屏「—」和「0」，看起来像坏了；
 // 那五行只是还没开始播。
-func (a *App) diagCard(c *ui.Context) {
-	ui.Column(c).Gap(theme.Space2).Padding(8, 12, 10, 12).Radius(theme.RadiusMD).
-		Background(theme.FillQuaternary).Children(func() {
-		ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "本次运行").FontSize(theme.Text2XS).FontWeight(600).
-				TextColor(theme.TextMeta).Grow(1)
-			a.diagTextAction(c, "刷新指标", func() {
-				a.DiagGroups, a.DiagEmpty = diagnosticGroups()
+func (a *App) diagCard() {
+	ui.Column().Style(style.Gap(theme.Space2), style.Padding(8, 12, 10, 12), style.Radius(theme.RadiusMD), style.Background(theme.FillQuaternary)).Children(func() {
+		ui.Row().Style(style.Height(20), style.Align(style.Center)).Children(func() {
+			ui.Text("本次运行").Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.TextMeta), style.Grow(1))
+			a.diagTextAction("刷新指标", func() {
+				a.setDiagSnapshot(diagnosticGroups())
 			})
 		})
 
-		if a.DiagEmpty {
-			ui.Text(c, "还没有播放记录。导出包里仍然有环境指纹、日志和指标原始值。").
-				FontSize(theme.TextXS).TextColor(theme.TextMeta)
+		if a.getDiagEmpty() {
+			ui.Text("还没有播放记录。导出包里仍然有环境指纹、日志和指标原始值。").
+				Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextMeta))
 			return
 		}
 
-		for gi, g := range a.DiagGroups {
+		for gi, g := range a.getDiagGroups() {
 			if gi > 0 {
-				ui.Box(c).Height(theme.Space1)
+				ui.Box().Style(style.Height(theme.Space1))
 			}
 			// 组标题比行标签更深、更重：不然「播放页」读起来像又一行指标。
-			ui.Text(c, g.title).FontSize(theme.Text2XS).FontWeight(600).
-				TextColor(theme.TextSecondary)
+			ui.Text(g.title).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.TextSecondary))
 			for _, row := range g.rows {
-				ui.Row(c).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, row.label).FontSize(theme.TextXS).TextColor(theme.TextMeta).
-						Width(diagLabelW).SingleLine()
+				ui.Row().Style(style.Gap(theme.Space2), style.Align(style.Center)).Children(func() {
+					ui.Text(row.label).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextMeta), style.Width(diagLabelW), style.SingleLine(true))
 					col := theme.TextSecondary
 					if row.bad {
 						col = theme.DangerInk
 					}
-					ui.Text(c, row.value).FontSize(theme.TextXS).TextColor(col).
-						Grow(1).TextAlign(ui.End).SingleLine()
+					ui.Text(row.value).Style(style.FontSize(theme.TextXS), style.TextColor(col), style.Grow(1), style.TextAlign(style.End), style.SingleLine(true))
 				})
 			}
 		}
@@ -130,29 +125,29 @@ func (a *App) diagCard(c *ui.Context) {
 // diagTextAction 是卡内的次级文字动作（刷新指标、复制摘要）。
 //
 // 自绘控件三件套：Label 跟屏幕文字一致、指针光标、Clicked 写在链上。
-func (a *App) diagTextAction(c *ui.Context, label string, on func()) {
-	btn := ui.Box(c).Height(20).Padding(0, 4, 0, 4).Radius(theme.RadiusXS).
-		Center().Cursor(ui.CursorPointer).Label(label)
-	col := hoverInk(btn, "diag-text-ink", btn.Hovered(), theme.TextMeta, theme.TextPrimary)
+func (a *App) diagTextAction(label string, on func()) {
+	btn := ui.Box().Style(style.Height(20), style.Padding(0, 4, 0, 4), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
+	btn.Group()
+	col := hoverInk(theme.TextMeta, theme.TextPrimary)
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(theme.Text2XS).FontWeight(600).TextColor(col)
+		ui.Text(label).Style(style.FontSize(theme.Text2XS), style.FontWeight(600), col)
 	})
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		on()
-	}
+	})
 }
 
 // diagIconAction 是结果条右侧的圆形图标动作（复制路径、打开所在文件夹）。
-func (a *App) diagIconAction(c *ui.Context, ico *ui.SVG, label string, on func()) {
-	btn := ui.Box(c).Size(24, 24).Radius(theme.RadiusFull).Center().
-		Cursor(ui.CursorPointer).Label(label)
-	col := hoverInk(btn, "diag-act-ink", btn.Hovered(), theme.AccentInk, theme.TextPrimary)
-	btn.Background(hoverSurface(btn, "diag-act-bg", btn.Hovered(), theme.AccentSoft))
-	if btn.Clicked() {
+func (a *App) diagIconAction(ico *ui.SVG, label string, on func()) {
+	btn := ui.Box().Style(style.Width(24), style.Height(24), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label)
+	btn.Group()
+	col := hoverInk(theme.AccentInk, theme.TextPrimary)
+	btn.Style(hoverFill(theme.AccentSoft))
+	btn.OnClick(func() {
 		on()
-	}
+	})
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(14).TextColor(col)
+		ui.Icon(ico).Style(style.FontSize(14), col)
 	})
 }
 
@@ -164,47 +159,44 @@ func (a *App) diagIconAction(c *ui.Context, ico *ui.SVG, label string, on func()
 //
 // 和导入页的 syncFeedback 分开：诊断的产物是文件，结果条要让用户下一步就能
 // 拿到它——复制完整路径、在资源管理器里选中——而不是自己去日志目录翻。
-func (a *App) diagResult(c *ui.Context) {
-	row := ui.Row(c).Gap(8).AlignItems(ui.Center)
+func (a *App) diagResult() {
+	row := ui.Row().Style(style.Gap(8), style.Align(style.Center))
 	// 只有「已写出」是一条带底色的结果条；空、进行中、错误都不铺底。
-	notice := a.SyncError == "" && !a.SyncBusy && a.SyncNotice != ""
+	notice := a.getSyncError() == "" && !a.getSyncBusy() && a.getSyncNotice() != ""
 	if notice {
-		row.Height(28).Padding(0, 10, 0, 6).Radius(theme.RadiusMD).
-			Background(theme.AccentSofter).Border(1, theme.AccentSoft)
+		row.Style(style.Height(28)).Style(style.Padding(0, 10, 0, 6)).Style(style.Radius(theme.RadiusMD)).Style(style.Background(theme.AccentSofter)).Style(style.BorderWidth(1), style.BorderColor(theme.AccentSoft))
 	} else {
 		// 空 / 进行中 / 错误也占住这 28：只有「已写出」那条换的是底色，
 		// 高度四个状态一样，居中的模态才不动。
-		row.Height(28)
+		row.Style(style.Height(28))
 	}
 	row.Children(func() {
 		switch {
-		case a.SyncError != "":
+		case a.getSyncError() != "":
 			// 错误文案带系统给的路径和原因，一行放不下：截中间，两头都留着
 			// （「谁失败」在前，「为什么」在后）。放开换行会顶破这 28 的高度。
-			ui.Icon(c, iconAlert).FontSize(14).TextColor(theme.DangerInk)
-			ui.Text(c, a.SyncError).FontSize(theme.TextXS).TextColor(theme.DangerInk).
-				Grow(1).SingleLine().TruncateMiddle()
+			ui.Icon(iconAlert).Style(style.FontSize(14), style.TextColor(theme.DangerInk))
+			ui.Text(a.getSyncError()).Style(style.FontSize(theme.TextXS), style.TextColor(theme.DangerInk), style.Grow(1), style.SingleLine(true)).TruncateMiddle()
 
-		case a.SyncBusy && a.SyncBusyAction != syncActImport:
+		case a.getSyncBusy() && a.getSyncBusyAction() != syncActImport:
 			// 进行中也占住这一行：用户点完就知道在等什么、等多久。
 			label := "正在打包诊断包…"
-			if a.SyncBusyAction == syncActProfile {
+			if a.getSyncBusyAction() == syncActProfile {
 				label = "正在剖析 30 秒样本…"
 			}
-			ui.Icon(c, iconSync).FontSize(14).TextColor(theme.TextTertiary)
-			ui.Text(c, label).FontSize(theme.TextXS).TextColor(theme.TextTertiary).Grow(1)
+			ui.Icon(iconSync).Style(style.FontSize(14), style.TextColor(theme.TextTertiary))
+			ui.Text(label).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextTertiary), style.Grow(1))
 
-		case a.SyncNotice != "":
-			ui.Icon(c, iconOkCircle).FontSize(15).TextColor(theme.AccentInk)
-			ui.Text(c, a.SyncNotice).FontSize(theme.TextXS).TextColor(theme.TextSecondary).
-				Grow(1).SingleLine().TruncateMiddle()
-			if a.SyncPath != "" {
-				a.diagIconAction(c, iconCopy, "复制文件路径", func() {
-					mygo.Clipboard.WriteText(a.SyncPath)
+		case a.getSyncNotice() != "":
+			ui.Icon(iconOkCircle).Style(style.FontSize(15), style.TextColor(theme.AccentInk))
+			ui.Text(a.getSyncNotice()).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextSecondary), style.Grow(1), style.SingleLine(true)).TruncateMiddle()
+			if a.getSyncPath() != "" {
+				a.diagIconAction(iconCopy, "复制文件路径", func() {
+					mygo.Clipboard.WriteText(a.getSyncPath())
 					a.toastTone("已复制文件路径", toastSuccess)
 				})
-				a.diagIconAction(c, iconFolderOpen, "打开所在文件夹", func() {
-					if err := support.Reveal(a.SyncPath); err != nil {
+				a.diagIconAction(iconFolderOpen, "打开所在文件夹", func() {
+					if err := support.Reveal(a.getSyncPath()); err != nil {
 						a.toastTone(err.Error(), toastError)
 					}
 				})
@@ -285,11 +277,11 @@ func (a *App) diagText() string {
 	fmt.Fprintf(&b, "ALIVE %s · run %s · %s · %s/%s\n",
 		diagVersion(), applog.RunID(), time.Now().Format("2006-01-02 15:04"),
 		runtime.GOOS, runtime.GOARCH)
-	if a.DiagEmpty {
+	if a.getDiagEmpty() {
 		b.WriteString("本次运行还没有播放记录")
 		return b.String()
 	}
-	for _, g := range a.DiagGroups {
+	for _, g := range a.getDiagGroups() {
 		for _, row := range g.rows {
 			fmt.Fprintf(&b, "%s %s：%s\n", g.title, row.label, row.value)
 		}
@@ -358,14 +350,12 @@ func appVersionText() string {
 // 更新本身归 mygo 的更新插件：它在后台按天自己查一次，有新版本自己弹窗。
 // 这一行只是让用户能主动问一次，顺带告诉他现在跑的是哪一版——诊断页是
 // 顶栏那唯一一个应用级入口，版本属于这里。
-func (a *App) updateLine(c *ui.Context) {
-	ui.Row(c).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "版本").FontSize(theme.Text2XS).FontWeight(600).
-			TextColor(theme.TextMeta).Width(diagLabelW).SingleLine()
-		ui.Text(c, appVersionText()).FontSize(theme.TextXS).
-			TextColor(theme.TextSecondary).Grow(1).SingleLine()
+func (a *App) updateLine() {
+	ui.Row().Style(style.Gap(theme.Space2), style.Align(style.Center)).Children(func() {
+		ui.Text("版本").Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.TextMeta), style.Width(diagLabelW), style.SingleLine(true))
+		ui.Text(appVersionText()).Style(style.FontSize(theme.TextXS), style.TextColor(theme.TextSecondary), style.Grow(1), style.SingleLine(true))
 		if a.CheckUpdates != nil {
-			a.diagTextAction(c, "检查更新", a.CheckUpdates)
+			a.diagTextAction("检查更新", a.CheckUpdates)
 		}
 	})
 }
@@ -389,8 +379,8 @@ func (a *App) diagnosticMeta() map[string]any {
 	if a.focus != nil {
 		meta["focus"] = a.focus.key
 	}
-	wall := make([]string, 0, len(a.WatchRooms))
-	for _, r := range a.WatchRooms {
+	wall := make([]string, 0, len(a.getWatchRooms()))
+	for _, r := range a.getWatchRooms() {
 		wall = append(wall, watchKey(r))
 	}
 	meta["wall"] = wall
@@ -402,12 +392,12 @@ func (a *App) diagnosticMeta() map[string]any {
 // 支持场景里最重要的是「点一下、把提示里的路径发过来」；让用户选目录只会
 // 多一步。文件不大，放在日志旁边也方便再次导出时覆盖/区分。
 func (a *App) exportDiagnostics() {
-	if a.SyncBusy {
+	if a.getSyncBusy() {
 		return
 	}
 	dir := applog.Dir()
 	if dir == "" {
-		a.SyncError = "日志目录不可用，无法导出诊断包"
+		a.setSyncError("日志目录不可用，无法导出诊断包")
 		return
 	}
 	out := filepath.Join(dir, "bundle-"+time.Now().Format("20060102-150405")+".zip")
@@ -419,26 +409,26 @@ func (a *App) exportDiagnostics() {
 	if win == nil {
 		return
 	}
-	a.SyncBusy = true
-	a.SyncBusyAction = syncActExport
-	a.SyncNotice = ""
-	a.SyncPath = ""
-	a.SyncError = ""
+	a.setSyncBusy(true)
+	a.setSyncBusyAction(syncActExport)
+	a.setSyncNotice("")
+	a.setSyncPath("")
+	a.setSyncError("")
 	go func() {
 		_, err := support.Bundle(support.Options{Out: out, LogDir: dir, Meta: meta})
 		if win == nil {
 			return
 		}
 		win.Update(func() {
-			a.SyncBusy = false
-			a.SyncBusyAction = ""
+			a.setSyncBusy(false)
+			a.setSyncBusyAction("")
 			if err != nil {
-				a.SyncError = "导出诊断包失败: " + err.Error()
+				a.setSyncError("导出诊断包失败: " + err.Error())
 				return
 			}
-			a.DiagGroups, a.DiagEmpty = diagnosticGroups()
-			a.SyncPath = out
-			a.SyncNotice = "诊断包已导出：" + filepath.Base(out)
+			a.setDiagSnapshot(diagnosticGroups())
+			a.setSyncPath(out)
+			a.setSyncNotice("诊断包已导出：" + filepath.Base(out))
 		})
 	}()
 }
@@ -448,12 +438,12 @@ func (a *App) exportDiagnostics() {
 // 采样跑在 goroutine 里，取消入口留在 ProfCancel 上：30 秒是一段很长的
 // 等待，用户点错了或者只是想看个大概，必须能中途停。
 func (a *App) profileCPU() {
-	if a.SyncBusy {
+	if a.getSyncBusy() {
 		return
 	}
 	dir := applog.Dir()
 	if dir == "" {
-		a.SyncError = "日志目录不可用，无法写性能剖析"
+		a.setSyncError("日志目录不可用，无法写性能剖析")
 		return
 	}
 	// 名字里带 run：支持包按 diag.Artifacts 的规则把产物归到它那一次运行上，
@@ -465,13 +455,13 @@ func (a *App) profileCPU() {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.SyncBusy = true
-	a.SyncBusyAction = syncActProfile
-	a.ProfStarted = time.Now()
+	a.setSyncBusy(true)
+	a.setSyncBusyAction(syncActProfile)
+	a.setProfStarted(time.Now())
 	a.ProfCancel = cancel
-	a.SyncNotice = ""
-	a.SyncPath = ""
-	a.SyncError = ""
+	a.setSyncNotice("")
+	a.setSyncPath("")
+	a.setSyncError("")
 	go func() {
 		took, err := support.CPUProfile(ctx, out, profileWindow)
 		cancel() // 释放 ctx，别让计时器留到窗口结束
@@ -479,23 +469,23 @@ func (a *App) profileCPU() {
 			return
 		}
 		win.Update(func() {
-			a.SyncBusy = false
-			a.SyncBusyAction = ""
-			a.ProfStarted = time.Time{}
+			a.setSyncBusy(false)
+			a.setSyncBusyAction("")
+			a.setProfStarted(time.Time{})
 			a.ProfCancel = nil
 			if err != nil && !errors.Is(err, support.ErrProfileCanceled) {
-				a.SyncError = "性能剖析失败: " + err.Error()
+				a.setSyncError("性能剖析失败: " + err.Error())
 				return
 			}
-			a.DiagGroups, a.DiagEmpty = diagnosticGroups()
-			a.SyncPath = out
+			a.setDiagSnapshot(diagnosticGroups())
+			a.setSyncPath(out)
 			if errors.Is(err, support.ErrProfileCanceled) {
 				// 停下来的文件仍然可读：说清楚采了多久，别让用户以为是废文件。
-				a.SyncNotice = fmt.Sprintf("性能剖析已停止：%s（采样 %s）",
-					filepath.Base(out), fmtLatency(took.Milliseconds()))
+				a.setSyncNotice(fmt.Sprintf("性能剖析已停止：%s（采样 %s）",
+					filepath.Base(out), fmtLatency(took.Milliseconds())))
 				return
 			}
-			a.SyncNotice = "性能剖析已写出：" + filepath.Base(out) + "（和诊断包在同一目录）"
+			a.setSyncNotice("性能剖析已写出：" + filepath.Base(out) + "（和诊断包在同一目录）")
 		})
 	}()
 }

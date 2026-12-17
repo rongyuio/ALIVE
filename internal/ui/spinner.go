@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -14,19 +15,23 @@ import (
 //
 // MyGo 自带的 Spinner 是十二根辐条那种（AppKit 风格），和这个不是一套，
 // 所以这里自己画。Path 没有弧线原语，用每象限一段三次贝塞尔逼近。
-func spinner(c *ui.Context, size float32) ui.Element {
-	return spinnerTint(c, size, theme.Accent)
+func spinner(size float32) ui.Element {
+	return spinnerTint(size, theme.Accent)
 }
 
 // spinPeriod 是一圈的时间。
 const spinPeriod = 1400 * time.Millisecond
 
 // spinnerTint 是指定弧色的圆环，用于需要更安静的地方（比如封面占位）。
-func spinnerTint(c *ui.Context, size float32, base ui.Color) ui.Element {
-	el := ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1)
-	el.Loop("spin", spinPeriod, ui.Linear)
-	phase := float32(c.Now().UnixNano()%int64(spinPeriod)) / float32(spinPeriod)
-	reduce := c.Preferences().ReduceMotion
+//
+// base 可以是常量也可以是主题色令牌（读配色的函数）。
+func spinnerTint[B s.ColorValue](size float32, base B) ui.Element {
+	c := ui.Current()
+	el := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleProgress).Range(0, 1, -1)
+	// ui.Loop 在视图建一次，之后每帧由它自己推进；0→1 就是一圈的进度。
+	spin := ui.Loop(spinPeriod, ui.Linear)
+	// 读一次：转不转是当下那档设置，设置变了外壳整棵树会重建。
+	reduce := ui.Untrack(c.Preferences).ReduceMotion
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		d := min(r.W, r.H)
@@ -38,15 +43,21 @@ func spinnerTint(c *ui.Context, size float32, base ui.Color) ui.Element {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		var track ui.Path
 		track.Circle(cx, cy, rad)
-		p.StrokePath(&track, stroke, theme.Border)
+		p.StrokePath(&track, stroke, colorNow(theme.Border))
 
-		start := float32(-math.Pi/2) + phase*2*math.Pi
+		// Peek：Draw 不是绑定，每帧画完自己再要下一帧。
+		start := float32(-math.Pi/2) + spin.Peek()*2*math.Pi
 		if reduce {
 			start = float32(-math.Pi/2) + 0.25*2*math.Pi
 		}
 		var arc ui.Path
 		arcTo(&arc, cx, cy, rad, float64(start), math.Pi/2)
-		p.StrokePath(&arc, stroke, base)
+		p.StrokePath(&arc, stroke, colorNow(base))
+		// 相位只在这里读：Draw 不是绑定，读一个 Animated 不会自己重画。
+		// 每帧画完再要下一帧，环才真的转起来（减动效下相位是定的，不要）。
+		if !reduce {
+			p.RepaintNext()
+		}
 	})
 	return el
 }

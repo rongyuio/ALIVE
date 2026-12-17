@@ -79,7 +79,7 @@ func (t *gpuTarget) ensure(w, h int) error {
 	t.tex, t.mutex, t.handle, t.w, t.h = tex, mutex, handle, w, h
 	// 熔断：ID 用完之后再建纹理要换新的，但同一个 ID 只能对应一块纹理。
 	// 发号在 scene 里，进程内唯一——每个生产者各数各的会让整墙撞成同一画面。
-	t.id = scene.NextSurfaceID()
+	t.id = scene.NextNativeID()
 	return nil
 }
 

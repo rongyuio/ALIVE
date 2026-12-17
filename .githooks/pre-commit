@@ -13,9 +13,11 @@
 
 files=$(git diff --cached --name-only --diff-filter=ACM -- '*.go')
 if [ -n "$files" ]; then
-	if ! go run ./tools/gofmtcheck $files; then
+	# 一次提交几千个文件时整串参数会超过命令行的长度上限（Windows 上尤其早），
+	# 于是分批交出去，判据仍是 tools/gofmtcheck 那一份。
+	printf '%s\n' "$files" | xargs -n 200 go run ./tools/gofmtcheck || {
 		echo "先跑 make fmt 再重新提交。" >&2
 		exit 1
-	fi
+	}
 fi
 exit 0

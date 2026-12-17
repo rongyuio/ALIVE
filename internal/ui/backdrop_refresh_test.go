@@ -38,7 +38,7 @@ func TestPlatformBackdropReachesTheSession(t *testing.T) {
 		CoverURL: "https://example.invalid/cover.jpg",
 	}
 	a := newApp()
-	a.Platform = stale.Platform
+	a.setPlatform(stale.Platform)
 	s := a.sessionFor(watchKey(stale), stale)
 	p, err := ui.NewVideoPlayer(&endlessDecoder{})
 	if err != nil {
@@ -72,7 +72,7 @@ func TestRoomMetaOverwritesWithFresherValues(t *testing.T) {
 		BackdropURL: "https://example.invalid/bg-v1.jpg",
 	}
 	a := newApp()
-	a.Platform = old.Platform
+	a.setPlatform(old.Platform)
 	s := a.sessionFor(watchKey(old), old)
 
 	a.applyRoomMeta(streamerFromRoomInfo(roomInfoOf(Streamer{
@@ -98,7 +98,7 @@ func TestRoomMetaDoesNotWipeKnownFields(t *testing.T) {
 		BackdropURL: "https://example.invalid/bg.jpg",
 	}
 	a := newApp()
-	a.Platform = rich.Platform
+	a.setPlatform(rich.Platform)
 	s := a.sessionFor(watchKey(rich), rich)
 
 	a.applyRoomMeta(Streamer{Platform: rich.Platform, RoomID: rich.RoomID})
@@ -119,16 +119,16 @@ func TestRoomMetaUpdatesTheWallRecord(t *testing.T) {
 		BackdropURL: "https://example.invalid/bg.jpg",
 	}
 	a := newApp()
-	a.Platform = card.Platform
+	a.setPlatform(card.Platform)
 	// 墙上那一格是老记录：没有背景图。
-	a.WatchRooms = []Streamer{(&App{}).watchRecordOf(Streamer{
+	a.setWatchRooms([]Streamer{(&App{}).watchRecordOf(Streamer{
 		Platform: card.Platform, RoomID: card.RoomID, Name: card.Name,
 		Title: card.Title, Live: true, CoverURL: card.CoverURL,
-	}).streamer()}
+	}).streamer()})
 
 	a.applyRoomMeta(card)
 
-	if got := a.WatchRooms[0].BackdropURL; got != card.BackdropURL {
+	if got := a.getWatchRooms()[0].BackdropURL; got != card.BackdropURL {
 		t.Errorf("观测墙记录没有跟着更新：%q", got)
 	}
 }
@@ -141,18 +141,18 @@ func TestRoomMetaUpdatesTheFollowRecord(t *testing.T) {
 		BackdropURL: "https://example.invalid/bg.jpg",
 	}
 	a := newApp()
-	a.Platform = card.Platform
-	a.Follows = []FollowRecord{{
+	a.setPlatform(card.Platform)
+	a.setFollows([]FollowRecord{{
 		Platform: card.Platform, RoomID: card.RoomID, Name: card.Name,
 		CoverURL: card.CoverURL,
-	}}
+	}})
 
 	a.applyRoomMeta(card)
 
-	if got := a.Follows[0].BackdropURL; got != card.BackdropURL {
+	if got := a.getFollows()[0].BackdropURL; got != card.BackdropURL {
 		t.Errorf("关注记录没有跟着更新：%q——之后从关注行上墙的那一格就没有背景图了", got)
 	}
-	if a.Follows[0].Name != card.Name {
-		t.Errorf("关注记录的名字被改坏了：%q", a.Follows[0].Name)
+	if a.getFollows()[0].Name != card.Name {
+		t.Errorf("关注记录的名字被改坏了：%q", a.getFollows()[0].Name)
 	}
 }

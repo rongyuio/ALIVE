@@ -1,6 +1,6 @@
 # UI 规矩
 
-改 `internal/ui` 之前读这份。它只装**本项目自己定**的东西——MyGo 框架的 UI 规则不在这里，也不在仓库任何角落复制一份：一手来源是 `.agents/skills/mygo-maintenance/SKILL.md` 与 `third_party/mygo/docs/ui/`，入口在 `AGENTS.md` 的「先读什么」。照抄一份进仓库，CLI 升级技能时两份就会打架。
+改 `internal/ui` 之前读这份。它只装**本项目自己定**的东西——MyGo 框架的 UI 规则不在这里，也不在仓库任何角落复制一份：一手来源是 `go tool mygo skills get maintenance`（`.agents/skills/mygo-skills/` 只是入口）与 `third_party/mygo/docs/ui/`，入口在 `AGENTS.md` 的「先读什么」。照抄一份进仓库，CLI 升级技能时两份就会打架。
 
 ## 视觉令牌只有一个来源
 

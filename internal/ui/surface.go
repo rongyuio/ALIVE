@@ -122,7 +122,7 @@ func (a *App) fullSize() bool {
 	if a.focus == nil {
 		return false
 	}
-	return a.Router != nil && a.Router.Path() == routePlayer
+	return a.routePath() == routePlayer
 }
 
 // inBackground 报告焦点在出声或留着，但眼下没有任何全尺寸视图。
@@ -140,7 +140,7 @@ func (a *App) inBackground() bool {
 // focusVolume 是焦点这一间自己的音量；没有焦点时返回新房间的默认值。
 func (a *App) focusVolume() float32 {
 	if a.focus == nil {
-		return a.DefaultVolume
+		return a.getDefaultVolume()
 	}
 	return a.focus.volume
 }

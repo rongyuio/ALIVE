@@ -1,6 +1,7 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -17,38 +18,52 @@ const (
 )
 
 // paletteButton 是工具组里的配色按钮：chromeH 见方，图标 + 右下角一枚当前强调色的小点。
-func (a *App) paletteButton(c *ui.Context) {
-	btn := ui.Box(c).Size(chromeH, chromeH).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label("配色面板")
-	hovered := btn.Hovered()
-	if a.PaletteOpen || hovered {
-		btn.Background(theme.FillTertiary)
-	}
-	if btn.Clicked() {
-		a.PaletteOpen = !a.PaletteOpen
-	}
+func (a *App) paletteButton() {
+	// 开着与悬停都是「这枚按钮在被看」，只是浓度不同：两档各给一层，
+	// 开着压过悬停（When 在 Hover 之后写）。
+	open := a.paletteFlag().Signal()
+	btn := ui.Box().
+		Style(s.Width(chromeH), s.Height(chromeH), s.Radius(theme.RadiusFull),
+			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(s.Dynamic(func() s.Attr {
+			ft := colorNow(theme.FillTertiary)
+			return s.Of(
+				s.Background(s.Transparent),
+				s.Hover(s.Background(ft)),
+				s.When(open.Get, s.Background(ft)),
+			)
+		})).
+		Style(inkFade()).
+		Label("配色面板")
+	btn.Group()
+	btn.OnClick(func() { a.paletteFlag().Toggle() })
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if a.PaletteOpen || hovered {
-			col = theme.TextPrimary
-		}
-		ui.Icon(c, iconPalette).FontSize(18).TextColor(col)
+		ui.Icon(iconPalette).
+			Style(s.FontSize(18)).
+			Style(hoverInk(theme.TextSecondary, theme.TextPrimary)).
+			Style(s.Dynamic(func() s.Attr {
+				if open.Get() {
+					return s.TextColor(colorNow(theme.TextPrimary))
+				}
+				return s.Attr{}
+			}))
 
 		// 小色点：用 1.5px 的地面色描边充当 box-shadow 的那圈隔离
-		ui.Box(c).Absolute().Right(9).Bottom(8).Size(6, 6).Radius(theme.RadiusFull).
-			Background(theme.Accent).Border(1.5, theme.BgPrimary)
+		ui.Box().Style(s.Position(s.Absolute), s.Right(9), s.Bottom(8), s.Width(6), s.Height(6), s.Radius(theme.RadiusFull), s.Background(theme.Accent), s.BorderWidth(1.5), s.BorderColor(theme.BgPrimary))
 	})
 
-	ui.PopoverBase(c, btn, &a.PaletteOpen, func(panel ui.Element) {
-		panel.Width(palettePanelW).Padding(12).Radius(theme.RadiusXL).
-			Background(theme.BgElevated).Border(1, theme.Border).
-			Label("配色浮层").
-			// --shadow-lg: 0 38px 72px -30px rgba(0,0,0,.85)
-			Shadow(0, 38, 72, -30, theme.ShadowModal).Shadow(0, 6, 16, 0, theme.ShadowContact).
-			Margin(10, 0, 0, 0).
-			AttachTo(btn, ui.AnchorBottomRight, ui.AnchorTopRight)
-		a.palettePanel(c)
-	})
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
+		panel.Style(s.Width(palettePanelW), s.Padding(12), s.Radius(theme.RadiusXL),
+			s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border),
+			s.Shadow(func() []s.BoxShadow {
+				return []s.BoxShadow{
+					{Y: 38, Blur: 72, Spread: -30, Color: colorNow(theme.ShadowModal)},
+					{Y: 6, Blur: 16, Color: colorNow(theme.ShadowContact)},
+				}
+			})).
+			Label("配色浮层")
+		a.palettePanel()
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 10})
 }
 
 // 夜 / 日 / 跟随系统的三种选择。取值会落盘，改名要连带迁移。
@@ -58,9 +73,33 @@ const (
 	themeModeLight  = "light"
 )
 
+// ensurePaletteSig 是当前配色 ID 的唯一状态，默认第一套配色。
+func (a *App) ensurePaletteSig() *ui.Signal[string] {
+	if a.paletteSig == nil {
+		a.paletteSig = ui.NewSignal(theme.Palettes[0].ID).OwnedWrite()
+	}
+	return a.paletteSig
+}
+
+// ensureThemeModeSig 是夜 / 日 / 跟随系统选择的唯一状态，默认跟随系统。
+func (a *App) ensureThemeModeSig() *ui.Signal[string] {
+	if a.themeModeSig == nil {
+		a.themeModeSig = ui.NewSignal(themeModeSystem)
+	}
+	return a.themeModeSig
+}
+
+func (a *App) getPaletteID() string { return a.ensurePaletteSig().Get() }
+
+func (a *App) getThemeMode() string { return a.ensureThemeModeSig().Get() }
+
+func (a *App) setPaletteID(id string) { a.ensurePaletteSig().Set(id) }
+
+func (a *App) setThemeMode(mode string) { a.ensureThemeModeSig().Set(mode) }
+
 // themeWantsDark 报告当前选择希望用深色还是浅色配色。
 func (a *App) themeWantsDark(systemDark bool) bool {
-	switch a.ThemeMode {
+	switch a.ensureThemeModeSig().Peek() {
 	case themeModeDark:
 		return true
 	case themeModeLight:
@@ -82,25 +121,28 @@ func (a *App) syncThemeMode(systemDark bool) {
 	// syncThemeMode 是 Shell 每帧必经、且不依赖顶栏的入口，清理放在
 	// 这里才能在顶栏缺席的帧里也执行到。
 	if a.playerFullscreen() {
-		a.PaletteOpen = false
-		a.AuthOpen = false
+		a.paletteFlag().Set(false)
+		a.setAuthOpen(false)
 	}
 
 	a.systemDark = systemDark
 	want := a.themeWantsDark(systemDark)
-	cur := theme.Find(a.PaletteID)
+	cur := theme.Find(a.ensurePaletteSig().Peek())
 	if cur == nil {
 		if want {
-			a.PaletteID = theme.Palettes[0].ID
+			a.setPaletteID(theme.Palettes[0].ID)
 		} else {
-			a.PaletteID = theme.Counterpart(theme.Palettes[0].ID)
+			a.setPaletteID(theme.Counterpart(theme.Palettes[0].ID))
 		}
 		return
 	}
 	// 旧版落盘的 ID 在这里归一成新 ID；下一次保存写的才是新值。
-	a.PaletteID = cur.ID
+	next := cur.ID
 	if cur.Dark != want {
-		a.PaletteID = theme.Counterpart(cur.ID)
+		next = theme.Counterpart(cur.ID)
+	}
+	if next != a.ensurePaletteSig().Peek() {
+		a.setPaletteID(next)
 	}
 }
 
@@ -108,23 +150,23 @@ func (a *App) syncThemeMode(systemDark bool) {
 //
 // 布局：352 宽、两列、每格上方一条三色预览带，
 // 下面写配色名和明暗；选中项用强调色描边 + 右上角一枚勾。
-func (a *App) palettePanel(c *ui.Context) {
-	dark := theme.Current().Dark
-
-	ui.Column(c).Gap(10).Children(func() {
+func (a *App) palettePanel() {
+	ui.Column().Style(s.Gap(10)).Children(func() {
 		// ---- 标题行：左边标题，右边夜 / 日 / 跟随系统
-		ui.Row(c).Padding(2, 4, 8, 4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "主题配色").FontSize(theme.TextSM).FontWeight(600).
-				TextColor(theme.TextPrimary)
-			ui.Box(c).Grow(1)
-			a.themeModeButton(c)
+		ui.Row().Style(s.Padding(2, 4, 8, 4), s.Align(s.Center)).Children(func() {
+			ui.Text("主题配色").Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary))
+			ui.Box().Style(s.Grow(1))
+			a.themeModeButton()
 		})
 
 		// ---- 两列配色格：只列当前这一侧的三套，日夜由上面的按钮决定
-		ui.Grid(c).Width(palettePanelW - 24).Columns(2).Gap(6).Children(func() {
-			for _, p := range theme.Side(dark) {
-				a.paletteItem(c, p)
-			}
+		// 夜间 / 日间在面板开着时切换，这半边要跟着换（配色变了不重建外壳）。
+		ui.Box().Style(s.Width(palettePanelW-24), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(6)).Children(func() {
+			ui.DynamicOn(func() bool { return theme.Current().Dark }, func(dark bool) {
+				for _, p := range theme.Side(dark) {
+					a.paletteItem(p)
+				}
+			})
 		})
 	})
 }
@@ -134,25 +176,25 @@ func (a *App) palettePanel(c *ui.Context) {
 //
 // 三个状态各占一个按钮会挤掉标题、而且三种选择本来就是同一件事的三种取值，
 // 圆形按钮 + 图标更像一个开关，不用读字。
-func (a *App) themeModeButton(c *ui.Context) {
-	icon, label := themeModeIcon(a.ThemeMode)
-	btn := ui.Box(c).Size(26, 26).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).
-		Label("配色模式 " + label).
-		Tooltip("配色模式：" + label + "（点击切换）")
+func (a *App) themeModeButton() {
+	mode := a.ensureThemeModeSig()
+	label := func() string { _, l := themeModeIcon(mode.Get()); return l }
+	btn := ui.Box().Style(s.Width(26), s.Height(26), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Label(func() string { return "配色模式 " + label() }).
+		Tooltip(func() string { return "配色模式：" + label() + "（点击切换）" })
 	// 常态就有底：这颗圆钮坐在 SurfaceChrome 托盘里，透明着只剩一个图标。
 	// hoverSurface 的常态是透明，所以常态色必须走 Rest 版本从这儿传进去。
-	btn.Background(hoverSurfaceRest(btn, "palette-mode-bg", btn.Hovered(),
-		theme.FillQuaternary, theme.FillTertiary))
-	if btn.Clicked() {
-		a.ThemeMode = themeModeNext(a.ThemeMode)
+	btn.Style(hoverFillRest(theme.FillQuaternary, theme.FillTertiary))
+	btn.OnClick(func() {
+		a.setThemeMode(themeModeNext(a.getThemeMode()))
 		// 立即按新选择换到同色系的另一半，面板里的格子跟着换。
 		a.syncThemeMode(a.systemDark)
 		a.markDirty()
-	}
+	})
+	btn.Group()
 	btn.Children(func() {
-		col := hoverInk(btn, "palette-mode-ink", btn.Hovered(), theme.TextSecondary, theme.TextPrimary)
-		ui.Icon(c, icon).FontSize(15).TextColor(col)
+		col := hoverInk(theme.TextSecondary, theme.TextPrimary)
+		ui.Icon(func() *ui.SVG { ico, _ := themeModeIcon(mode.Get()); return ico }).Style(s.FontSize(15), col)
 	})
 }
 
@@ -181,47 +223,50 @@ func themeModeIcon(mode string) (*ui.SVG, string) {
 }
 
 // paletteItem 是配色面板里的一格。
-func (a *App) paletteItem(c *ui.Context, p *theme.Palette) {
-	active := p.ID == a.PaletteID
+func (a *App) paletteItem(p *theme.Palette) {
+	active := func() bool { return p.ID == a.getPaletteID() }
 
-	item := ui.Column(c).Width((palettePanelW-24-6)/2).Gap(6).Padding(7).
-		Radius(theme.RadiusMD).
-		Border(1, ui.Transparent).Cursor(ui.CursorPointer).Label("配色:" + p.Name)
-	if active {
-		item.Border(1, theme.AccentLine).Background(theme.FillTertiary)
-	} else {
-		item.BorderColor(theme.BorderStrong).Background(hoverSurfaceRest(item, "palette-item-bg",
-			item.Hovered(), theme.FillQuaternary, theme.FillTertiary))
-	}
-	if item.Clicked() {
-		a.PaletteID = p.ID
-		a.PaletteOpen = false
+	item := ui.Column().Style(s.Width((palettePanelW-24-6)/2), s.Gap(6), s.Padding(7), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Cursor(s.CursorPointer)).Label("配色:" + p.Name)
+	// 选中态跟着配色信号走（日 / 夜按钮会把另一侧也换成选中色），不能写成建
+	// 视图那一刻的布尔。颜色令牌是活值函数，s.When 只收常量，所以整块走 s.Dynamic。
+	item.Style(s.Dynamic(func() s.Attr {
+		border := colorNow(theme.BorderStrong)
+		if active() {
+			border = colorNow(theme.AccentLine)
+		}
+		rest := colorNow(theme.FillQuaternary)
+		if active() {
+			rest = colorNow(theme.FillTertiary)
+		}
+		return s.Of(s.BorderColor(border), hoverFillRestOn(!active(), rest, theme.FillTertiary))
+	}))
+	item.OnClick(func() {
+		a.setPaletteID(p.ID)
+		a.paletteFlag().Set(false)
 		a.markDirty()
-	}
+	})
 
 	item.Children(func() {
 		// 三色预览带：地 / 文字 / 强调色，等分
-		swatch := ui.Row(c).Height(30).Radius(7)
-		swatch.ClipInset(0, 0, 0, 0, 7)
+		swatch := ui.Row().Style(s.Height(30), s.Radius(7))
+		swatch.Style(s.ClipInset(s.Inset{Radius: 7}))
 		swatch.Children(func() {
 			for _, hex := range p.Swatch {
-				ui.Box(c).Grow(1).Height(30).Background(theme.HexColor(hex))
+				ui.Box().Style(s.Grow(1), s.Height(30), s.Background(theme.HexColor(hex)))
 			}
 		})
 
-		ui.Column(c).Gap(1).Children(func() {
+		ui.Column().Style(s.Gap(1)).Children(func() {
 			// 只留配色名：深浅由上面的圆形按钮决定，说明文字在面板宽度里
 			// 只会折成两行，压住下一格。
-			ui.Text(c, p.Name).FontSize(theme.TextXS).FontWeight(600).
-				SingleLine().TextColor(theme.TextPrimary)
+			ui.Text(p.Name).Style(s.FontSize(theme.TextXS), s.FontWeight(600), s.SingleLine(true), s.TextColor(theme.TextPrimary))
 		})
 
-		if active {
-			badge := ui.Box(c).Absolute().Top(11).Right(11).Size(18, 18).Radius(9).
-				Background(theme.Accent).Center()
+		ui.Show(active, func() {
+			badge := ui.Box().Style(s.Position(s.Absolute), s.Top(11), s.Right(11), s.Width(18), s.Height(18), s.Radius(9), s.Background(theme.Accent), s.Align(s.Center), s.Justify(s.Center))
 			badge.Children(func() {
-				ui.Icon(c, iconCheck).FontSize(10).TextColor(theme.AccentText)
+				ui.Icon(iconCheck).Style(s.FontSize(10), s.TextColor(theme.AccentText))
 			})
-		}
+		})
 	})
 }

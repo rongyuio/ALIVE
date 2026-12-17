@@ -23,8 +23,8 @@ func TestLeaveRequestsBothApply(t *testing.T) {
 	a.focus = s
 
 	a.Router = ui.NewRouter(routeFollows)
-	a.FollowsSection = followsSectionWatch
-	a.WatchRooms = []Streamer{room}
+	a.setFollowsSection(followsSectionWatch)
+	a.setWatchRooms([]Streamer{room})
 	a.playerReturnRoute, a.playerReturnSection = routeFollows, followsSectionWatch
 	a.Router.Push(routePlayer)
 

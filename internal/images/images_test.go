@@ -80,13 +80,14 @@ func TestNormalizeURL(t *testing.T) {
 
 func TestRefererFor(t *testing.T) {
 	cases := map[string]string{
-		"i0.hdslb.com":        "https://live.bilibili.com/",
-		"live.bilibili.com":   "https://live.bilibili.com/",
-		"shark2.douyucdn.cn":  "https://www.douyu.com/",
-		"www.douyu.com":       "https://www.douyu.com/",
-		"live.huya.com":       "https://www.huya.com/",
-		"p3.byteimg.com":      "https://live.douyin.com/",
-		"unknown.example.com": "",
+		"i0.hdslb.com":                   "https://live.bilibili.com/",
+		"live.bilibili.com":              "https://live.bilibili.com/",
+		"shark2.douyucdn.cn":             "https://www.douyu.com/",
+		"www.douyu.com":                  "https://www.douyu.com/",
+		"live.huya.com":                  "https://www.huya.com/",
+		"p3.byteimg.com":                 "https://live.douyin.com/",
+		"p11-webcast-sign.douyinpic.com": "https://live.douyin.com/",
+		"unknown.example.com":            "",
 	}
 	for host, want := range cases {
 		if got := refererFor(host); got != want {
@@ -99,10 +100,10 @@ func TestOfflineReturnsNil(t *testing.T) {
 	offline.Store(true)
 	t.Cleanup(func() { offline.Store(false) })
 
-	if got := Image(nil, "https://example.invalid/a.jpg", 100); got != nil {
+	if got := Image("https://example.invalid/a.jpg", 100); got != nil {
 		t.Errorf("offline Image = %v, want nil", got)
 	}
-	if got := Avatar(nil, "https://example.invalid/a.jpg"); got != nil {
+	if got := Avatar("https://example.invalid/a.jpg"); got != nil {
 		t.Errorf("offline Avatar = %v, want nil", got)
 	}
 }
@@ -110,15 +111,16 @@ func TestOfflineReturnsNil(t *testing.T) {
 func TestInjectedLoader(t *testing.T) {
 	offline.Store(false)
 	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4)))
-	SetLoaderForTest(func(*ui.Context, string, ...netimage.Options) (ui.ImageSource, error) {
+	SetLoaderForTest(func(string, ...netimage.Options) (ui.ImageSource, error) {
 		return bmp, nil
 	})
 	t.Cleanup(func() { SetLoaderForTest(nil) })
 
-	if got := Image(nil, "https://example.invalid/a.jpg", 100); got != bmp {
+	// 1.0 起这一层返回 Reader：值要从 Get 里读，直接比 Reader 什么都比不出来。
+	if got := Image("https://example.invalid/a.jpg", 100); got == nil || got.Get() != ui.ImageSource(bmp) {
 		t.Errorf("Image = %v, want injected bitmap", got)
 	}
-	if got := Avatar(nil, "https://example.invalid/a.jpg"); got != bmp {
+	if got := Avatar("https://example.invalid/a.jpg"); got == nil || got.Get() != ui.ImageSource(bmp) {
 		t.Errorf("Avatar = %v, want injected bitmap", got)
 	}
 }

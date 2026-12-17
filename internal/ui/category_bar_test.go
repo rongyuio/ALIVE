@@ -15,10 +15,10 @@ import (
 func TestCategoryBarHasNoThirdLevel(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Groups = []CategoryGroup{
+	a.setGroups([]CategoryGroup{
 		{Name: "网游", Categories: []string{"英雄联盟", "DOTA2"}, CategoryIDs: []string{"1", "2"}},
 		{Name: "手游", Categories: []string{"王者荣耀"}, CategoryIDs: []string{"3"}},
-	}
+	})
 
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
@@ -44,23 +44,24 @@ func TestCategoryBarHasNoThirdLevel(t *testing.T) {
 // 判据恒真，读起来像有第三种状态，实际没有。
 func TestCategorySelectionEmptyOperation(t *testing.T) {
 	a := newApp()
-	a.Groups = []CategoryGroup{
+	a.setGroups([]CategoryGroup{
 		{Name: "网游", Categories: []string{"英雄联盟", "DOTA2"}, CategoryIDs: []string{"1", "2"}},
 		{Name: "手游", Categories: []string{"王者荣耀"}, CategoryIDs: []string{"3"}},
-	}
-	a.GroupIndex, a.CategoryIndex = 0, 0
+	})
+	a.setGroupIndex(0)
+	a.setCategoryIndex(0)
 
-	before := a.navSeq
+	before := a.getNavSeq()
 	a.selectGroup(0)
-	if a.navSeq != before {
+	if a.getNavSeq() != before {
 		t.Error("点已选中的一级分区换代了：内容层会被重建，点击会丢")
 	}
 	a.selectCategory(0)
-	if a.navSeq != before {
+	if a.getNavSeq() != before {
 		t.Error("点已选中的二级分区换代了")
 	}
 	a.selectGroup(1)
-	if a.navSeq == before {
+	if a.getNavSeq() == before {
 		t.Error("换一级分区没有换代")
 	}
 }
@@ -72,25 +73,26 @@ func TestCategorySelectionEmptyOperation(t *testing.T) {
 // 拿到 (0,0)——宽 0、透明，整行没有选中态。
 func TestSelectCategoryRejectsOutOfRange(t *testing.T) {
 	a := newApp()
-	a.Groups = []CategoryGroup{{
+	a.setGroups([]CategoryGroup{{
 		Name:        "网游",
 		Categories:  []string{"英雄联盟", "DOTA2"},
 		CategoryIDs: []string{"1", "2"},
-	}}
-	a.GroupIndex, a.CategoryIndex = 0, 0
+	}})
+	a.setGroupIndex(0)
+	a.setCategoryIndex(0)
 
 	a.selectCategory(9)
-	if a.CategoryIndex != 0 {
-		t.Fatalf("越界下标被写进去了：CategoryIndex = %d", a.CategoryIndex)
+	if a.getCategoryIndex() != 0 {
+		t.Fatalf("越界下标被写进去了：CategoryIndex = %d", a.getCategoryIndex())
 	}
 	a.selectCategory(-1)
-	if a.CategoryIndex != 0 {
-		t.Fatalf("负下标被写进去了：CategoryIndex = %d", a.CategoryIndex)
+	if a.getCategoryIndex() != 0 {
+		t.Fatalf("负下标被写进去了：CategoryIndex = %d", a.getCategoryIndex())
 	}
 	// 合法下标照常生效。
 	a.selectCategory(1)
-	if a.CategoryIndex != 1 {
-		t.Fatalf("合法下标没生效：%d", a.CategoryIndex)
+	if a.getCategoryIndex() != 1 {
+		t.Fatalf("合法下标没生效：%d", a.getCategoryIndex())
 	}
 }
 
@@ -123,20 +125,20 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 	names := []string{"英雄联盟", "无畏契约", "三角洲行动", "CS2", "吃鸡行动", "APEX英雄", "暗区突围无限", "守望先锋", "lol云顶之弈", "DOTA2"}
 	a := newApp()
 	a.LiveMode = true
-	a.Groups = []CategoryGroup{{
+	a.setGroups([]CategoryGroup{{
 		Name: "网游", Categories: names,
 		CategoryIDs: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"},
-	}}
+	}})
 
 	tt := ui.NewTesterWith(a.Shell, 700, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Frame()
 	tt.Frame()
 
 	// 尺子：最宽处（1300）所有 chip 都完整在画面里，量最后一枚的完整宽。
-	tt.SetSize(1300, 700)
+	tt.Resize(1300, 700)
 	tt.Frame()
 	tt.Frame()
-	full, ok := tt.Find("分类:" + names[len(names)-1])
+	full, ok := visibleBox(tt, "分类:"+names[len(names)-1])
 	if !ok {
 		t.Fatal("1300 处找不到最后一枚 chip")
 	}
@@ -147,15 +149,15 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 
 	checkedOverflow, checkedFit := 0, 0
 	for w := 700; w <= 1300; w += 8 {
-		tt.SetSize(w, 700)
+		tt.Resize(float32(w), 700)
 		tt.Frame()
 		tt.Frame()
 
-		sub, ok := tt.Find("订阅分区")
+		sub, ok := visibleBox(tt, "订阅分区")
 		if !ok {
 			t.Fatalf("w=%d：找不到订阅按钮", w)
 		}
-		last, ok := tt.Find("分类:" + names[len(names)-1])
+		last, ok := visibleBox(tt, "分类:"+names[len(names)-1])
 		if !ok {
 			t.Fatalf("w=%d：找不到最后一枚 chip", w)
 		}
@@ -185,6 +187,21 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 	}
 }
 
+// visibleBox 是元素**画出来**的那一块（裁掉的部分不算）。
+//
+// 1.0 的 Tester.Find 给的是布局盒子：被滚动容器裁掉的 chip 仍然报完整宽，
+// 拿它量「有没有被裁」永远量不出来。按其文档，裁过的是无障碍树里的
+// Bounds（cut as paint cuts it），这里走那一个。
+func visibleBox(tt *ui.Tester, name string) (ui.Rect, bool) {
+	info, ok := tt.AccessNamed(name)
+	if !ok {
+		// 完全在窗外时无障碍树仍有一项，Bounds 的 W/H 为 0；查不到就退回
+		// 布局盒子，至少让「找不到」这条判据还能报出来。
+		return tt.Find(name)
+	}
+	return info.Bounds, true
+}
+
 // Esc 收起分区搜索之后，焦点还在输入框里；再打字必须能把面板重新打开。
 //
 // 「焦点刚进来」那个边沿只来一次。Esc 只写 CategorySearchOpen=false 并
@@ -193,11 +210,12 @@ func TestSecondaryRowOverflowMatchesRealWidth(t *testing.T) {
 // 输入框收窄、一个字都不显示结果——而这是最常见的连击。
 func TestCategorySearchReopensAfterEsc(t *testing.T) {
 	a := newApp()
-	a.Groups = []CategoryGroup{
+	a.setGroups([]CategoryGroup{
 		{Name: "网游", Categories: []string{"英雄联盟", "DOTA2"}, CategoryIDs: []string{"1", "2"}},
 		{Name: "手游", Categories: []string{"王者荣耀"}, CategoryIDs: []string{"3"}},
-	}
-	a.GroupIndex, a.CategoryIndex = 0, 0
+	})
+	a.setGroupIndex(0)
+	a.setCategoryIndex(0)
 
 	tt := ui.NewTester(a.Shell, 1280, 800)
 	tt.Frame()
@@ -208,7 +226,7 @@ func TestCategorySearchReopensAfterEsc(t *testing.T) {
 	tt.Frame()
 	tt.Type("网")
 	tt.Frame()
-	if !a.CategorySearchOpen {
+	if !a.categorySearchFlag().Value() {
 		t.Fatal("前提不成立：点进输入框后面板没开")
 	}
 
@@ -216,15 +234,15 @@ func TestCategorySearchReopensAfterEsc(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if a.CategorySearchOpen {
+	if a.categorySearchFlag().Value() {
 		t.Fatal("Esc 没收起面板")
 	}
 
 	// 焦点还在框里，再打字：面板必须回来
-	a.CategoryQuery = "游"
+	a.setCategoryQuery("游")
 	tt.Frame()
 	tt.Frame()
-	if !a.CategorySearchOpen {
+	if !a.categorySearchFlag().Value() {
 		t.Fatal("Esc 之后接着打字，面板没重新打开（焦点还在框里，只认聚焦边沿就再也不开）")
 	}
 	// 而且真的有结果行
@@ -240,16 +258,17 @@ func TestCategorySearchReopensAfterEsc(t *testing.T) {
 // 用户没点过它。
 func TestMorePopoverClosesWhenButtonGoesAway(t *testing.T) {
 	a := newApp()
-	a.Platform = "douyu"
+	a.setPlatform("douyu")
 	long := make([]string, 0, 40)
 	for i := 0; i < 40; i++ {
 		long = append(long, "英雄联盟"+string(rune('A'+i%26))+string(rune('a'+i/26)))
 	}
-	a.Groups = []CategoryGroup{{Name: "网游", Categories: long}}
-	a.GroupIndex, a.CategoryIndex = 0, 0
+	a.setGroups([]CategoryGroup{{Name: "网游", Categories: long}})
+	a.setGroupIndex(0)
+	a.setCategoryIndex(0)
 
 	// 只画这一行：判据是这一行的溢出 / 浮层，不要整窗。
-	view := func(c *ui.Context) { a.secondaryRow(c) }
+	view := func() { a.secondaryRow() }
 	tt := ui.NewTesterWith(view, 640, 400,
 		ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
@@ -260,21 +279,25 @@ func TestMorePopoverClosesWhenButtonGoesAway(t *testing.T) {
 		t.Fatalf("点不到「全部」：%v", err)
 	}
 	tt.Frame()
-	if !a.MoreOpen {
+	if !a.moreFlag().Value() {
 		t.Fatal("点了「全部」浮层没开")
 	}
 
 	// 分区少到装得下：按钮消失，浮层必须跟着关。
-	a.Groups[0].Categories = []string{"英雄联盟"}
+	groups := append([]CategoryGroup(nil), a.getGroups()...)
+	groups[0].Categories = []string{"英雄联盟"}
+	a.setGroups(groups)
 	tt.Frame()
-	if a.MoreOpen {
+	if a.moreFlag().Value() {
 		t.Fatal("「全部」入口不在了，MoreOpen 还是 true")
 	}
 
 	// 再变回装不下：浮层不该自己弹开。
-	a.Groups[0].Categories = long
+	groups = append([]CategoryGroup(nil), a.getGroups()...)
+	groups[0].Categories = long
+	a.setGroups(groups)
 	tt.Frame()
-	if a.MoreOpen {
+	if a.moreFlag().Value() {
 		t.Fatal("「全部」回来时浮层自己弹开了")
 	}
 	if tt.HasText("40 个分区") {

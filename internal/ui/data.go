@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,12 +31,12 @@ func (a *App) ensureLiveData() {
 	if a.liveLoaded == nil {
 		a.liveLoaded = map[string]bool{}
 	}
-	for _, id := range a.PlatformOrder {
+	for _, id := range a.getPlatformOrder() {
 		if a.liveLoaded[id] {
 			continue
 		}
 		a.liveLoaded[id] = true
-		if id == a.Platform {
+		if id == a.getPlatform() {
 			a.loadCategories(id) // 当前平台走完整流程，会更新界面
 			continue
 		}
@@ -83,7 +84,7 @@ func (a *App) prefetchCategories(platform string) {
 // 只是把数据放进 feedCache：界面状态一律不碰，用户没切过去之前
 // 不该看到任何东西因为它变化。
 func (a *App) prefetchFirstPage(platform string) {
-	if platform == a.Platform || a.Win == nil {
+	if platform == a.getPlatform() || a.Win == nil {
 		return
 	}
 	groups := a.GroupsByPlatform[platform]
@@ -138,35 +139,35 @@ func (a *App) onPlatformChanged() {
 	if !a.LiveMode {
 		return
 	}
-	if groups, ok := a.GroupsByPlatform[a.Platform]; ok && len(groups) > 0 {
-		a.applyLiveGroups(a.Platform, nil, groups)
+	if groups, ok := a.GroupsByPlatform[a.getPlatform()]; ok && len(groups) > 0 {
+		a.applyLiveGroups(a.getPlatform(), nil, groups)
 		return
 	}
-	a.Groups = nil
-	a.Rooms = nil
-	a.loadCategories(a.Platform)
+	a.setGroups(nil)
+	a.setRooms(nil)
+	a.loadCategories(a.getPlatform())
 }
 
 func (a *App) loadCategories(platform string) {
 	// 当前平台的分区树现在由这次调用负责：重试路径会先把标记清掉，
 	// 这里立刻填回来，否则下一帧 ensureLiveData 又会发一次同样的请求。
 	// 加载失败时标记保持 true，自动预取不反复冲击接口，重试仍是用户显式触发的。
-	if platform == a.Platform && a.liveLoaded != nil {
+	if platform == a.getPlatform() && a.liveLoaded != nil {
 		a.liveLoaded[platform] = true
 	}
 	provider, ok := providerFor(live.Platform(platform))
 	if !ok {
 		// 该平台还没接入：保持空态，不显示假数据。
-		if platform == a.Platform {
-			a.Groups = nil
-			a.Rooms = nil
-			a.ListLoading = false
-			a.ErrText = ""
+		if platform == a.getPlatform() {
+			a.setGroups(nil)
+			a.setRooms(nil)
+			a.setListLoading(false)
+			a.setErrText("")
 		}
 		return
 	}
-	a.ListLoading = true
-	a.ErrText = ""
+	a.setListLoading(true)
+	a.setErrText("")
 	// 分区树用自己的代次 seq，不复用列表的 liveSeq：两个请求的生命周期互不
 	// 相干，共用一个序号时切平台会把分区树的在途响应一起作废（A→B→A 快切
 	// 一次，B 的分区树就永远填不进 GroupsByPlatform，下次切过去又重拉）。
@@ -188,14 +189,14 @@ func (a *App) loadCategories(platform string) {
 			if seq != a.catSeq {
 				return
 			}
-			a.ListLoading = false
+			a.setListLoading(false)
 			if err != nil {
-				a.ErrText = "分区加载失败：" + err.Error()
+				a.setErrText("分区加载失败：" + err.Error())
 				return
 			}
 			converted := convertGroups(groups)
 			a.GroupsByPlatform[platform] = converted
-			if platform == a.Platform {
+			if platform == a.getPlatform() {
 				a.applyLiveGroups(platform, groups, converted)
 			}
 		})
@@ -204,13 +205,13 @@ func (a *App) loadCategories(platform string) {
 
 // applyLiveGroups 把某个平台的分区树设为当前显示的分区。
 func (a *App) applyLiveGroups(platform string, _ []live.CategoryGroup, groups []CategoryGroup) {
-	if platform != a.Platform {
+	if platform != a.getPlatform() {
 		return
 	}
-	a.Groups = groups
-	a.GroupIndex = 0
-	a.CategoryIndex = 0
-	a.MoreOpen = false
+	a.setGroups(groups)
+	a.setGroupIndex(0)
+	a.setCategoryIndex(0)
+	a.moreFlag().Set(false)
 	// 不在这里重置入场动画。
 	//
 	// 四个平台的分区树和首屏列表启动时就预取好了（ensureLiveData），切平台
@@ -225,19 +226,19 @@ func (a *App) loadRooms() {
 	if !a.LiveMode {
 		return
 	}
-	provider, ok := providerFor(live.Platform(a.Platform))
+	provider, ok := providerFor(live.Platform(a.getPlatform()))
 	if !ok {
-		a.Rooms = nil
-		a.ListLoading = false
+		a.setRooms(nil)
+		a.setListLoading(false)
 		return
 	}
 	areaID := a.currentCategoryID()
 	if areaID == "" {
-		a.Rooms = nil
-		a.ListLoading = false
+		a.setRooms(nil)
+		a.setListLoading(false)
 		return
 	}
-	platform := a.Platform
+	platform := a.getPlatform()
 	key := a.feedKey()
 
 	// 每次 loadRooms 都作废更早的在途请求，包括下面命中缓存直接返回的那次。
@@ -252,11 +253,11 @@ func (a *App) loadRooms() {
 	// 60s 内直接返回；过期则保留缓存内容，后台静默刷新。
 	cached, hit := a.feedCache[key]
 	if hit {
-		a.Rooms = cached.rooms
-		a.ListHasMore = cached.hasMore
+		a.setRooms(cached.rooms)
+		a.setListHasMore(cached.hasMore)
 		a.homeCursor = cached.cursor
-		a.ListLoading = false
-		a.ErrText = ""
+		a.setListLoading(false)
+		a.setErrText("")
 		if time.Since(cached.at) < feedTTL {
 			return
 		}
@@ -273,11 +274,11 @@ func (a *App) loadRooms() {
 		// 出现。两站之所以不闪，是因为它们从头到尾没在同一块区域画过第三种
 		// 颜色；我们照着做——旧列表、空白、新列表，中间那一段是"什么都没有"，
 		// 不是一个色块。
-		a.Rooms = nil
+		a.setRooms(nil)
 		a.homeCursor = 0
-		a.ListLoading = true
-		a.ListHasMore = false
-		a.ErrText = ""
+		a.setListLoading(true)
+		a.setListHasMore(false)
+		a.setErrText("")
 	}
 	win := a.Win
 	// 视图测试没有窗口，不该发真实请求（别的取数入口都有这条早退）。
@@ -302,14 +303,14 @@ func (a *App) loadRooms() {
 		win.Update(func() {
 			// 除了序号和平台，还要比列表 key：同一个序号下 feedKey 也可能已经
 			// 变了（比如只改了三级分区、还没触发新的加载），旧列表不能写回来。
-			if seq != a.liveSeq || platform != a.Platform || key != a.feedKey() {
+			if seq != a.liveSeq || platform != a.getPlatform() || key != a.feedKey() {
 				return
 			}
-			a.ListLoading = false
+			a.setListLoading(false)
 			if err != nil {
 				a.noteTopUpFailure()
 				if !hit {
-					a.ErrText = "直播间加载失败：" + err.Error()
+					a.setErrText("直播间加载失败：" + err.Error())
 				}
 				return
 			}
@@ -338,8 +339,8 @@ func (a *App) applyFirstChunk(key string, startCursor int, chunk live.Chunk) boo
 		return false
 	}
 	rooms := convertRooms(chunk.Rooms)
-	a.Rooms = rooms
-	a.ListHasMore = chunk.HasMore
+	a.setRooms(rooms)
+	a.setListHasMore(chunk.HasMore)
 	a.homeCursor = chunk.Cursor
 	// 首屏这一段是刷新：缓存直接换成这一份，不跟旧缓存比新旧。过期刷新
 	// 本来就要把列表收回平台当前的第一段。
@@ -371,7 +372,7 @@ func fetchFeedChunk(ctx context.Context, provider live.Provider, areaID string, 
 // 三道闸：正在拉首屏、已经在拉下一页、上游说没有更多，都不重复发请求——
 // 触底事件会连着来好几次。
 func (a *App) loadMoreRooms() {
-	if !a.LiveMode || a.ListLoading || a.ListLoadingMore || !a.ListHasMore {
+	if !a.LiveMode || a.getListLoading() || a.getListLoadingMore() || !a.getListHasMore() {
 		return
 	}
 	// 视图测试没有窗口，也不该发真实请求（现在网格会自己触发补页，
@@ -379,7 +380,7 @@ func (a *App) loadMoreRooms() {
 	if a.Win == nil {
 		return
 	}
-	provider, ok := providerFor(live.Platform(a.Platform))
+	provider, ok := providerFor(live.Platform(a.getPlatform()))
 	if !ok {
 		return
 	}
@@ -388,10 +389,10 @@ func (a *App) loadMoreRooms() {
 		return
 	}
 
-	platform := a.Platform
+	platform := a.getPlatform()
 	key := a.feedKey()
 	entryCursor := a.homeCursor
-	a.ListLoadingMore = true
+	a.setListLoadingMore(true)
 	win := a.Win
 
 	go func() {
@@ -404,9 +405,9 @@ func (a *App) loadMoreRooms() {
 		win.Update(func() {
 			// 先复位：即使这一段属于已经切走的分区，也不能让「正在加载更多」
 			// 的标记挂在新分区上，否则新列表再也续不了。
-			a.ListLoadingMore = false
+			a.setListLoadingMore(false)
 			// 期间切了平台或分区：这一段属于旧列表，直接丢
-			if platform != a.Platform || a.feedKey() != key {
+			if platform != a.getPlatform() || a.feedKey() != key {
 				return
 			}
 			if err != nil {
@@ -431,8 +432,8 @@ func (a *App) mergeMoreChunk(key string, cursor int, chunk live.Chunk) bool {
 		return false
 	}
 	// 上游翻页偶尔会返回重复房间，按房间号去重
-	seen := make(map[string]bool, len(a.Rooms))
-	for _, s := range a.Rooms {
+	seen := make(map[string]bool, len(a.getRooms()))
+	for _, s := range a.getRooms() {
 		seen[s.RoomID] = true
 	}
 	added := make([]Streamer, 0, len(chunk.Rooms))
@@ -450,10 +451,10 @@ func (a *App) mergeMoreChunk(key string, cursor int, chunk live.Chunk) bool {
 	if len(added) == 0 {
 		misses := a.feedCache[key].misses + 1
 		hasMore := chunk.HasMore && misses < 2
-		a.ListHasMore = hasMore
+		a.setListHasMore(hasMore)
 		a.homeCursor = chunk.Cursor
 		a.writeFeedCache(key, feedEntry{
-			rooms: a.Rooms, cursor: chunk.Cursor, hasMore: hasMore,
+			rooms: a.getRooms(), cursor: chunk.Cursor, hasMore: hasMore,
 			at: time.Now(), misses: misses,
 		})
 		a.noteChunkOutcome(chunk)
@@ -463,10 +464,10 @@ func (a *App) mergeMoreChunk(key string, cursor int, chunk live.Chunk) bool {
 	// 不设上限：一直追加到上游没有更多为止。
 	// 数据本身很小（一条一两百字节），真正贵的是封面图，
 	// 而列表是虚拟化的——不可见的卡片根本不会请求图片。
-	rooms := append(a.Rooms, added...)
+	rooms := append(a.getRooms(), added...)
 	hasMore := chunk.HasMore
-	a.Rooms = rooms
-	a.ListHasMore = hasMore
+	a.setRooms(rooms)
+	a.setListHasMore(hasMore)
 	a.homeCursor = chunk.Cursor
 	a.writeFeedCache(key, feedEntry{
 		rooms: rooms, cursor: chunk.Cursor, hasMore: hasMore, at: time.Now(),
@@ -578,7 +579,7 @@ type feedEntry struct {
 func feedKeyOf(platform, areaID string) string { return platform + "|" + areaID }
 
 // feedKey 是当前首页列表的缓存 key。
-func (a *App) feedKey() string { return feedKeyOf(a.Platform, a.currentCategoryID()) }
+func (a *App) feedKey() string { return feedKeyOf(a.getPlatform(), a.currentCategoryID()) }
 
 func convertGroups(groups []live.CategoryGroup) []CategoryGroup {
 	out := make([]CategoryGroup, 0, len(groups))
@@ -637,21 +638,23 @@ const (
 // view 每帧重建，所以用「已经发起的查询词」判断，只有真的变了才调度一次；
 // 连续输入时更早的响应靠代次丢弃。
 func (a *App) syncSearch() {
-	q := strings.TrimSpace(a.SearchQuery)
+	q := strings.TrimSpace(a.getSearchQuery())
 	platform := a.viewPlatform()
 	if q == a.searchQuery && platform == a.searchPlatform {
 		return
 	}
 	a.searchQuery, a.searchPlatform = q, platform
-	a.SearchHit = 0
+	a.setSearchHit(0)
 	seq := a.searchSeq.Add(1)
 	// 查询词或平台已经变了：上一份结果不属于这一次查询。这段窗口至少
 	// 220ms 防抖加一次网络往返，留着旧结果时列表画的是上一个词的房间，
 	// 按 Enter 打开的也是上一个词的首条命中。
-	a.SearchResults = nil
+	a.setSearchResults(nil)
 
 	if q == "" {
-		a.SearchResults, a.SearchLoading, a.SearchErr = nil, false, ""
+		a.setSearchResults(nil)
+		a.setSearchLoading(false)
+		a.setSearchErr("")
 		return
 	}
 	// 视图测试没有窗口：不发真实请求，也不留后台 goroutine。
@@ -660,16 +663,19 @@ func (a *App) syncSearch() {
 	// 用户会以为新词也失败了。这份状态在别的分支里都是"设或清"，只有
 	// 这一条以前只清了 Loading。
 	if a.Win == nil {
-		a.SearchLoading, a.SearchErr = false, ""
+		a.setSearchLoading(false)
+		a.setSearchErr("")
 		return
 	}
 	provider, ok := providerFor(live.Platform(platform))
 	if !ok {
-		a.SearchResults, a.SearchLoading = nil, false
-		a.SearchErr = "该平台暂未接入搜索"
+		a.setSearchResults(nil)
+		a.setSearchLoading(false)
+		a.setSearchErr("该平台暂未接入搜索")
 		return
 	}
-	a.SearchLoading, a.SearchErr = true, ""
+	a.setSearchLoading(true)
+	a.setSearchErr("")
 	win := a.Win
 
 	go func() {
@@ -687,13 +693,13 @@ func (a *App) syncSearch() {
 			if a.searchSeq.Load() != seq {
 				return
 			}
-			a.SearchLoading = false
+			a.setSearchLoading(false)
 			if err != nil {
-				a.SearchResults = nil
-				a.SearchErr = searchErrorText(err)
+				a.setSearchResults(nil)
+				a.setSearchErr(searchErrorText(err))
 				return
 			}
-			a.SearchResults = convertRooms(rooms)
+			a.setSearchResults(convertRooms(rooms))
 		})
 	}()
 }
@@ -732,15 +738,15 @@ func subResolveKey(s Subscription) string { return s.PlatformID + "|" + s.Group 
 // 订阅页的平台和分区可以跟首页完全不同，所以它有一套自己的列表状态，
 // 但缓存跟首页共用 feedCache——同一个分区在哪边看都是同一份数据。
 func (a *App) ensureSubFeed() {
-	if !a.LiveMode || len(a.Subs) == 0 {
+	if !a.LiveMode || len(a.getSubs()) == 0 {
 		return
 	}
 	chips := a.subChips()
-	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
+	if a.getSubIndex() < 0 || a.getSubIndex() >= len(chips) {
 		return
 	}
 	// 一枚 chip 可能挂着好几家平台，房间列表只显示当前选中的那一家的
-	sub := a.activeSub(chips[a.SubIndex])
+	sub := a.activeSub(chips[a.getSubIndex()])
 	if sub.CategoryID == "" {
 		// 旧版本存下来的订阅没有分区 id：先按名字回填。
 		//
@@ -770,22 +776,30 @@ func (a *App) ensureSubFeed() {
 	a.subKey = key
 	a.subSeq++
 	a.subCursor = 0
-	a.SubLoadingMore = false
+	a.setSubLoadingMore(false)
 
 	if _, ok := providerFor(live.Platform(sub.PlatformID)); !ok {
-		a.SubRooms, a.SubHasMore, a.SubLoading = nil, false, false
-		a.SubErr = "该平台暂未接入"
+		a.setSubRooms(nil)
+		a.setSubHasMore(false)
+		a.setSubLoading(false)
+		a.setSubErr("该平台暂未接入")
 		return
 	}
 
 	if cached, hit := a.feedCache[key]; hit {
-		a.SubRooms, a.SubHasMore, a.SubLoading, a.SubErr = cached.rooms, cached.hasMore, false, ""
+		a.setSubRooms(cached.rooms)
+		a.setSubHasMore(cached.hasMore)
+		a.setSubLoading(false)
+		a.setSubErr("")
 		a.subCursor = cached.cursor
 		if time.Since(cached.at) < feedTTL {
 			return
 		}
 	} else {
-		a.SubRooms, a.SubHasMore, a.SubLoading, a.SubErr = nil, false, true, ""
+		a.setSubRooms(nil)
+		a.setSubHasMore(false)
+		a.setSubLoading(true)
+		a.setSubErr("")
 		a.subCursor = 0
 	}
 	a.fetchSubChunk(sub.PlatformID, sub.CategoryID, key, a.subSeq, 0)
@@ -814,7 +828,8 @@ func (a *App) fetchSubChunk(platform, areaID, key string, seq, cursor int) {
 			if seq != a.subSeq {
 				return
 			}
-			a.SubLoading, a.SubLoadingMore = false, false
+			a.setSubLoading(false)
+			a.setSubLoadingMore(false)
 			// 首屏刷新会把列表重置到 cursor 0；在途的旧 cursor 属于旧代次，
 			// 不能再接到新列表后面（会把中间一段跳过）。
 			if !a.subCursorAppendAllowed(cursor) {
@@ -823,7 +838,7 @@ func (a *App) fetchSubChunk(platform, areaID, key string, seq, cursor int) {
 			if err != nil {
 				a.noteTopUpFailure()
 				if cursor == 0 {
-					a.SubErr = "直播间加载失败：" + err.Error()
+					a.setSubErr("直播间加载失败：" + err.Error())
 				}
 				return
 			}
@@ -846,14 +861,14 @@ func (a *App) applySubChunk(key string, cursor, startCursor int, chunk live.Chun
 	if cursor == 0 && a.subCursor != startCursor {
 		return false
 	}
-	a.SubErr = ""
+	a.setSubErr("")
 	rooms := convertRooms(chunk.Rooms)
 	if cursor == 0 {
-		a.SubRooms = rooms
+		a.setSubRooms(rooms)
 	} else {
 		// 上游续取会返回重复房间，按房间号去重
-		seen := make(map[string]bool, len(a.SubRooms))
-		for _, s := range a.SubRooms {
+		seen := make(map[string]bool, len(a.getSubRooms()))
+		for _, s := range a.getSubRooms() {
 			seen[s.RoomID] = true
 		}
 		for _, s := range rooms {
@@ -861,13 +876,13 @@ func (a *App) applySubChunk(key string, cursor, startCursor int, chunk live.Chun
 				continue
 			}
 			seen[s.RoomID] = true
-			a.SubRooms = append(a.SubRooms, s)
+			a.setSubRooms(append(a.getSubRooms(), s))
 		}
 	}
-	a.SubHasMore = chunk.HasMore
+	a.setSubHasMore(chunk.HasMore)
 	a.subCursor = chunk.Cursor
 	a.writeFeedCache(key, feedEntry{
-		rooms: a.SubRooms, cursor: chunk.Cursor, hasMore: chunk.HasMore,
+		rooms: a.getSubRooms(), cursor: chunk.Cursor, hasMore: chunk.HasMore,
 		// misses 是首页「这一段是不是全是重复房间」的连续计数（两次才判死）。
 		// 订阅页也写同一份缓存，不带上的话会把首页的计数清零，一条上游深页
 		// 重复的段之后就再判不出来，列表只能靠别的信号收尾。
@@ -884,34 +899,35 @@ func (a *App) applySubChunk(key string, cursor, startCursor int, chunk live.Chun
 // 再发第二次；所以重试不能只清 SubErr，必须亲手把第一页再发一遍并推进
 // 代次，让在途的旧响应作废。成功后 fetchSubChunk 会清掉 SubErr。
 func (a *App) retrySubFeed() {
-	a.SubErr = ""
+	a.setSubErr("")
 	// 视图测试没有窗口：只清错误，不发真实请求，也不留后台 goroutine。
 	if a.Win == nil || !a.LiveMode {
 		return
 	}
 	chips := a.subChips()
-	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
+	if a.getSubIndex() < 0 || a.getSubIndex() >= len(chips) {
 		return
 	}
-	sub := a.activeSub(chips[a.SubIndex])
+	sub := a.activeSub(chips[a.getSubIndex()])
 	if sub.CategoryID == "" {
 		return
 	}
 	if _, ok := providerFor(live.Platform(sub.PlatformID)); !ok {
-		a.SubErr = "该平台暂未接入"
+		a.setSubErr("该平台暂未接入")
 		return
 	}
 	key := subFeedKey(sub)
 	a.subKey = key
 	a.subSeq++
 	a.subCursor = 0
-	a.SubLoading, a.SubLoadingMore = true, false
+	a.setSubLoading(true)
+	a.setSubLoadingMore(false)
 	a.fetchSubChunk(sub.PlatformID, sub.CategoryID, key, a.subSeq, 0)
 }
 
 // loadMoreSubRooms 是订阅页的触底预取。
 func (a *App) loadMoreSubRooms() {
-	if !a.LiveMode || a.SubLoading || a.SubLoadingMore || !a.SubHasMore {
+	if !a.LiveMode || a.getSubLoading() || a.getSubLoadingMore() || !a.getSubHasMore() {
 		return
 	}
 	// 视图测试没有窗口：不能先置位 SubLoadingMore 再让 fetchSubChunk 直接
@@ -920,15 +936,15 @@ func (a *App) loadMoreSubRooms() {
 		return
 	}
 	chips := a.subChips()
-	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
+	if a.getSubIndex() < 0 || a.getSubIndex() >= len(chips) {
 		return
 	}
-	sub := a.activeSub(chips[a.SubIndex])
+	sub := a.activeSub(chips[a.getSubIndex()])
 	if sub.CategoryID == "" {
 		return
 	}
 	key := subFeedKey(sub)
-	a.SubLoadingMore = true
+	a.setSubLoadingMore(true)
 	a.fetchSubChunk(sub.PlatformID, sub.CategoryID, key, a.subSeq, a.subFetchCursor())
 }
 
@@ -949,10 +965,10 @@ func (a *App) subCursorAppendAllowed(cursor int) bool {
 // resolveSubID 给没有分区 id 的旧订阅回填 id：
 // 拿该平台的二级分区表按「一级分组名 + 二级分区名」反查，命中就写回去。
 func (a *App) resolveSubID(i int) {
-	if i < 0 || i >= len(a.Subs) || a.Win == nil {
+	if i < 0 || i >= len(a.getSubs()) || a.Win == nil {
 		return
 	}
-	sub := a.Subs[i]
+	sub := a.getSubs()[i]
 	provider, ok := providerFor(live.Platform(sub.PlatformID))
 	if !ok {
 		return
@@ -982,14 +998,16 @@ func (a *App) resolveSubID(i int) {
 		}
 		win.Update(func() {
 			// 期间用户可能已经删掉或重排了订阅，按内容再确认一次
-			if i >= len(a.Subs) {
+			if i >= len(a.getSubs()) {
 				return
 			}
-			if a.Subs[i].PlatformID != sub.PlatformID || a.Subs[i].Name != sub.Name {
+			if a.getSubs()[i].PlatformID != sub.PlatformID || a.getSubs()[i].Name != sub.Name {
 				return
 			}
-			if a.Subs[i].CategoryID == "" {
-				a.Subs[i].CategoryID = id
+			if a.getSubs()[i].CategoryID == "" {
+				next := slices.Clone(a.getSubs())
+				next[i].CategoryID = id
+				a.setSubs(next)
 				a.markDirty()
 			}
 		})
@@ -999,8 +1017,8 @@ func (a *App) resolveSubID(i int) {
 // currentCategoryID 是当前选中的二级分区 id（真实数据模式下用于请求列表）。
 func (a *App) currentCategoryID() string {
 	ids := a.currentCategoryIDs()
-	if a.CategoryIndex < 0 || a.CategoryIndex >= len(ids) {
+	if a.getCategoryIndex() < 0 || a.getCategoryIndex() >= len(ids) {
 		return ""
 	}
-	return ids[a.CategoryIndex]
+	return ids[a.getCategoryIndex()]
 }

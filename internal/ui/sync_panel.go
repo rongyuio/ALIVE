@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -31,82 +32,90 @@ const (
 
 // openSyncPanel 打开面板，并清掉上一次留下的页签、预览和反馈。
 func (a *App) openSyncPanel() {
-	a.SyncOpen = true
-	a.SyncTab = "export"
-	a.SyncNotice = ""
-	a.SyncError = ""
-	a.SyncPath = ""
-	a.SyncPlan = nil
-	a.SyncCounts = a.configCounts()
-	a.DiagGroups, a.DiagEmpty = nil, false
+	a.syncFlag().Set(true)
+	a.setSyncTab("export")
+	a.setSyncNotice("")
+	a.setSyncError("")
+	a.setSyncPath("")
+	a.setSyncPlan(nil)
+	a.setSyncCounts(a.configCounts())
+	a.setDiagSnapshot(nil, false)
 }
 
 // syncOverlay 是顶栏「数据同步」的模态弹窗。
 //
 // 结构：标题行 + 导出 / 导入 / 诊断页签 + 内容区。导出页列本机条目并保存
 // 成文件；导入页选完文件先列改动、确认后才落地。
-func (a *App) syncOverlay(c *ui.Context) {
+func (a *App) syncOverlay() {
 	// Modal 让窗口级快捷键等待：否则遮罩挡住指针，Space / F / M 仍会
 	// 穿透到 Shell 末尾的 shellKeys，对背后正在播的那一路生效。
 	// Esc 也由这一层自己消费，和 PopoverBase / DialogBase 的层级一致，
 	// 不再依赖 handleEscape 恰好先看 SyncOpen。
-	bg := ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(ui.RGBA(0, 0, 0, .18)).AlignItems(ui.Center).Padding(c.Theme().Space(5)).Modal().Label("关闭数据同步")
-	if bg.Clicked() || bg.OverlayShortcut(0, ui.KeyEscape) {
-		a.SyncOpen = false
-		a.SyncPlan = nil
+	// 读一次：内距按当前窗口主题的度量算。
+	t := ui.Untrack(ui.Current().Theme)
+	bg := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, .18)), s.Align(s.Center), s.Padding(t.Space(5))).Modal().Label("关闭数据同步")
+	// 点遮罩与 Esc 都只是「关掉」，挂成回调而不是每帧问一次。
+	closeSync := func() {
+		a.syncFlag().Set(false)
+		a.setSyncPlan(nil)
 	}
+	bg.OnClick(closeSync)
+	bg.OverlayShortcut(0, ui.KeyEscape, closeSync)
 
 	bg.Children(func() {
-		ui.Box(c).Grow(1)
-		panel := ui.Column(c).Width(syncDialogW).Radius(theme.RadiusMD).
-			Padding(c.Theme().Space(5)).Gap(c.Theme().Space(3)).
-			Background(theme.BgElevated).Border(1, theme.Border).
-			Label("数据同步").
+		ui.Box().Style(s.Grow(1))
+		panel := ui.Column().Style(s.Width(syncDialogW), s.Radius(theme.RadiusMD), s.Padding(t.Space(5)), s.Gap(t.Space(3)), s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(func() []s.BoxShadow {
+
 			// --shadow-lg：0 38px 72px -30px rgba(0,0,0,.85)
-			Shadow(0, 38, 72, -30, theme.ShadowModal).Shadow(0, 6, 16, 0, theme.ShadowContact)
-		// 点面板本身不该把它关掉
-		if panel.Clicked() {
-			a.SyncOpen = true
-		}
-		panel.Children(func() {
-			a.syncHeader(c)
-			a.syncTabs(c)
-			switch a.SyncTab {
-			case "import":
-				a.syncImportBody(c)
-			case "diag":
-				a.syncDiagBody(c)
-			default:
-				a.syncExportBody(c)
+			return []s.BoxShadow{
+				{X: 0, Y: 38, Blur: 72, Spread: -30, Color: colorNow(theme.ShadowModal)},
+				{X: 0, Y: 6, Blur: 16, Spread: 0, Color: colorNow(theme.ShadowContact)},
 			}
+		})).Label("数据同步")
+
+		// 点面板本身不该把它关掉
+		panel.OnClick(func() {
+			a.syncFlag().Set(true)
 		})
-		ui.Box(c).Grow(2)
+		panel.Children(func() {
+			a.syncHeader()
+			a.syncTabs()
+			// 内容区按状态信号换代：页签、导入预览、指标、上一次动作的结果全是
+			// 打开之后才到的，建一次的话点了页签看到的还是导出页。
+			ui.DynamicOn(func() syncViewKey { return a.syncViewKeyNow() }, func(k syncViewKey) {
+				switch k.tab {
+				case "import":
+					a.syncImportBody()
+				case "diag":
+					a.syncDiagBody()
+				default:
+					a.syncExportBody()
+				}
+			})
+		})
+		ui.Box().Style(s.Grow(2))
 	})
 }
 
 // syncHeader 是标题行：圆角图标块 + 标题 + 关闭键。
-func (a *App) syncHeader(c *ui.Context) {
-	ui.Row(c).Padding(theme.Space4, theme.Space4, theme.Space2, theme.Space4).
-		Gap(theme.Space3).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(32, 32).Radius(theme.RadiusMD).Center().
-			Background(theme.AccentSoft).Children(func() {
-			ui.Icon(c, iconMonitorSmartphone).FontSize(17).TextColor(theme.AccentInk)
+func (a *App) syncHeader() {
+	ui.Row().Style(s.Padding(theme.Space4, theme.Space4, theme.Space2, theme.Space4), s.Gap(theme.Space3), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(32), s.Height(32), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.AccentSoft)).Children(func() {
+			ui.Icon(iconMonitorSmartphone).Style(s.FontSize(17), s.TextColor(theme.AccentInk))
 		})
 
-		ui.Text(c, "数据同步").FontSize(theme.TextMD).FontWeight(600).
-			LetterSpacing(-0.01).TextColor(theme.TextPrimary).Grow(1)
+		ui.Text("数据同步").Style(s.FontSize(theme.TextMD), s.FontWeight(600), s.LetterSpacing(-0.01), s.TextColor(theme.TextPrimary), s.Grow(1))
 
-		close := ui.Box(c).Size(28, 28).Radius(theme.RadiusFull).Center().
-			Background(theme.FillQuaternary).Cursor(ui.CursorPointer).Label("关闭")
-		close.Background(hoverSurface(close, "sync-close-bg", close.Hovered(), theme.FillTertiary))
-		if close.Clicked() {
-			a.SyncOpen = false
-			a.SyncPlan = nil
-		}
+		close := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.FillQuaternary), s.Cursor(s.CursorPointer)).Label("关闭")
+		close.Style(hoverFill(theme.FillTertiary))
+		close.OnClick(func() {
+			a.syncFlag().Set(false)
+			a.setSyncPlan(nil)
+		})
+		close.Group()
 		close.Children(func() {
-			col := hoverInk(close, "sync-close-ink", close.Hovered(), theme.TextTertiary, theme.TextPrimary)
-			ui.Icon(c, iconX).FontSize(16).TextColor(col)
+			col := hoverInk(theme.TextTertiary, theme.TextPrimary)
+			ui.Icon(iconX).Style(s.FontSize(16), col)
 		})
 	})
 }
@@ -123,7 +132,7 @@ type syncTabItem struct {
 // 和顶栏平台 tab、一二三级分区同一套语言（见 nav_motion.go）：一枚滑块停在
 // 选中项下面，换页签时它滑过去，标签着色跟着弹簧走。旧实现是旧高亮瞬灭、
 // 新高亮瞬亮，位置关系断了，看一眼还以为没切。
-func (a *App) syncTabs(c *ui.Context) {
+func (a *App) syncTabs() {
 	tabs := []syncTabItem{
 		{"export", iconUpload, "导出"},
 		{"import", iconDownload, "导入"},
@@ -135,27 +144,29 @@ func (a *App) syncTabs(c *ui.Context) {
 	box := rowBox{x: make([]float32, len(tabs)), w: make([]float32, len(tabs))}
 	var x float32
 	for i, t := range tabs {
-		w := syncTabIcoW + 5 + textWidth(c, t.label, theme.TextXS, 600) + 2*syncTabPadH
+		w := syncTabIcoW + 5 + textWidth(t.label, theme.TextXS, 600) + 2*syncTabPadH
 		box.x[i], box.w[i] = x, w
 		x += w + syncTabGap
 	}
-	selected := 0
-	for i, t := range tabs {
-		if t.id == a.SyncTab {
-			selected = i
-			break
+	// 选中页签读信号：切页签只写字段，滑块和字色得自己跟过去。
+	picked := func() int {
+		cur := a.getSyncTab()
+		for i, t := range tabs {
+			if t.id == cur {
+				return i
+			}
 		}
+		return 0
 	}
 
-	ui.Row(c).Padding(0, theme.Space4, 0, theme.Space4).Children(func() {
-		ui.Row(c).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
-			Background(theme.FillQuaternary).Children(func() {
-			ui.Row(c).Width(box.last()).Height(syncTabH).Children(func() {
+	ui.Row().Style(s.Padding(0, theme.Space4, 0, theme.Space4)).Children(func() {
+		ui.Row().Style(s.Padding(3, 3, 3, 3), s.Radius(theme.RadiusFull), s.Background(theme.FillQuaternary)).Children(func() {
+			ui.Row().Style(s.Width(box.last()), s.Height(syncTabH)).Children(func() {
 				// 滑块先画、压在 tab 下面：位置关系连续，眼睛跟着一枚东西走。
-				slider(c, "sync-tab", box, selected, syncTabH, theme.RadiusFull, theme.Accent)
-				ui.Row(c).Fill().ZIndex(1).Gap(syncTabGap).Children(func() {
+				sliderAt("sync-tab", box, picked, syncTabH, theme.RadiusFull, theme.Accent)
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.ZIndex(1), s.Gap(syncTabGap)).Children(func() {
 					for i, t := range tabs {
-						a.syncTab(c, t, box.w[i], i == selected)
+						a.syncTab(t, box.w[i], func() bool { return picked() == i })
 					}
 				})
 			})
@@ -165,163 +176,145 @@ func (a *App) syncTabs(c *ui.Context) {
 
 // syncTab 是一枚页签。切换时清掉上一页的反馈和待确认的导入，免得旧提示
 // 或旧预览跟着串页。
-func (a *App) syncTab(c *ui.Context, t syncTabItem, w float32, active bool) {
-	tab := ui.Box(c).Width(w).Height(syncTabH).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label(t.label)
-	if tab.Clicked() && !active {
-		a.SyncTab = t.id
-		a.SyncNotice = ""
-		a.SyncError = ""
-		a.SyncPath = ""
-		a.SyncPlan = nil
+func (a *App) syncTab(t syncTabItem, w float32, active func() bool) {
+	tab := ui.Box().Style(s.Width(w), s.Height(syncTabH), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(t.label)
+	tab.OnClick(func() {
+		if t.id == a.getSyncTab() {
+			return
+		}
+		a.setSyncTab(t.id)
+		a.setSyncNotice("")
+		a.setSyncError("")
+		a.setSyncPath("")
+		a.setSyncPlan(nil)
 		if t.id == "diag" {
-			a.DiagGroups, a.DiagEmpty = diagnosticGroups()
+			a.setDiagSnapshot(diagnosticGroups())
 		}
-	}
+	})
 
+	tab.Group()
 	tab.Children(func() {
-		rest, on := theme.TextTertiary, theme.TextPrimary
-		if active {
-			rest, on = theme.AccentText, theme.AccentText
-		}
-		// 着色只在这一处动一次：hoverInk 里那条弹簧已经把颜色算出来了，
-		// 图标和文字直接吃结果。以前它们各自又对 col 跑了一遍 AnimateColor，
-		// 于是换页签时颜色要过两层弹簧——第一层还没走完，第二层的目标已经在
-		// 动，看着比平台 tab 慢半拍还发飘。平台 tab 那边一直是单层的
-		// （home.go:1498「col := hoverInk(...)」→ TextColor(col)）。
-		col := hoverInk(tab, "sync-tab-ink-"+t.id, tab.Hovered(), rest, on)
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, t.ico).FontSize(syncTabIcoW).TextColor(col)
-			txt := ui.Text(c, t.label).FontSize(theme.TextXS).TextColor(col)
-			if active {
-				txt.FontWeight(600)
-			} else {
-				txt.FontWeight(500)
-			}
+		// 着色只在这一处动一次：pickInk 里那条弹簧已经把颜色算出来了，
+		// 图标和文字直接吃结果。选中压过悬停——选中项常态与经过都取强调色。
+		col := pickInk(active, theme.TextTertiary, theme.TextPrimary, theme.AccentText)
+		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Icon(t.ico).Style(s.FontSize(syncTabIcoW), col)
+			ui.Text(t.label).Style(s.FontSize(theme.TextXS), col).Style(pickWeight(active))
 		})
 	})
 }
 
 // syncExportBody 是导出页签：本机条目数 + 保存文件。
-func (a *App) syncExportBody(c *ui.Context) {
-	ui.Column(c).Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4).
-		Gap(theme.Space3).Children(func() {
-		a.syncSnapshot(c)
-		a.syncFeedback(c)
-		ui.Row(c).Justify(ui.End).Children(func() {
-			a.syncButton(c, syncActExport, iconUpload, "保存到文件", true, a.exportConfig, nil)
+func (a *App) syncExportBody() {
+	ui.Column().Style(s.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), s.Gap(theme.Space3)).Children(func() {
+		a.syncSnapshot()
+		a.syncFeedback()
+		ui.Row().Style(s.Justify(s.End)).Children(func() {
+			a.syncButton(syncActExport, iconUpload, "保存到文件", true, a.exportConfig, nil)
 		})
 	})
 }
 
 // syncImportBody 是导入页签：没选文件时只有一个入口；选完先列改动，
 // 确认才写进本机。
-func (a *App) syncImportBody(c *ui.Context) {
-	ui.Column(c).Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4).
-		Gap(theme.Space3).Children(func() {
-		plan := a.SyncPlan
+func (a *App) syncImportBody() {
+	ui.Column().Style(s.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), s.Gap(theme.Space3)).Children(func() {
+		plan := a.getSyncPlan()
 		if plan == nil {
-			a.syncFeedback(c)
+			a.syncFeedback()
 			// 没有待导入的文件时，页面只有一个入口。不摆空状态的图标框和
 			// 「尚未选择文件」：这张面孔里唯一的动作就是下面那颗按钮，
 			// 再来一块灰底框加一句它自己的说明，全是废话。
-			ui.Column(c).Center().Padding(theme.Space2, 0, theme.Space1, 0).
+			ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Padding(theme.Space2, 0, theme.Space1, 0)).
 				Children(func() {
-					a.syncButton(c, syncActImport, iconDownload, "选择文件", true, a.pickImportFile, nil)
+					a.syncButton(syncActImport, iconDownload, "选择文件", true, a.pickImportFile, nil)
 				})
 			return
 		}
 
-		a.syncPlanCard(c, plan)
-		ui.Row(c).Gap(theme.Space2).Justify(ui.End).Children(func() {
-			a.syncButton(c, syncActImport, iconDownload, "重新选择", false, a.pickImportFile, nil)
-			a.syncButton(c, syncActImport, iconX, "取消", false, a.cancelImport, nil)
+		a.syncPlanCard(plan)
+		ui.Row().Style(s.Gap(theme.Space2), s.Justify(s.End)).Children(func() {
+			a.syncButton(syncActImport, iconDownload, "重新选择", false, a.pickImportFile, nil)
+			a.syncButton(syncActImport, iconX, "取消", false, a.cancelImport, nil)
 			if !plan.empty() {
-				a.syncButton(c, syncActImport, iconCheck, "确认导入", true, a.confirmImport, nil)
+				a.syncButton(syncActImport, iconCheck, "确认导入", true, a.confirmImport, nil)
 			}
 		})
 	})
 }
 
 // syncSnapshot 是导出页上的本机条目数：用户要知道这份文件里有多少东西。
-func (a *App) syncSnapshot(c *ui.Context) {
+func (a *App) syncSnapshot() {
 	items := []struct {
 		n     int
 		label string
 	}{
-		{a.SyncCounts.Follows, "关注"},
-		{a.SyncCounts.Subs, "订阅"},
-		{a.SyncCounts.Watch, "观测墙"},
-		{a.SyncCounts.Filters, "屏蔽词"},
+		{a.getSyncCounts().Follows, "关注"},
+		{a.getSyncCounts().Subs, "订阅"},
+		{a.getSyncCounts().Watch, "观测墙"},
+		{a.getSyncCounts().Filters, "屏蔽词"},
 	}
-	ui.Row(c).Height(64).Radius(theme.RadiusMD).Background(theme.FillQuaternary).
-		AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Height(64), s.Radius(theme.RadiusMD), s.Background(theme.FillQuaternary), s.Align(s.Center)).Children(func() {
 		for i, it := range items {
 			if i > 0 {
-				ui.Box(c).Width(1).Height(28).Background(theme.Separator)
+				ui.Box().Style(s.Width(1), s.Height(28), s.Background(theme.Separator))
 			}
-			ui.Column(c).Grow(1).Center().Gap(2).Children(func() {
-				ui.Text(c, strconv.Itoa(it.n)).FontSize(theme.TextLG).FontWeight(600).
-					TextColor(theme.TextPrimary)
-				ui.Text(c, it.label).FontSize(theme.Text2XS).TextColor(theme.TextMeta)
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(2)).Children(func() {
+				ui.Text(strconv.Itoa(it.n)).Style(s.FontSize(theme.TextLG), s.FontWeight(600), s.TextColor(theme.TextPrimary))
+				ui.Text(it.label).Style(s.FontSize(theme.Text2XS), s.TextColor(theme.TextMeta))
 			})
 		}
 	})
 }
 
 // syncPlanCard 是待确认导入的改动清单：文件名、新增概要、逐条覆盖项。
-func (a *App) syncPlanCard(c *ui.Context, p *importPlan) {
-	ui.Column(c).Gap(theme.Space2).Padding(theme.Space3).Radius(theme.RadiusMD).
-		Background(theme.FillQuaternary).Children(func() {
-		ui.Text(c, p.FileName).FontSize(theme.TextSM).FontWeight(600).
-			TextColor(theme.TextPrimary).SingleLine()
+func (a *App) syncPlanCard(p *importPlan) {
+	ui.Column().Style(s.Gap(theme.Space2), s.Padding(theme.Space3), s.Radius(theme.RadiusMD), s.Background(theme.FillQuaternary)).Children(func() {
+		ui.Text(p.FileName).Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextPrimary), s.SingleLine(true))
 
 		if p.empty() {
-			ui.Text(c, "没有可导入的内容：这些数据本机已经有了").
-				FontSize(theme.TextXS).TextColor(theme.TextTertiary)
+			ui.Text("没有可导入的内容：这些数据本机已经有了").
+				Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextTertiary))
 			return
 		}
 		if p.Adds != "" {
-			syncChangeLine(c, "新增", p.Adds, theme.SuccessInk)
+			syncChangeLine("新增", p.Adds, theme.SuccessInk)
 		}
 		for _, line := range p.Overwrites {
-			syncChangeLine(c, "覆盖", line, theme.DangerInk)
+			syncChangeLine("覆盖", line, theme.DangerInk)
 		}
 	})
 }
 
 // syncChangeLine 是清单里的一行：左侧一枚短标签，右侧具体内容。
-func syncChangeLine(c *ui.Context, tag, text string, tint ui.Color) {
-	ui.Row(c).Gap(theme.Space2).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, tag).FontSize(theme.Text2XS).FontWeight(600).TextColor(tint).
-			Width(24).SingleLine()
-		ui.Text(c, text).FontSize(theme.TextXS).TextColor(theme.TextSecondary).Grow(1)
+func syncChangeLine[T s.ColorValue](tag, text string, tint T) {
+	ui.Row().Style(s.Gap(theme.Space2), s.Align(s.Start)).Children(func() {
+		ui.Text(tag).Style(s.FontSize(theme.Text2XS), s.FontWeight(600), s.TextColor(tint), s.Width(24), s.SingleLine(true))
+		ui.Text(text).Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextSecondary), s.Grow(1))
 	})
 }
 
 // syncFeedback 画上一次动作的结果。导出、导入两页共用，切换页签时清掉。
-func (a *App) syncFeedback(c *ui.Context) {
-	if a.SyncError != "" {
-		ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconAlert).FontSize(14).TextColor(theme.DangerInk)
-			ui.Text(c, a.SyncError).FontSize(theme.TextXS).TextColor(theme.DangerInk).Grow(1)
+func (a *App) syncFeedback() {
+	if a.getSyncError() != "" {
+		ui.Row().Style(s.Gap(6), s.Align(s.Start)).Children(func() {
+			ui.Icon(iconAlert).Style(s.FontSize(14), s.TextColor(theme.DangerInk))
+			ui.Text(a.getSyncError()).Style(s.FontSize(theme.TextXS), s.TextColor(theme.DangerInk), s.Grow(1))
 		})
 		return
 	}
-	if a.SyncNotice == "" {
+	if a.getSyncNotice() == "" {
 		return
 	}
-	ui.Row(c).Gap(8).Padding(8, 10, 8, 10).Radius(theme.RadiusMD).
-		Background(theme.AccentSofter).Border(1, theme.AccentSoft).
-		AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconOkCircle).FontSize(15).TextColor(theme.AccentInk)
-		ui.Text(c, a.SyncNotice).FontSize(theme.TextXS).TextColor(theme.TextSecondary).Grow(1)
+	ui.Row().Style(s.Gap(8), s.Padding(8, 10, 8, 10), s.Radius(theme.RadiusMD), s.Background(theme.AccentSofter), s.BorderWidth(1), s.BorderColor(theme.AccentSoft), s.Align(s.Center)).Children(func() {
+		ui.Icon(iconOkCircle).Style(s.FontSize(15), s.TextColor(theme.AccentInk))
+		ui.Text(a.getSyncNotice()).Style(s.FontSize(theme.TextXS), s.TextColor(theme.TextSecondary), s.Grow(1))
 	})
 }
 
 // syncHint 是诊断页签的一行灰色说明。
-func (a *App) syncHint(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(theme.Text2XS).TextColor(theme.TextMeta)
+func (a *App) syncHint(text string) {
+	ui.Text(text).Style(s.FontSize(theme.Text2XS), s.TextColor(theme.TextMeta))
 }
 
 // syncButton 是面板里的胶囊按钮：32 高、圆角 full、12px 半粗。
@@ -333,8 +326,8 @@ func (a *App) syncHint(c *ui.Context, text string) {
 //
 // onBusy 非空表示这件动作忙的时候按钮不锁死，而是变成「停止」并调用它。
 // 剖析要等 30 秒，用户点错了或者只想看个大概，必须能中途停。
-func (a *App) syncButton(c *ui.Context, action string, ico *ui.SVG, label string, primary bool, on, onBusy func()) {
-	mine := a.SyncBusy && a.SyncBusyAction == action
+func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool, on, onBusy func()) {
+	mine := a.getSyncBusy() && a.getSyncBusyAction() == action
 	stoppable := mine && onBusy != nil
 	// Label 跟着屏幕文字走，但倒计时每秒变、ref 会跟着失效，所以停住态用
 	// 固定前缀「停止剖析」，自动化按它点得到。
@@ -342,8 +335,7 @@ func (a *App) syncButton(c *ui.Context, action string, ico *ui.SVG, label string
 	if stoppable {
 		btnLabel = "停止剖析"
 	}
-	btn := ui.Box(c).Height(syncBtnH).Padding(0, 14, 0, 14).Radius(theme.RadiusFull).
-		Center().Label(btnLabel)
+	btn := ui.Box().Style(s.Height(syncBtnH), s.Padding(0, 14, 0, 14), s.Radius(theme.RadiusFull), s.Align(s.Center), s.Justify(s.Center)).Label(btnLabel)
 	// 常态底色和悬停色一起算、一次赋值：Background 是赋值不是叠加，
 	// 先写 Accent / FillTertiary、再被 hoverSurface 覆盖，会让同一个按钮
 	// 忙碌时实心、空闲时透明（两种长相）。
@@ -351,35 +343,42 @@ func (a *App) syncButton(c *ui.Context, action string, ico *ui.SVG, label string
 	if primary {
 		restBg, hoverBg = theme.Accent, theme.AccentHover
 	}
-	if a.SyncBusy && !stoppable {
-		btn.Background(restBg)
-		btn.Opacity(0.5).Cursor(ui.CursorDefault)
+	if a.getSyncBusy() && !stoppable {
+		btn.Style(s.Background(restBg))
+		btn.Style(ui.LiveOpacity(0.5)).Style(s.Cursor(s.CursorDefault))
 	} else {
-		btn.Background(hoverSurfaceRest(btn, "sync-btn-bg", btn.Hovered(), restBg, hoverBg))
-		btn.Cursor(ui.CursorPointer)
+		btn.Style(hoverFillRest(restBg, hoverBg))
+		btn.Style(s.Cursor(s.CursorPointer))
 		if !primary {
-			btn.Border(1, theme.Border)
+			btn.Style(s.BorderWidth(1), s.BorderColor(theme.Border))
 		}
 		switch {
 		case stoppable:
-			if btn.Clicked() {
+			btn.OnClick(func() {
 				onBusy()
-			}
-		case !a.SyncBusy:
-			if btn.Clicked() {
+			})
+		case !a.getSyncBusy():
+			btn.OnClick(func() {
 				on()
-			}
+			})
 		}
 	}
 
-	// 剖析要 30 秒，转圈说明不了还剩多久；文字直接倒计时。时间取构建帧的
-	// 时钟（c.Now()），Tester 才能用 Advance 把它推到想要的位置。
-	text := label
+	// 剖析要 30 秒，转圈说明不了还剩多久；文字直接倒计时。
+	//
+	// 用挂钟，不用构建帧的时钟。ProfStarted 是在**回调里**用 time.Now() 存的，
+	// 构建帧的时钟在 Tester 里跟它差几十年：left 恒被夹到 0，永远显示
+	// 「停止剖析 · 0s」。倒计时是给人看的真实时间，两头都用挂钟才对。
+	//
+	// 秒数读信号（publishProfSecs 每秒推一次）：视图只建一次，写死成建视图
+	// 那一刻的数字，按钮会永远停在「停止剖析 · 30s」。
+	text := func() string { return label }
 	if stoppable {
-		// 用挂钟，不用 c.Now()。ProfStarted 是在**回调里**用 time.Now() 存的，
-		// 构建帧的时钟在 Tester 里跟它差几十年：left 恒被夹到 0，永远显示
-		// 「停止剖析 · 0s」。倒计时是给人看的真实时间，两头都用挂钟才对。
-		text = profileStopLabel(a.ProfStarted, time.Now())
+		secs := a.ensureProfSecs()
+		text = func() string {
+			secs.Get()
+			return profileStopLabel(a.getProfStarted(), time.Now())
+		}
 	}
 
 	btn.Children(func() {
@@ -387,19 +386,21 @@ func (a *App) syncButton(c *ui.Context, action string, ico *ui.SVG, label string
 		if primary {
 			col = theme.AccentText
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ink := s.TextColor(col)
+		// 转圈的那一圈相位在视图里建一次，图标每帧读它。
+		spin := ui.Loop(theme.SpinPeriod, ui.Linear)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			switch {
 			case stoppable:
 				// 方块停止图标：告诉用户这一下是按下去停，不是再转一圈。
-				ui.Icon(c, iconStop).FontSize(13).TextColor(col)
+				ui.Icon(iconStop).Style(s.FontSize(13), ink)
 			case mine:
 				// 跑着的时候图标转起来，兼作进度提示
-				ui.Icon(c, iconSync).FontSize(14).TextColor(col).Rotate(
-					btn.Loop("sync-btn-spin", theme.SpinPeriod, ui.Linear) * 360)
+				ui.Icon(iconSync).Style(s.FontSize(14), ink).Style(s.Rotate(func() float32 { return spin.Get() * 360 }))
 			default:
-				ui.Icon(c, ico).FontSize(14).TextColor(col)
+				ui.Icon(ico).Style(s.FontSize(14), ink)
 			}
-			ui.Text(c, text).FontSize(theme.TextXS).FontWeight(600).TextColor(col)
+			ui.Text(text).Style(s.FontSize(theme.TextXS), s.FontWeight(600), ink)
 		})
 	})
 }

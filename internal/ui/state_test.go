@@ -40,7 +40,7 @@ func TestStateSnapshotClearsDirtyOnSuccess(t *testing.T) {
 // marshal」才没炸——谁把 marshal 挪进 goroutine 就是数据竞争。
 func TestStateSnapshotCopiesLiveCollections(t *testing.T) {
 	a := newApp()
-	a.PlatformOrder = []string{"bilibili", "douyu"}
+	a.setPlatformOrder([]string{"bilibili", "douyu"})
 	a.roomChoices = map[string]roomChoice{"bilibili|1": {}}
 
 	a.markDirty()
@@ -50,7 +50,7 @@ func TestStateSnapshotCopiesLiveCollections(t *testing.T) {
 	}
 
 	// 拍完之后改活值：快照里必须是拍那一刻的内容。
-	a.PlatformOrder[0] = "huya"
+	a.getPlatformOrder()[0] = "huya"
 	a.roomChoices["bilibili|2"] = roomChoice{}
 
 	var got struct {
@@ -166,7 +166,7 @@ func TestCorruptStateIsQuarantinedBesideDefaults(t *testing.T) {
 	stateMu.Lock()
 	stateWriteSeq = 0
 	stateMu.Unlock()
-	a.DefaultVolume = 0.25
+	a.setDefaultVolume(0.25)
 	a.markDirty()
 	a.FlushState()
 	fresh, err := os.ReadFile(path)
@@ -181,8 +181,8 @@ func TestCorruptStateIsQuarantinedBesideDefaults(t *testing.T) {
 // 音量读回来在入口钳一次：手改过的文件写多少，都只认 [0,1]。
 func TestRestoreClampsVolume(t *testing.T) {
 	a := seedState(t, `{"volume":7.5,"watchRooms":[{"platform":"bilibili","roomId":"1","volume":-3}]}`)
-	if a.DefaultVolume != 1 {
-		t.Errorf("DefaultVolume 是 %v，应钳到 1", a.DefaultVolume)
+	if a.getDefaultVolume() != 1 {
+		t.Errorf("DefaultVolume 是 %v，应钳到 1", a.getDefaultVolume())
 	}
 	if v := a.watch.volumes["bilibili|1"]; v != 0 {
 		t.Errorf("墙格音量是 %v，应钳到 0", v)

@@ -567,6 +567,227 @@ func TestChangelogVersionGreen(t *testing.T) {
 	}
 }
 
+// 反例：浮层淡出值缓在 App 上懒建，离开时淡到 0 就冻结，再进播放页永远不显。
+func TestChromeFadePerPageRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/player.go", `package ui
+
+func (a *App) ensureChromeFade() *ui.Animated {
+	a.chromeFadeAnim = ui.AnimateTo(nil, ui.Smooth)
+	return a.chromeFadeAnim
+}
+`)
+	got, err := checkChromeFadePerPage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Rule != "chrome-fade-per-page" {
+		t.Fatalf("want 1 chrome-fade-per-page，got %d: %v", len(got), got)
+	}
+}
+
+// 正例：每张播放页在 PlayerPage 里各建一条。
+func TestChromeFadePerPageGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/player.go", `package ui
+
+func (a *App) PlayerPage() {
+	a.chromeFadeAnim = ui.AnimateTo(nil, ui.Smooth)
+}
+`)
+	got, err := checkChromeFadePerPage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("PlayerPage 里建是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：对象没了（字段改名）要红，不能静默绿。
+func TestChromeFadePerPageMissingRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/player.go", "package ui\n\nfunc (a *App) PlayerPage() {}\n")
+	got, err := checkChromeFadePerPage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding（对象没了）, got %d: %v", len(got), got)
+	}
+}
+
+// 反例：起播/连弹幕写在只建一次的播放页体里，同页换台之后就没人再问。
+func TestPlayerFrameEnsuresRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/player.go", `package ui
+
+func (a *App) PlayerPage() {
+	a.ensureFocusMedia()
+	a.ensureDanmaku()
+	a.ensureDanmuLoop()
+	a.syncAuthAvatars()
+}
+`)
+	writeFile(t, root, "internal/ui/home.go", `package ui
+
+func (a *App) tickShell(c *Context) {}
+`)
+	got, err := checkPlayerFrameEnsures(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("want 4 findings（四个都写在页面体里），got %d: %v", len(got), got)
+	}
+}
+
+// 正例：三个 ensure 都在 tickShell 里每帧问。
+func TestPlayerFrameEnsuresGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", `package ui
+
+func (a *App) tickShell(c *Context) {
+	a.ensureFocusMedia()
+	a.ensureDanmaku()
+	a.ensureDanmuLoop()
+	a.syncAuthAvatars()
+}
+`)
+	got, err := checkPlayerFrameEnsures(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("tickShell 里问是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：对象没了（函数改名）要红，不能静默绿。
+func TestPlayerFrameEnsuresMissingRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", "package ui\n\nfunc (a *App) tickShell(c *Context) {}\n")
+	got, err := checkPlayerFrameEnsures(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("want 4 findings（四个对象都没了）, got %d: %v", len(got), got)
+	}
+}
+
+// 反例：路由边沿留在只建一次的外壳构建体里，进关注页永远不会自动刷新。
+func TestFollowsEnterEdgeRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", `package ui
+
+func (a *App) shellBody() {
+	if p := a.routePath(); p != a.lastRoute {
+		a.lastRoute = p
+	}
+}
+`)
+	got, err := checkFollowsEnterEdge(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Rule != "follows-enter-edge" {
+		t.Fatalf("want 1 follows-enter-edge，got %d: %v", len(got), got)
+	}
+}
+
+// 正例：边沿在 tickShell 里每帧查。
+func TestFollowsEnterEdgeGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", `package ui
+
+func (a *App) tickShell(c *Context) {
+	if p := a.routePath(); p != a.lastRoute {
+		a.lastRoute = p
+	}
+}
+`)
+	got, err := checkFollowsEnterEdge(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("tickShell 里查是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：对象没了（lastRoute 改了名）要红，不能静默绿。
+func TestFollowsEnterEdgeMissingRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", "package ui\n\nfunc (a *App) tickShell(c *Context) {}\n")
+	got, err := checkFollowsEnterEdge(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding（对象没了）, got %d: %v", len(got), got)
+	}
+}
+
+// 反例：岛的构建体直接读普通字段，第一帧之后换台还是旧的那一间，判据必须红。
+func TestIslandProjectionRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/island.go", `package ui
+
+func (a *App) playerIsland(w float32) {
+	s := a.current()
+	_ = s
+}
+`)
+	got, err := checkIslandProjection(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Rule != "island-projection" {
+		t.Fatalf("want 1 island-projection，got %d: %v", len(got), got)
+	}
+	if got[0].Line != 4 {
+		t.Errorf("line = %d，应指向 a.current() 那一行", got[0].Line)
+	}
+}
+
+// 正例：绑 islandNow 投影（或者别的函数读普通字段，如动作处理）都不报。
+func TestIslandProjectionGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/island.go", `package ui
+
+func (a *App) playerIsland(w float32) {
+	s := a.ensureIslandNow().Get().room
+	_ = s
+}
+
+func (a *App) islandTap() { a.openRoom(a.current()) }
+`)
+	got, err := checkIslandProjection(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("绑投影是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：别的文件里这么写不归这条判据管（只管 island.go 的三个构建体）。
+func TestIslandProjectionOtherFileGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/elsewhere.go", `package ui
+
+func (a *App) elsewhere() { _ = a.current() }
+`)
+	got, err := checkIslandProjection(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("只该看 island.go：%v", got)
+	}
+}
+
 // 没有 mygo.json 就没有这条判据的对象（别的仓库、别的工具链），不该报。
 func TestChangelogNoManifestGreen(t *testing.T) {
 	root := t.TempDir()
@@ -578,3 +799,60 @@ func TestChangelogNoManifestGreen(t *testing.T) {
 		t.Fatalf("没有 mygo.json 时不该报：%v", got)
 	}
 }
+
+// 反例：墙的每帧同步留在外壳构建体/别处，回墙时不会再跑。
+func TestWallFrameShowRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", `package ui
+
+func (a *App) shellBody() {
+	a.watchShow(nil)
+}
+`)
+	got, err := checkWallFrameShow(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2 findings（调错了地方 + tickShell 里没有）, got %d: %v", len(got), got)
+	}
+}
+
+// 正例：tickShell 每帧调，watchWall 建墙那一帧带新 rects 调一次。
+func TestWallFrameShowGreen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", `package ui
+
+func (a *App) tickShell(c *Context) {
+	a.watchShow(a.watch.rects)
+}
+`)
+	writeFile(t, root, "internal/ui/watch.go", `package ui
+
+func (a *App) watchWall() {
+	a.watchShow(rm)
+}
+`)
+	got, err := checkWallFrameShow(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("tickShell 里调是合法的，不该报：%v", got)
+	}
+}
+
+// 反例：对象没了（函数改名）要红，不能静默绿。
+func TestWallFrameShowMissingRed(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "internal/ui/home.go", "package ui\n\nfunc (a *App) tickShell(c *Context) {}\n")
+	got, err := checkWallFrameShow(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 finding（对象没了）, got %d: %v", len(got), got)
+	}
+}
+
+// 反例：视图直接读选择字段，信号不会跟着变。

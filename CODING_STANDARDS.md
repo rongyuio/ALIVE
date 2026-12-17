@@ -21,4 +21,4 @@
 
 ## 细则在哪
 
-UI、测试、产物与落盘、边界、提交与交付、发版 → `doc/conventions/` 下那几份文档。MyGo 框架的 UI 规则 → 官方技能 `.agents/skills/mygo-maintenance/SKILL.md`，本仓库不复制。
+UI、测试、产物与落盘、边界、提交与交付、发版 → `doc/conventions/` 下那几份文档。MyGo 框架的 UI 规则 → 官方技能 `.agents/skills/mygo-skills/SKILL.md`（1.0 起它只是入口，正文按版本从 CLI 取：`go tool mygo skills get maintenance`），本仓库不复制。

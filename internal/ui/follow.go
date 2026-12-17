@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -43,7 +44,7 @@ type FollowRecord struct {
 // 早期版本只存了「平台|昵称」的键，没有房间号；这类老记录只能退化成
 // 按昵称匹配，等用户再次关注/取关时自然升级成完整记录。
 func (a *App) isFollowed(s Streamer) bool {
-	for _, r := range a.Follows {
+	for _, r := range a.getFollows() {
 		if sameFollow(r, s) {
 			return true
 		}
@@ -74,8 +75,8 @@ func (a *App) removeFollow(s Streamer) bool {
 	removed := false
 	// 新分配，不原地压缩：[:0] 会把底层数组左移，而同一帧里 isFollowed /
 	// followsPlatforms 还在直接 range a.Follows，会读到错位的内容。
-	kept := make([]FollowRecord, 0, len(a.Follows))
-	for _, r := range a.Follows {
+	kept := make([]FollowRecord, 0, len(a.getFollows()))
+	for _, r := range a.getFollows() {
 		if sameFollow(r, s) {
 			removed = true
 			continue
@@ -85,7 +86,10 @@ func (a *App) removeFollow(s Streamer) bool {
 	if !removed {
 		return false
 	}
-	a.Follows = kept
+	a.setFollows(kept)
+	// 关注列表变了：当前平台筛选可能指向刚消失的那一家，收拢到「全部」，
+	// 否则列表按已不存在的平台过滤，滑块却压回「全部」上。
+	a.clampFollowsPlatform()
 	a.toastTone(fmt.Sprintf("已取消关注 %s", s.Name), toastSuccess)
 	a.markDirty()
 	return true
@@ -100,7 +104,7 @@ func (a *App) toggleFollow(s Streamer) {
 
 	// 新关注的放到数组最前面，面板里立刻能看见；
 	// 这里同样是前插，第三层「保持关注顺序」才有原序可言。
-	a.Follows = append([]FollowRecord{{
+	a.setFollows(append([]FollowRecord{{
 		Platform:    s.Platform,
 		RoomID:      s.RoomID,
 		Name:        s.Name,
@@ -112,7 +116,7 @@ func (a *App) toggleFollow(s Streamer) {
 		Viewers:     s.Viewers,
 		Live:        s.Live,
 		FollowedAt:  time.Now(),
-	}}, a.Follows...)
+	}}, a.getFollows()...))
 	a.toastTone(fmt.Sprintf("已关注 %s", s.Name), toastSuccess)
 	a.markDirty()
 }
@@ -138,11 +142,11 @@ func followStreamer(r FollowRecord) Streamer {
 // 顺序：在播的排前面 → 同状态内按顶栏的平台顺序分组 → 组内保持用户自己的
 // 关注顺序。第三层靠稳定排序拿到，这里用 sort.SliceStable 表达同一条规则。
 func (a *App) followStreamers() []Streamer {
-	out := make([]Streamer, 0, len(a.Follows))
-	for _, r := range a.Follows {
+	out := make([]Streamer, 0, len(a.getFollows()))
+	for _, r := range a.getFollows() {
 		out = append(out, followStreamer(r))
 	}
-	sortFollowStreamers(out, a.PlatformOrder)
+	sortFollowStreamers(out, a.getPlatformOrder())
 	return out
 }
 
@@ -291,7 +295,7 @@ func (a *App) FollowsHeartbeat() {
 	if a.Router == nil || a.Router.Path() != routeFollows {
 		return
 	}
-	if a.FollowsSection != followsSectionStreamers {
+	if a.getFollowsSection() != followsSectionStreamers {
 		return
 	}
 	a.maybeRefreshFollows(followsHeartbeatFresh, followsHeartbeat)
@@ -301,7 +305,7 @@ func (a *App) FollowsHeartbeat() {
 // 都在这里判，判过了才真发一轮。
 func (a *App) maybeRefreshFollows(minGap time.Duration, reason string) bool {
 	// 窗口不在跟前：界面不重建，刷了没人看，还白占带宽
-	if a.followsBusy || a.Win == nil || a.windowHidden {
+	if a.getfollowsBusy() || a.Win == nil || a.windowHidden {
 		return false
 	}
 	if !followsDue(time.Now(), a.followsRefreshedAt, a.followsRetryAt, minGap) {
@@ -316,7 +320,7 @@ func (a *App) maybeRefreshFollows(minGap time.Duration, reason string) bool {
 // 和自动刷新同一条流程，区别只在刷完要给一条 toast：
 // 启动时那次刷新不该打扰用户，手动点了就必须有结果。
 func (a *App) refreshFollowsManual() {
-	if a.followsBusy {
+	if a.getfollowsBusy() {
 		// 一轮全量刷新可能跑十几秒。这时候点按钮不能像坏了一样没反应。
 		a.toastTone("正在刷新，这一轮结束再试", toastInfo)
 		return
@@ -350,10 +354,10 @@ func followsRefreshable(records []FollowRecord) []FollowRecord {
 // 每回来一条就立刻写回，不等整批结束——面板上的绿灯是逐个变化的，
 // 刷新按钮上的圆环也一格一格往前走。
 func (a *App) refreshFollows(report bool, reason string) {
-	if a.followsBusy || a.Win == nil {
+	if a.getfollowsBusy() || a.Win == nil {
 		return
 	}
-	if len(a.Follows) == 0 {
+	if len(a.getFollows()) == 0 {
 		// 手动点了却没有关注任何人，也得说一声
 		if report {
 			a.toastTone("还没有关注任何主播", toastInfo)
@@ -361,12 +365,12 @@ func (a *App) refreshFollows(report bool, reason string) {
 		return
 	}
 
-	a.followsBusy = true
-	a.followRefreshDone = 0
+	a.setfollowsBusy(true)
+	a.setfollowRefreshDone(0)
 	// 只排能查的记录：没有房间号的旧记录不算成功也不算失败（见
 	// followsRefreshable），否则整轮会被判成全失败、退避到 10 分钟。
-	snapshot := followsRefreshable(a.Follows)
-	a.followRefreshTotal = len(snapshot)
+	snapshot := followsRefreshable(a.getFollows())
+	a.setfollowRefreshTotal(len(snapshot))
 	win := a.Win
 	// 一轮的开始和结束要成对落在日志里：绿点是旧的时，先看这一轮是谁发起、
 	// 什么时候发起、最后查到几条。
@@ -384,7 +388,7 @@ func (a *App) refreshFollows(report bool, reason string) {
 				for r := range queue {
 					a.refreshOne(win, r, &updated, &failed, &blocked)
 					// 一条处理完（无论成败）就推进一格，圆环跟着走
-					a.scheduleOnMain(win, func() { a.followRefreshDone++ })
+					a.scheduleOnMain(win, func() { a.setfollowRefreshDone(a.getfollowRefreshDone() + 1) })
 				}
 			}()
 		}
@@ -395,7 +399,7 @@ func (a *App) refreshFollows(report bool, reason string) {
 		close(queue)
 		wg.Wait()
 		a.scheduleOnMain(win, func() {
-			a.followsBusy = false
+			a.setfollowsBusy(false)
 			// 新鲜度和退避都在这一处结算：一次刷新只有这一个收尾。
 			now := time.Now()
 			a.followsRefreshedAt = now
@@ -487,7 +491,7 @@ func (a *App) prefetchFollows(win *mygo.Window, records []FollowRecord, updated 
 					updated.Add(1)
 				}
 				// 圆环按「查过一条」推进，批量命中的也算。
-				a.followRefreshDone++
+				a.setfollowRefreshDone(a.getfollowRefreshDone() + 1)
 			})
 		}
 	}
@@ -500,28 +504,6 @@ func (a *App) prefetchFollows(win *mygo.Window, records []FollowRecord, updated 
 		rest = append(rest, r)
 	}
 	return rest
-}
-
-// followRingProgress 是刷新按钮圆环的填充比例（0~1）。
-//
-// 一条都没查过时返回 0：没有总数就没什么可画的。
-func (a *App) followRingProgress() float32 {
-	if a.followRefreshTotal <= 0 {
-		return 0
-	}
-	return float32(a.followRefreshDone) / float32(a.followRefreshTotal)
-}
-
-// followRefreshLabel 是刷新按钮的读屏文案：
-// 刷新中报进度，空闲时报动作。
-func (a *App) followRefreshLabel() string {
-	if !a.followsBusy {
-		return "刷新关注状态"
-	}
-	if a.followRefreshTotal > 0 {
-		return fmt.Sprintf("正在刷新 %d/%d", a.followRefreshDone, a.followRefreshTotal)
-	}
-	return "正在刷新…"
 }
 
 // refreshSummary 是刷新结束后那条提示：
@@ -636,13 +618,15 @@ func (a *App) refreshOne(win *mygo.Window, r FollowRecord, updated, failed, bloc
 // 把绿点灭掉会让一次网络抖动变成「所有关注的主播都下播了」，而且那一轮
 // 之后没有任何东西会把它点亮回来。下一轮刷新本来就会给出答案。
 func (a *App) writeFollowStatus(platform, roomID string, patch func(*FollowRecord)) bool {
-	for i := range a.Follows {
-		f := &a.Follows[i]
-		if f.Platform != platform || f.RoomID != roomID {
+	list := a.getFollows()
+	for i := range list {
+		if list[i].Platform != platform || list[i].RoomID != roomID {
 			continue
 		}
 		if patch != nil {
-			patch(f)
+			next := slices.Clone(list)
+			patch(&next[i])
+			a.setFollows(next)
 		}
 		return true
 	}

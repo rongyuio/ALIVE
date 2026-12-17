@@ -43,7 +43,7 @@ func TestFollowRefreshScoresInsideWriteback(t *testing.T) {
 	kept := FollowRecord{Platform: "bilibili", RoomID: "1", Name: "留下的"}
 	gone := FollowRecord{Platform: "bilibili", RoomID: "2", Name: "被取关的"}
 	// gone 不在列表里：这一轮刷新开始时用户已经把它取关了。
-	a.Follows = []FollowRecord{kept}
+	a.setFollows([]FollowRecord{kept})
 
 	var updated, failed, blocked atomic.Int32
 	a.refreshOne(nil, kept, &updated, &failed, &blocked)

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // Palette 是一族配色的一个曝光（日或夜）。六族身份、十二套配色：
@@ -29,49 +29,49 @@ type Palette struct {
 	// Swatch 是配色面板里的三色预览：地 / 文字 / 强调色。
 	Swatch [3]string
 
-	BgPrimary, BgSecondary, BgTertiary, BgElevated ui.Color
+	BgPrimary, BgSecondary, BgTertiary, BgElevated style.Color
 
 	// SurfaceChrome 是顶栏托盘：地和卡片的明度中点，由阶梯推导，不手写。
-	SurfaceChrome ui.Color
+	SurfaceChrome style.Color
 
-	FillQuaternary, FillTertiary, FillSecondary ui.Color
-	HoverBg                                     ui.Color
-	TextPrimary, TextSecondary, TextTertiary    ui.Color
-	TextMeta                                    ui.Color
-	Accent, AccentHover, AccentActive           ui.Color
-	AccentText                                  ui.Color
+	FillQuaternary, FillTertiary, FillSecondary style.Color
+	HoverBg                                     style.Color
+	TextPrimary, TextSecondary, TextTertiary    style.Color
+	TextMeta                                    style.Color
+	Accent, AccentHover, AccentActive           style.Color
+	AccentText                                  style.Color
 	// AccentInk 是强调色当文字用（≥4.5:1），AccentLine 是当线条用（≥3:1）。
 	// 两者都对 FillSecondary 推导，不用 BgPrimary。
-	AccentInk        ui.Color
-	AccentLine       ui.Color
-	AccentOnInk      ui.Color
-	AccentSoft       ui.Color
-	AccentSofter     ui.Color
-	AccentGlow       ui.Color
-	Border           ui.Color
-	BorderStrong     ui.Color
-	BorderFunctional ui.Color
-	Separator        ui.Color
+	AccentInk        style.Color
+	AccentLine       style.Color
+	AccentOnInk      style.Color
+	AccentSoft       style.Color
+	AccentSofter     style.Color
+	AccentGlow       style.Color
+	Border           style.Color
+	BorderStrong     style.Color
+	BorderFunctional style.Color
+	Separator        style.Color
 	// StatusOffline 是离线态的点：无彩色，明度跟着文字元数据走。
-	StatusOffline ui.Color
+	StatusOffline style.Color
 
 	// 状态色三支：fill 用于点、底色和低透明度叠加；ink 用于文字和图标；
 	// line 用于边框、指示器。ink ≥4.5，line/fill ≥3。
-	StatusOnline     ui.Color
-	StatusOnlineInk  ui.Color
-	StatusOnlineLine ui.Color
-	Success          ui.Color
-	SuccessInk       ui.Color
-	SuccessLine      ui.Color
-	Danger           ui.Color
-	DangerInk        ui.Color
-	DangerLine       ui.Color
+	StatusOnline     style.Color
+	StatusOnlineInk  style.Color
+	StatusOnlineLine style.Color
+	Success          style.Color
+	SuccessInk       style.Color
+	SuccessLine      style.Color
+	Danger           style.Color
+	DangerInk        style.Color
+	DangerLine       style.Color
 
 	// TopLight 是平涂表面顶部那 1px 受光边；深色主题是白，浅色主题是极淡的墨色。
-	TopLight ui.Color
+	TopLight style.Color
 
 	// 阴影阶梯也属于调色板；主题过渡时和颜色一起混合。
-	ShadowPanel, ShadowModal, ShadowContact ui.Color
+	ShadowPanel, ShadowModal, ShadowContact style.Color
 }
 
 // accentFillLightL 是强调填充"浅到可以配深墨"的 L* 门槛。
@@ -423,16 +423,16 @@ func (s spec) buildWith(l ladder) Palette {
 	p.Danger, p.DangerInk, p.DangerLine = buildStatus(statusDanger, s.Dark, l, p.FillSecondary)
 
 	if s.Dark {
-		p.TopLight = ui.RGBA(255, 255, 255, 0.04)
-		p.ShadowPanel = ui.RGBA(0, 0, 0, 0.80)
-		p.ShadowModal = ui.RGBA(0, 0, 0, 0.85)
-		p.ShadowContact = ui.RGBA(0, 0, 0, 0.45)
+		p.TopLight = style.RGBA(255, 255, 255, 0.04)
+		p.ShadowPanel = style.RGBA(0, 0, 0, 0.80)
+		p.ShadowModal = style.RGBA(0, 0, 0, 0.85)
+		p.ShadowContact = style.RGBA(0, 0, 0, 0.45)
 	} else {
-		p.TopLight = ui.RGBA(24, 24, 27, 0.03)
+		p.TopLight = style.RGBA(24, 24, 27, 0.03)
 		// 浅色主题用蓝黑而不是纯黑：纯黑在白底上会压出一圈脏灰。
-		p.ShadowPanel = ui.RGBA(24, 24, 27, 0.18)
-		p.ShadowModal = ui.RGBA(24, 24, 27, 0.22)
-		p.ShadowContact = ui.RGBA(24, 24, 27, 0.10)
+		p.ShadowPanel = style.RGBA(24, 24, 27, 0.18)
+		p.ShadowModal = style.RGBA(24, 24, 27, 0.22)
+		p.ShadowContact = style.RGBA(24, 24, 27, 0.10)
 	}
 
 	// 预览带是「地 / 字 / 强调」：两块白挨在一起看不出差别，
@@ -461,13 +461,13 @@ var (
 //
 // 三支原本的差别来自对不同表面的对比度推导；固定之后只压在墨底和画面上，
 // 不需要再为「当字用」留一支更深的。
-func statusOnlineColor() ui.Color {
+func statusOnlineColor() style.Color {
 	return oklch(statusOnline.darkL, statusOnline.darkC, statusOnline.hue)
 }
 
 // buildStatus 返回 fill / ink / line。fill 和 line 都以"在 FillSecondary 上
 // 看得见"为底线；ink 按正文那一档推，保证当文字时够读。
-func buildStatus(st statusSpec, dark bool, l ladder, worst ui.Color) (fill, ink, line ui.Color) {
+func buildStatus(st statusSpec, dark bool, l ladder, worst style.Color) (fill, ink, line style.Color) {
 	L, C := st.lightL, st.lightC
 	if dark {
 		L, C = st.darkL, st.darkC
@@ -483,7 +483,7 @@ func buildStatus(st statusSpec, dark bool, l ladder, worst ui.Color) (fill, ink,
 // 红/绿在 protanopia 下会掉 0.2–0.5 个对比度：正常视觉 4.5，模拟后
 // 只剩 3.96–4.49。状态色不能只对正常视觉成立，所以不够就继续往同方向
 // 推 L，直到两头都过。
-func statusInk(l, c, h float32, worst ui.Color, min float64, dark bool) ui.Color {
+func statusInk(l, c, h float32, worst style.Color, min float64, dark bool) style.Color {
 	step := float32(0.01)
 	if !dark {
 		step = -step
@@ -511,7 +511,7 @@ func statusInk(l, c, h float32, worst ui.Color, min float64, dark bool) ui.Color
 }
 
 // cvdSim 是 Machado 2009 severity 1.0 的三型模拟，线性 sRGB 上乘矩阵。
-func cvdSim(c ui.Color, kind int) ui.Color {
+func cvdSim(c style.Color, kind int) style.Color {
 	mats := [3][3][3]float64{
 		{
 			{0.152286, 1.052583, -0.204868},
@@ -545,19 +545,19 @@ func cvdSim(c ui.Color, kind int) ui.Color {
 	}
 	m := mats[kind]
 	r, g, b := lin(c.R), lin(c.G), lin(c.B)
-	return ui.RGB(
+	return style.RGB(
 		enc(m[0][0]*r+m[0][1]*g+m[0][2]*b),
 		enc(m[1][0]*r+m[1][1]*g+m[1][2]*b),
 		enc(m[2][0]*r+m[2][1]*g+m[2][2]*b))
 }
 
-func oklch(l, c, h float32) ui.Color {
-	return ui.Oklch(clamp01(l), c, h)
+func oklch(l, c, h float32) style.Color {
+	return style.Oklch(clamp01(l), c, h)
 }
 
 // labL 是 CIE L*：0 黑、100 白。表面的台阶用它量，不用 WCAG 对比度——
 // 白卡和地在 WCAG 里只有 1.19:1，读数几乎为零，眼睛看得一清二楚。
-func labL(c ui.Color) float64 {
+func labL(c style.Color) float64 {
 	f := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.04045 {
@@ -606,7 +606,7 @@ func clamp01(v float32) float32 {
 // 推的是 L，色相和彩度不动，所以青柠变深之后还是青柠（橄榄绿），
 // 不会变成另一种颜色。浅色主题里 #d8ff4f 在卡片上只有 1.1:1，
 // 它需要两个可用版本：当字的和当线用的。
-func withContrast(l, c, h float32, ground ui.Color, min float64, dark bool) ui.Color {
+func withContrast(l, c, h float32, ground style.Color, min float64, dark bool) style.Color {
 	step := float32(0.01)
 	if !dark {
 		step = -step
@@ -624,18 +624,18 @@ func withContrast(l, c, h float32, ground ui.Color, min float64, dark bool) ui.C
 	return oklch(l, c, h)
 }
 
-func withAlpha(c ui.Color, a float32) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, a)
+func withAlpha(c style.Color, a float32) style.Color {
+	return style.RGBA(c.R, c.G, c.B, a)
 }
 
 // hexOf 把颜色写回 #rrggbb，给配色面板的预览色用。
-func hexOf(c ui.Color) string {
+func hexOf(c style.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
 // wcag 是 §1.4.3 的对比度。生产代码里只有 withContrast 用它；
 // 测试有自己的实现，两处都不依赖对方。
-func wcag(a, b ui.Color) float64 {
+func wcag(a, b style.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if lb > la {
 		la, lb = lb, la
@@ -643,7 +643,7 @@ func wcag(a, b ui.Color) float64 {
 	return (la + 0.05) / (lb + 0.05)
 }
 
-func luminance(c ui.Color) float64 {
+func luminance(c style.Color) float64 {
 	f := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.04045 {
@@ -661,11 +661,14 @@ var highContrast bool
 // SetHighContrast 开关高对比配色。只在主线程调用。
 func SetHighContrast(on bool) { highContrast = on }
 
-// current 是当前生效的配色；零值时按墨白·夜处理。
-var current = &Palettes[0]
+// Current 返回当前生效（可能正在混合）的配色。
+//
+// 读的是 shown 信号：视图里调用会订阅它，配色一变就在同一帧跟上。
+func Current() *Palette { return shown.Get() }
 
-// Current 返回当前配色。
-func Current() *Palette { return current }
+// CurrentPeek 读当前配色但不订阅：给事件处理、布局/绘制回调这类不在绑定里
+// 的路径用（那些地方调用 Current 会被运行时告警为绑定外读信号）。
+func CurrentPeek() *Palette { return shown.Peek() }
 
 // legacyIDs 把旧版落盘的配色 ID 迁到新族。
 //
@@ -734,9 +737,8 @@ func Side(dark bool) []*Palette {
 	return out
 }
 
-// Apply 切换配色。
-//
-// 包级颜色变量在每帧开头被重写一次，所以 view 里读到的永远是当前配色；
+// Apply 按配色 ID 切换配色（带高对比替换）。生产路径是 internal/ui 的
+// tickTheme 直接调 Show，写过渡中的调色板；这里给测试和初始化用。
 // 只在主线程调用（view 是主线程，和绘制同线程）。
 func Apply(id string) {
 	p := Find(id)
@@ -756,28 +758,7 @@ func Apply(id string) {
 // Apply 用它；主题过渡的中间帧也用它——中间帧的 Palette 由 Blend 生成，
 // 不在 Palettes 里。只在主线程调用。
 func Show(p *Palette) {
-	current = p
-
-	BgPrimary, BgSecondary, BgTertiary = p.BgPrimary, p.BgSecondary, p.BgTertiary
-	BgElevated = p.BgElevated
-	FillQuaternary, FillTertiary = p.FillQuaternary, p.FillTertiary
-	SurfaceChrome = p.SurfaceChrome
-	FillSecondary, HoverBg = p.FillSecondary, p.HoverBg
-	TextPrimary, TextSecondary = p.TextPrimary, p.TextSecondary
-	TextTertiary, TextMeta = p.TextTertiary, p.TextMeta
-	Accent, AccentHover, AccentActive = p.Accent, p.AccentHover, p.AccentActive
-	AccentText, AccentInk = p.AccentText, p.AccentInk
-	AccentLine = p.AccentLine
-	AccentOnInk = p.AccentOnInk
-	AccentSoft, AccentSofter, AccentGlow = p.AccentSoft, p.AccentSofter, p.AccentGlow
-	Border, BorderStrong, Separator = p.Border, p.BorderStrong, p.Separator
-	BorderFunctional = p.BorderFunctional
-	StatusOffline = p.StatusOffline
-	StatusOnline, StatusOnlineInk, StatusOnlineLine = p.StatusOnline, p.StatusOnlineInk, p.StatusOnlineLine
-	Success, SuccessInk, SuccessLine = p.Success, p.SuccessInk, p.SuccessLine
-	Danger, DangerInk, DangerLine = p.Danger, p.DangerInk, p.DangerLine
-	TopLight = p.TopLight
-	ShadowPanel, ShadowModal, ShadowContact = p.ShadowPanel, p.ShadowModal, p.ShadowContact
+	shown.Set(p)
 }
 
 // Blend 返回 from 到 to 之间 t 处的调色板，颜色都在 Oklab 里混。
@@ -791,7 +772,7 @@ func Blend(from, to *Palette, t float32) *Palette {
 	// 颜色取两端之间；元数据（ID/Dark/名字）始终取目标。
 	// t=0 时颜色还是 from，但面板按 Dark 换边的判断已经看到目标——
 	// 否则日夜切换的头一帧，面板会继续列旧的一侧。
-	mix := func(a, b ui.Color) ui.Color {
+	mix := func(a, b style.Color) style.Color {
 		if t <= 0 {
 			return a
 		}

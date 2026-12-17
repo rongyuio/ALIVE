@@ -133,7 +133,13 @@ func (s *roomSession) dead() bool {
 	if s == nil {
 		return true
 	}
-	return s.player == nil && !s.loading && (s.offline || s.err != "")
+	if s.player != nil {
+		return false
+	}
+	// offline 是「平台已确认没开播」的稳定事实，优先于本轮 loading：
+	// 重试离线房间时 loading 会被置起，但岛和墙格都不该在这段时间装扮成
+	// 开播形态。等真的接上引擎，acceptWallEngine / startStream 再清掉它。
+	return s.offline || (!s.loading && s.err != "")
 }
 
 type wallMedia struct {
@@ -237,20 +243,20 @@ func (a *App) watchVolume(key string) float32 {
 	if v, ok := a.watch.volumes[key]; ok {
 		return v
 	}
-	return a.DefaultVolume
+	return a.getDefaultVolume()
 }
 
 // setVolume 改焦点这一间的音量。
 func (a *App) setVolume(v float32) {
 	v = min(1, max(0, v))
 	if a.focus == nil {
-		a.DefaultVolume = v
+		a.setDefaultVolume(v)
 		a.markDirty()
 		return
 	}
 	a.focus.volume = v
 	// 调焦点音量同时成为新房间的默认音量：和以前 a.Volume 的行为一致。
-	a.DefaultVolume = v
+	a.setDefaultVolume(v)
 	a.applyFocusAudio()
 	a.markDirty()
 }
@@ -271,7 +277,7 @@ func (a *App) setTileVolume(room Streamer, v float32) {
 	}
 	// 这格正好是焦点时才同步到真正在出声的那一路。
 	if key == a.focusKey() {
-		a.DefaultVolume = v
+		a.setDefaultVolume(v)
 		a.applyFocusAudio()
 	}
 	a.markDirty()
@@ -485,17 +491,17 @@ func (a *App) applyRoomMeta(room Streamer) {
 		s.room = foldRoom(s.room, room, roomOverwrite)
 	}
 	// 墙上的记录：同一份真相。
-	for i := range a.WatchRooms {
-		if watchKey(a.WatchRooms[i]) != key {
+	for i := range a.ensureWatchRooms().Peek() {
+		if watchKey(a.ensureWatchRooms().Peek()[i]) != key {
 			continue
 		}
-		merged := foldRoom(a.WatchRooms[i], room, roomOverwrite)
-		if merged != a.WatchRooms[i] {
+		merged := foldRoom(a.ensureWatchRooms().Peek()[i], room, roomOverwrite)
+		if merged != a.ensureWatchRooms().Peek()[i] {
 			// 新分配：这条可能正被 watchWall 遍历。
-			out := make([]Streamer, len(a.WatchRooms))
-			copy(out, a.WatchRooms)
+			out := make([]Streamer, len(a.ensureWatchRooms().Peek()))
+			copy(out, a.ensureWatchRooms().Peek())
 			out[i] = merged
-			a.WatchRooms = out
+			a.setWatchRooms(out)
 			a.markDirty()
 			a.invalidateWindows()
 		}
@@ -550,7 +556,7 @@ func streamerFromStream(key string, s live.Stream) Streamer {
 }
 
 func (a *App) watchHas(key string) bool {
-	for _, s := range a.WatchRooms {
+	for _, s := range a.ensureWatchRooms().Peek() {
 		if watchKey(s) == key {
 			return true
 		}
@@ -605,15 +611,15 @@ func (a *App) watchShow(rects map[string]watch.Rect) {
 	// 走 watchOpenSession，签名地址还在有效期就跳过平台往返）。
 	a.watch.hiddenSince = time.Time{}
 	a.watch.parked = false
-	seen := make(map[string]bool, len(a.WatchRooms))
-	for _, room := range a.WatchRooms {
+	seen := make(map[string]bool, len(a.ensureWatchRooms().Peek()))
+	for _, room := range a.ensureWatchRooms().Peek() {
 		key := watchKey(room)
 		seen[key] = true
 		// 上墙这一刻先把这格自己的音量定下来：没调过的格继承当时的全局
 		// 音量，之后各格独立。会话已经在了就以会话为准。
 		if a.watch.sessions[key] == nil {
 			if _, ok := a.watch.volumes[key]; !ok {
-				a.watch.volumes[key] = a.DefaultVolume
+				a.watch.volumes[key] = a.getDefaultVolume()
 			}
 		}
 		if _, ok := rects[key]; !ok {
@@ -799,10 +805,7 @@ func (a *App) watchOpenSession(s *roomSession) {
 		return
 	}
 	// 离线格也允许重开：蹲开播靠的就是它。调用方负责退避。
-	if s.offline {
-		s.offline = false
-		s.err = ""
-	}
+	// offline 留到真的接上引擎再清，重试期间岛和墙格保持未开播形态。
 	if a.Win == nil {
 		// 视图测试没有窗口；真实窗口在 NewApp 之后就有了。
 		return
@@ -832,7 +835,6 @@ func (a *App) watchOpenSession(s *roomSession) {
 	s.loading = true
 	s.err = ""
 	s.reconnecting = false
-	s.offline = false
 	s.openedAt = time.Now()
 
 	ctx, seq, win := s.ctx, s.seq, a.Win
@@ -976,6 +978,7 @@ func (a *App) acceptWallEngine(s *roomSession, ctx context.Context, seq int, win
 		// 平台确认的档位写回这一格自己的记录：激活 / 进播放页时读的就是它。
 		a.learnRoomChoice(s.key, info, v)
 		s.loading = false
+		s.offline = false
 		s.err = ""
 		s.reconnecting = false
 		s.firstFrame = false
@@ -1041,11 +1044,30 @@ func (a *App) watchFail(s *roomSession, stage, msg string, err error) {
 	a.invalidateWindows()
 }
 
-func (a *App) watchOffline(s *roomSession) {
+// markSessionOffline 把一间会话落到「平台确认未开播」的终态。
+//
+// 判据是 dead()：没有引擎、没在 loading、且 offline/err 已落。播放页重试
+// 走 startStream 而不是墙的 watchOffline，以前只清 loading 不写 offline，
+// 于是会话既不算死也不算活：岛停在 Live Activity 形态、墙格不再显示
+// 「主播暂时没有开播」。终态只写这一处，两条路径共用。
+func (a *App) markSessionOffline(s *roomSession) {
 	if s == nil {
 		return
 	}
 	s.dropEngine()
+	s.loading = false
+	s.offline = true
+	s.err = "主播暂时没有开播"
+	s.firstFrame = false
+	s.up = live.Variant{}
+	s.playing = false
+}
+
+func (a *App) watchOffline(s *roomSession) {
+	if s == nil {
+		return
+	}
+	a.markSessionOffline(s)
 	// 这一轮到此为止：在途的取流必须停，代次也要推进。
 	//
 	// 只落 offline 是不够的——取流回来时守卫看的是「同一个会话 + 同一个
@@ -1055,13 +1077,6 @@ func (a *App) watchOffline(s *roomSession) {
 		s.cancel()
 	}
 	s.seq++
-	s.loading = false
-	s.offline = true
-	s.err = "主播暂时没有开播"
-	s.firstFrame = false
-	// 旧地址作废：这一格再开播要重新问平台。留着旧签名地址重开，只会拿
-	// 一条已经没内容的流再等一次 20 秒首帧预算。
-	s.up = live.Variant{}
 	a.watch.init()
 	delete(a.watch.resume, s.key)
 	// 蹲开播：按离线节奏探测，上限 5 分钟。failures 不清零——一个长期
@@ -1299,7 +1314,6 @@ func (a *App) watchReload(room Streamer) {
 	// 不关。同一间房两个引擎，媒体层的 m.ctx 还描述着上一轮。看门狗和声音
 	// 从此各说各话。媒体层才是焦点这一间的所有者，不管它在不在全尺寸视图里。
 	if a.watchReloadBelongsToMedia(s) {
-		s.offline = false
 		s.err = ""
 		s.failures = 0
 		s.retryAt = time.Time{}
@@ -1309,7 +1323,6 @@ func (a *App) watchReload(room Streamer) {
 	s.event().Str(diag.Event, diag.EvWallReload).Msg("用户重新加载")
 	s.restarts = 0
 	a.watchRestart(s, "user-reload")
-	s.offline = false
 	s.err = ""
 	s.failures = 0
 	s.retryAt = time.Time{}
@@ -1665,7 +1678,7 @@ func (a *App) watchAdd(room Streamer) bool {
 	if room.Platform == "" || room.RoomID == "" {
 		return false
 	}
-	if len(a.WatchRooms) >= watch.MaxRooms {
+	if len(a.ensureWatchRooms().Peek()) >= watch.MaxRooms {
 		// 这里的调用方是首页卡片右键与关注页行菜单，都不在播放页；提示
 		// 必须走常驻外壳的 toast。notifyPlayback 只画在播放页的 noticePill
 		// 上，用在这里等于什么都没发生。
@@ -1673,14 +1686,14 @@ func (a *App) watchAdd(room Streamer) bool {
 		return false
 	}
 	key := watchKey(room)
-	for _, s := range a.WatchRooms {
+	for _, s := range a.ensureWatchRooms().Peek() {
 		if watchKey(s) == key {
 			// 重复加入不报错，但要说一声——否则右键菜单点了没反应。
 			a.toastTone("该直播间已在观测墙里", toastInfo)
 			return false
 		}
 	}
-	a.WatchRooms = append(a.WatchRooms, room)
+	a.setWatchRooms(append(a.ensureWatchRooms().Peek(), room))
 	// 两个入口（首页卡片右键、关注页行菜单）都不在墙上，墙出现不了；
 	// 不加这条提示，用户不知道到底加没加进去。
 	a.toastTone(fmt.Sprintf("已加入观测墙：%s", room.Name), toastSuccess)
@@ -1696,7 +1709,7 @@ func (a *App) watchSwap(dragKey, targetKey string) {
 		return
 	}
 	from, to := -1, -1
-	for i, s := range a.WatchRooms {
+	for i, s := range a.ensureWatchRooms().Peek() {
 		switch watchKey(s) {
 		case dragKey:
 			from = i
@@ -1711,10 +1724,10 @@ func (a *App) watchSwap(dragKey, targetKey string) {
 	// 开头把 a.WatchRooms 的切片头拷给了 rooms，正按同一底层数组遍历。原地交换
 	// 会让本轮循环剩下的格子按换过位的数组继续建——同一间房在这一帧里画两格，
 	// 各自的播放器还会画到错格。watchRemove 里是同一个理由。
-	out := make([]Streamer, len(a.WatchRooms))
-	copy(out, a.WatchRooms)
+	out := make([]Streamer, len(a.ensureWatchRooms().Peek()))
+	copy(out, a.ensureWatchRooms().Peek())
 	out[from], out[to] = out[to], out[from]
-	a.WatchRooms = out
+	a.setWatchRooms(out)
 	a.markDirty()
 	a.invalidateWindows()
 }
@@ -1726,13 +1739,13 @@ func (a *App) watchRemove(room Streamer) {
 	// watchWall 开头把 a.WatchRooms 的切片头拷给了 rooms。用 [:0] 原地压缩
 	// 会改写它正在遍历的底层数组——余下的循环按左移过的房间继续建格，
 	// 同一间房在这一帧里画两格，被删的后一位被跳过。
-	out := make([]Streamer, 0, len(a.WatchRooms))
-	for _, s := range a.WatchRooms {
+	out := make([]Streamer, 0, len(a.ensureWatchRooms().Peek()))
+	for _, s := range a.ensureWatchRooms().Peek() {
 		if watchKey(s) != key {
 			out = append(out, s)
 		}
 	}
-	a.WatchRooms = out
+	a.setWatchRooms(out)
 	if a.focusKey() == key {
 		// 移出墙之后 endSessionFocus 会按"不在墙上"关掉它；closeFocus 同时
 		// 清焦点、让岛回时钟。

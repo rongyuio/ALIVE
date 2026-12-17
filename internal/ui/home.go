@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -18,27 +20,27 @@ import (
 
 // App 是首页的全部状态。协议层接上之前，streamers 用一份假数据撑版式。
 type App struct {
-	Win       *mygo.Window
-	Platform  string
-	Streamers []Streamer
+	Win          *mygo.Window
+	streamersSig *ui.Signal[[]Streamer] // 视图测试的示例数据，读写走 ensureStreamers / setStreamers
+	// platformSig 是当前平台，读写走 getPlatform / setPlatform（palette_panel.go 外的 openflag.go）。
+	platformSig *ui.Signal[string]
 
 	// 分区选择：一级 / 二级。四个平台的分区树都只有两级
 	// （internal/live 的 CategoryGroup.Categories），没有第三级。
-	GroupIndex    int
-	CategoryIndex int
 
-	Groups []CategoryGroup
+	groupsSig *ui.Signal[[]CategoryGroup] // 分区树，读写走 ensureGroups / setGroups
 
 	// 真实数据模式：分区树与直播列表来自 internal/live。
 	// 假数据（Streamers）只留给视图测试，界面不显示。
-	LiveMode         bool
-	Rooms            []Streamer
-	ListLoading      bool
-	ListLoadingMore  bool // 正在追加下一页
-	ListHasMore      bool // 上游还有下一页（由各平台的分页字段推断）
-	GroupsByPlatform map[string][]CategoryGroup
-	liveLoaded       map[string]bool
-	liveSeq          int
+	LiveMode bool
+	roomsSig *ui.Signal[[]Streamer] // 首页房间列表，读写走 ensureRooms / setRooms
+	// 列表加载态各自一枚信号（见 state_accessors.go 的 ensure* / set*）。
+	listLoadingSig     *ui.Signal[bool]
+	listLoadingMoreSig *ui.Signal[bool]
+	listHasMoreSig     *ui.Signal[bool]
+	GroupsByPlatform   map[string][]CategoryGroup
+	liveLoaded         map[string]bool
+	liveSeq            int
 	// catSeq 是分区树请求自己的代次，和列表的 liveSeq 分开。
 	//
 	// 两者曾经共用一个序号：切平台时 loadRooms 推进会顺带作废在途的分区树
@@ -58,40 +60,27 @@ type App struct {
 	topUpAfter    time.Time
 	topUpFailures int
 
-	// 分区搜索：查询词、输入框是否展开、当前高亮项
-	CategoryQuery      string
-	CategorySearchOpen bool
-	CategoryHit        int
-	catHitQuery        string
-	// catSearchFocused 是「上一帧输入框有没有焦点」，用来取聚焦边沿。
-	// catSearchQuery 是「上一帧的查询词」，用来取"用户又改了词"这个边沿。
-	// 两个边沿缺一不可——Esc 收起面板后焦点还在框里，只认聚焦边沿就再也不会
-	// 展开（见 category_bar.go）。
-	catSearchFocused     bool
-	catSearchQuery       string
-	CategorySearchHandle ui.Handle
-
-	// 「全部」浮层（二级分区放不下时出现）是否展开
-	MoreOpen bool
+	// 分区搜索输入框的句柄（焦点与滚动复位用）。查询词在 catQuerySig，
+	// 展开开关、高亮项在 flags / catHit 信号（见 search_state.go）。
+	CategorySearchHandle ui.Element
 
 	// Remote 是接口拿到的真实直播间（B 站）。真实模式下 Streamers 是 nil，
 	// Remote 为空时列表就是空态，不会回落到 fake 池。
-	Remote []Streamer
+	remoteSig *ui.Signal[[]Streamer] // 接口拿到的真实列表（历史 B 站路径），读写走 ensureRemote / setRemote
 
 	// Router 记着三个页面（首页 / 关注 / 播放）的历史与转场
 	Router *ui.Router
 
 	// 订阅分区
-	Subs     []Subscription
-	SubIndex int
+	subsSig *ui.Signal[[]Subscription] // 订阅集合，读写走 ensureSubs / setSubs
 	// 订阅分区的列表：平台和分区可以跟首页不同，所以状态独立一份
-	SubRooms       []Streamer
-	SubLoading     bool
-	SubLoadingMore bool
-	SubHasMore     bool
-	SubErr         string
-	subKey         string // 已经发起过的 platform|areaId
-	subSeq         int
+	subRoomsSig       *ui.Signal[[]Streamer] // 订阅分区房间列表，读写走 ensureSubRooms / setSubRooms
+	subLoadingSig     *ui.Signal[bool]
+	subLoadingMoreSig *ui.Signal[bool]
+	subHasMoreSig     *ui.Signal[bool]
+	subErrSig         *ui.Signal[string]
+	subKey            string // 已经发起过的 platform|areaId
+	subSeq            int
 	// subResolve 记「缺分区 id 的旧订阅」上一次回填请求的时刻，值是下一次
 	// 可以再试的时刻（键见 subResolveKey）。ensureSubFeed 在渲染路径上每帧
 	// 都跑，没有它一条旧订阅就是每帧一次 Categories 请求。
@@ -112,8 +101,7 @@ type App struct {
 
 	// DefaultVolume 是新房间的初始音量（0–1），也就是落盘的 volume。
 	// 某间房自己的音量住在 roomSession.volume 里。
-	DefaultVolume float32
-	WinFull       bool // 窗口全屏：播放页铺满窗口，应用顶栏让位
+	defaultVolumeSig *ui.Signal[float32] // 新房间的初始音量，读写走 ensureDefaultVolume / setDefaultVolume
 
 	// drawnMenus 让窗口自己画弹出菜单（ui.PopoverMenus），而不是交给系统。
 	//
@@ -124,8 +112,6 @@ type App struct {
 	// 这两项属于房间，不属于应用；全局存一份会在切台、接管时串到别的平台。
 	// 读写走 room_choice.go。
 	roomChoices map[string]roomChoice
-	QualityOpen bool
-	LineOpen    bool
 	// 清晰度和线路两个下拉是 hover 触发的（onMouseEnter 开、onMouseLeave
 	// 排一个 220ms 后关的定时器），hoverLeft 记指针最后一次离开按钮和面板
 	// 的时刻。弹幕设置面板不是：它有滑杆和取色器，只认点击。
@@ -145,22 +131,21 @@ type App struct {
 	media playerMedia
 
 	// 观测墙：最多 watch.MaxRooms 间，顺序即墙上的布局顺序。
-	WatchRooms []Streamer
+	watchRoomsSig *ui.Signal[[]Streamer] // 观测墙房间表，读写走 ensureWatchRooms / setWatchRooms
 	// watch 是所有直播间的运行态：一间房一个 roomSession，外加墙面布局、
 	// 冷存的音量与签名地址。播放页和墙格画的是同一张表里的同一个对象。
 	watch wallMedia
 	// pushedVolume 是最后一次推给播放器的音量。
 	// ui.VideoPlayer 没有 Volume() getter，只能自己记一份来避免每帧重设。
 	pushedVolume float64
-	// volumeDragging 记住音量条是否正被按住：按下后指针可以拖出热区，
-	// 不能每帧靠 Pressed 判断（它要求指针仍在元素内）
-	volumeDragging bool
+	// volumeDrag 是音量条正被按住的那个信号：按下后的移动都送到热区上，
+	// 拖出盒子也照样收得到，所以「还按着」只要看它。
+	volumeDrag *ui.Signal[bool]
 	// volumeWheelAccum 是滚轮调音量还没落成 1% 档位的那点余量。
 	// 触控板一次只推几 DIP，没有它这些小位移会被取整全吃掉。
 	volumeWheelAccum float32
 
 	// 弹幕层：开关、正在飞的弹幕、推动器状态
-	DanmuOn bool
 	// Danmu 是画面上正在飞的那批，飞完就剪掉。
 	// DanmuLog 是右侧面板的历史，收到就留着，和飞行状态无关——
 	// 两者本来就是两份数据（messages 留 300，Overlay 只管当帧）。
@@ -186,34 +171,64 @@ type App struct {
 	danmuStageW float32
 
 	// 弹幕设置（落盘键 danmu）
-	DanmuSettingsOpen bool
-	// 颜色 / 描边的取色浮层各自一个开关。取色器比设置面板大，指针得挪到
-	// 面板外面去用，所以设置面板的 hover 关门逻辑要把这两个算进去。
-	DanmuColorOpen  bool
-	DanmuStrokeOpen bool
-	DanmuFont       float32
-	DanmuDur        time.Duration
-	DanmuArea       float32
-	DanmuOpacity    float32
-	DanmuColorful   bool
-	DanmuColor      ui.Color
-	DanmuStroke     ui.Color
+	danmuColorSig  *ui.Signal[s.Color] // 弹幕文字颜色，读写走 ensureDanmuColor / setDanmuColor
+	danmuStrokeSig *ui.Signal[s.Color] // 弹幕描边颜色，读写走 ensureDanmuStroke / setDanmuStroke
+	// 弹幕样式的标量设置各自一枚信号（见 state_accessors.go 的 ensure* / set*）。
+	danmuFontSig     *ui.Signal[float32]
+	danmuDurSig      *ui.Signal[time.Duration]
+	danmuAreaSig     *ui.Signal[float32]
+	danmuOpacitySig  *ui.Signal[float32]
+	danmuColorfulSig *ui.Signal[bool]
+	danmuPanelOnSig  *ui.Signal[bool]
+	danmuPanelWSig   *ui.Signal[float32]
 
 	// 弹幕屏蔽词（控制条漏斗面板）：命中的弹幕不上屏、也不进右侧历史。
 	// 面板只有点击才开，所以不需要 hoverClose。
-	DanmuFilters      []string
-	DanmuFilterOpen   bool
-	DanmuFilterQuery  string
-	danmuFilterScroll ui.ScrollState
+	danmuFiltersSig   *ui.Signal[[]string] // 弹幕屏蔽词，读写走 ensureDanmuFilters / setDanmuFilters
+	danmuFilterScroll *ui.ScrollState
+	danmuFilterVer    *ui.Signal[int]
 
 	// 右侧弹幕列表
-	DanmuPanelOn bool
-	DanmuPanelW  float32
-	// PanelList 是弹幕列表。FollowEnd 让它贴底：新弹幕把底推上来，用户上滑就
-	// 脱离、滑回底部又跟上，视口变高变矮也不用谁来重新钉 Y。行的身份是每条
-	// 弹幕的序号（danmuLine.Seq）。
-	PanelList ui.ListState
-	panelSeen int
+	// panelList 是弹幕列表的元素。1.0 里列表自己就是元素，FollowEnd 让它贴底：
+	// 新弹幕把底推上来，用户上滑就脱离、滑回底部又跟上，视口变高变矮也不用
+	// 谁来重新钉 Y。行的身份是每条弹幕的序号（danmuLine.Seq）。
+	panelList *ui.ListElement[danmuLine, uint64]
+	// danmuLogSeq 是弹幕历史的版本号：面板列表按它重取切片（见 danmuLogVersion）。
+	danmuLogSeq *ui.Signal[int]
+	// panelPendingSig 是「N 条新弹幕」给界面的那一面（见 ensurePanelPending）。
+	panelPendingSig *ui.Signal[int]
+	// islandW 是灵动岛宽度那条弹簧，见 island.go。
+	islandW *ui.Animated
+	// 下面这几枚是投影信号，见 projection.go。来源不是单一 App 字段（引擎、
+	// 会话、登录对象、系统设置），所以仍由 tickShell 每帧核对。
+	shellKeySig    *ui.Signal[shellKey]    // 外壳整棵树的身份（系统辅助设置）
+	wallSelSig     *ui.Signal[wallSel]     // 观测墙选中态（出声格 / 播放指纹）
+	islandOpenSig  *ui.Signal[bool]        // 岛形态（activityKey 非空）
+	islandNowSig   *ui.Signal[islandNow]   // 岛画的是哪一路、在哪一页
+	islandClockSig *ui.Signal[int64]       // 岛显示的那一刻（纳秒）
+	watchSessSig   *ui.Signal[int64]       // 墙上各格会话状态的代次
+	watchSessState []wallSessState         // 上一帧核对过的会话状态
+	authViewSig    *ui.Signal[authViewKey] // 登录态（按钮头像 / 二维码面板）
+	profSecs       *ui.Signal[int64]       // 剖析倒计时的秒级时钟
+	// 选择 / 顺序这一组的状态信号：写入走 selection_signals.go 的 set*，视图只读 get*。
+	groupIdx    *ui.Signal[int]
+	catIdx      *ui.Signal[int]
+	followsSec  *ui.Signal[int]
+	followsPlat *ui.Signal[string]
+	subIdx      *ui.Signal[int]
+	syncTabS    *ui.Signal[string]
+	catHit      *ui.Signal[int]
+	platOrder   *ui.Signal[[]string]
+	secOrder    *ui.Signal[[]string]
+	pendingSw   *ui.Signal[string]
+	winMaxSig   *ui.Signal[bool]  // 窗口最大化状态
+	watchVolSig *ui.Signal[int64] // 墙上各格音量的代次
+	watchVolKey uint64            // 上一帧核对过的音量表指纹
+	// watchDragKeySig / watchOverKeySig 是观测墙的拖拽状态，见 watch.go。
+	// 前者存正在拖的那一格身份（空串=没在拖），只有它自己压暗。
+	watchDragKeySig *ui.Signal[string]
+	watchOverKeySig *ui.Signal[string]
+	panelSeen       int
 	// panelMark 是上次结算时日志里最后一条的身份。日志满 danmuLogMax 后
 	// 长度恒定，只有回看「上次看到哪一条」才能数出新弹幕（见 panelNewDanmu）。
 	panelMark    panelLineMark
@@ -221,27 +236,30 @@ type App struct {
 	panelDragW   float32
 	panelDragX   float32
 
-	// 配色：当前配色 ID、配色面板是否展开，以及夜/日/跟随系统的选择。
-	// ThemeMode 取 "system"（默认）/ "dark" / "light"：它决定用哪一侧的配色，
-	// PaletteID 决定用哪个色系，两者一起确定最终配色。
-	PaletteID   string
-	PaletteOpen bool
-	ThemeMode   string
-	// 主题切换的中间状态：themeFrom 是当前显示（可能是混合后）的调色板；
-	// themeMixKey 每换一次目标 +1，根元素的 AnimateTo 用这个 key 从 0 走到 1。
-	themeFrom     *theme.Palette
-	themeTargetID string
-	themeHC       bool
-	themeActive   bool
+	// 配色面板是否展开。
+	// paletteSig 是当前配色 ID；themeModeSig 取 "system"（默认）/ "dark" /
+	// "light"。两者一起确定最终配色，读 getPaletteID / getThemeMode，写只走
+	// setPaletteID / setThemeMode。
+	paletteSig   *ui.Signal[string]
+	themeModeSig *ui.Signal[string]
 	// systemDark 是最近一帧读到的系统外观，供「跟随系统」按钮当场使用，
 	// 不用等下一帧重新读窗口主题。
 	systemDark bool
+	// 配色过渡的状态（见 theme_transition.go 的 tickTheme）：从哪套混过来、
+	// 目标是哪套、起点时刻、是否正在过渡，以及上次核对过的高对比开关。
+	themeFrom     *theme.Palette
+	themeTo       *theme.Palette
+	themeTargetID string
+	themeHC       bool
+	themeActive   bool
+	themeStart    time.Time
 
 	// 登录：顶栏右上角的头像入口。
 	//
 	// 账号按平台隔离——B 站的号拿不到斗鱼的清晰度，切平台就该换个人，
 	// 所以这里不存一个「全局登录态」，而是每次按当前平台去查。
-	AuthOpen bool
+	// authOpen 是登录浮层开关，读写走 ensureAuthOpen / setAuthOpen。
+	authOpen *ui.Signal[bool]
 	// authLogged 记住各平台上一次看到的登录状态，用来判断「刚登录成功」。
 	authLogged map[string]bool
 	// pendingSwitch 是点了但还没真正切过去的平台。
@@ -249,17 +267,16 @@ type App struct {
 	// 切平台不立刻换内容：目标平台的首屏列表和封面通常已经在缓存里，
 	// 这时是瞬时的；没赶上的话等它一下，也好过先摆骨架、再摆空封面卡、
 	// 等图回来才成形——三次跳变叠在一起，就是用户说的「一大片闪」。
-	pendingSwitch string
 	// pendingTries 是已经问过几次「目标平台首屏好了没」；到 platformSwitchTries
 	// 就不再等。
 	pendingTries int
-	// navSeq / followsSeq 分别是首页、关注页内容的代次：每次真的换了一份
-	// 内容（平台、一级、二级、三级分区），序号 +1，内容层据此换 key。
+	// navSeqSig / followsSeqSig 分别是首页、关注页内容的代次：每次真的换了
+	// 一份内容（平台、一级、二级、三级分区），序号 +1，内容层据此换 key。
 	// 只换代，不播位移——整块横滑会让内容在切换瞬间和分区栏错开。
-	navSeq int
-	// 关注页的两级分区（关注主播 / 订阅分区）共用 followsSeq：
+	navSeqSig *ui.Signal[int]
+	// 关注页的两级分区（关注主播 / 订阅分区）共用 followsSeqSig：
 	// 换的是同一块内容区。
-	followsSeq int
+	followsSeqSig *ui.Signal[int]
 	// navBox / followsBox / subsBox 是三条选项轨道量出来的格子。
 	//
 	// 滑块的位置和宽度都从这里来，所以它必须和真实布局重合；留着它，
@@ -278,45 +295,41 @@ type App struct {
 
 	// 「关注」页是一等页面（顶栏 tab 组第一格），和首页同级。
 	// 这些字段是它自己的筛选状态，切走再回来还留着。
-	FollowsQuery  string
-	FollowsSearch ui.Handle
-	// followsSearchOpen 是关注页搜索框的展开状态；聚焦边沿置真，失焦边沿或 Esc 置假。
-	followsSearchOpen    bool
-	followsSearchFocused bool
-	// 关注页里的平台筛选：空串 = 全部，否则是平台 id
-	FollowsPlatform string
-	// FollowsSection 是关注页的一级分区：0 关注主播、1 订阅分区。
+	FollowsSearch ui.Element
+	// followsQuerySig 是关注页搜索词；followsSearchOpenSig 是搜索框展开开关
+	// （聚焦边沿置真，失焦边沿或 Esc 置假）。写口只有 setFollowsQuery 与 setFollowsSearchOpen。
+	followsQuerySig      *ui.Signal[string]
+	followsSearchOpenSig *ui.Signal[bool]
+	// 关注页的一级分区与平台筛选住在 selection_signals.go 的信号里；
 	// 两级分区共用一份内容代次（followsSeq），方向按点击项的序号差算。
-	FollowsSection int
 	// subActive 记住每枚订阅 chip 当前显示哪个平台的房间，键是 subChipKey。
 	// 不落盘：重启回到「顶栏顺序的第一家」。
 	subActive map[string]string
+	// subActiveVer 是 subActive 的版本：这枚 map 决定每枚 chip 的实底胶囊
+	// 和「取消订阅」删哪一家，写口只在 pages.go 的 setSubActive；读的地方
+	// 在样式闭包里读它，map 变了就重算那一层。
+	subActiveVer *ui.Signal[int]
 	// followsSectionBox 是一级分区那一行量出来的格子（滑块要停在上面）
 	followsSectionBox rowBox
 
 	// 顶栏搜索浮层：输入、远端结果与请求状态
-	SearchOpen     bool
-	SearchQuery    string
-	SearchHit      int
-	SearchResults  []Streamer
-	SearchLoading  bool
-	SearchErr      string
-	searchHitQuery string
+	searchResultsSig *ui.Signal[[]Streamer] // 顶栏搜索结果，读写走 ensureSearchResults / setSearchResults
+	searchLoadingSig *ui.Signal[bool]
+	searchErrSig     *ui.Signal[string]
+	searchHitQuery   string
 	// 已经发起过请求的查询词与平台：view 每帧重建，靠这两个值判断要不要重新调度
 	searchQuery    string
 	searchPlatform string
 	// 请求代次：连续输入时只让最后一次的结果上屏
 	searchSeq atomic.Int64
 
-	// 列表滚动：列表本身是虚拟化的 ui.List，滚动位置由 ListState 自己保持
-	//（同一个分区来回进出、从播放页返回都还在原位）。
-	// scrollKey 只用来判断「换了分区」，换分区要回到顶部。
-	HomeList ui.ListState
-	SubList  ui.ListState
-	// FollowsGrid 是关注页主播行的网格：虚拟化，只建可见的行；滚动位置和
-	// 行的身份都由它自己保持。
-	FollowsGrid ui.GridState
-	scrollKey   string
+	// flags 是各浮层开关的信号门面，见 openflag.go。
+	flags appFlags
+	// catQuerySig 是分区搜索词，读写走 search_state.go 的访问器。
+	catQuerySig *ui.Signal[string]
+	// searchQuerySig / searchHitSig 是顶栏搜索词与高亮项，读写走 search_state.go 的访问器。
+	searchQuerySig *ui.Signal[string]
+	searchHitSig   *ui.Signal[int]
 
 	// gridPrefetchKey 是上一次预取时的网格身份（平台/列数/可见行/长度）：
 	// 只有它变了才再把下面两行的图下到磁盘。
@@ -326,31 +339,30 @@ type App struct {
 	// 快捷键说明浮层
 	volumeBeforeMute float32
 	wasOSFullScreen  bool
-	ShortcutsOpen    bool
 
 	// 顶栏「数据同步」面板：导出 / 导入 / 诊断三个页签。
 	// SyncBusy 期间按钮不响应，SyncBusyAction 记住忙的是哪一个动作——三个
 	// 动作共用一个位，但界面要能说清「现在跑的是哪个」。
 	// SyncPath 是最近一次产物的完整路径，诊断页拿它做复制 / 定位；
 	// SyncNotice 只放文件名，省得长路径把结果条撑成两行。
-	SyncOpen       bool
-	SyncTab        string // "export" / "import" / "diag"
-	SyncBusy       bool
-	SyncBusyAction string
-	SyncNotice     string
-	SyncPath       string
-	SyncPlan       *importPlan
-	SyncCounts     configCounts
-	SyncError      string
-	// ProfStarted 是性能剖析的起点：按钮用它算还剩几秒。
-	// ProfCancel 是同一份采样的取消入口；30 秒太长，用户必须能中途停。
-	ProfStarted time.Time
-	ProfCancel  context.CancelFunc
+	// 下面 8 个是同步/诊断面板的状态，各自一枚信号（见 state_accessors.go 的
+	// ensure* / set*）；SyncBusy 期间按钮不响应，SyncBusyAction 记住忙的是哪个动作。
+	syncBusySig       *ui.Signal[bool]
+	syncBusyActionSig *ui.Signal[string]
+	syncNoticeSig     *ui.Signal[string]
+	syncPathSig       *ui.Signal[string]
+	syncPlanSig       *ui.Signal[*importPlan]
+	syncCountsSig     *ui.Signal[configCounts]
+	syncErrorSig      *ui.Signal[string]
+	profStartedSig    *ui.Signal[time.Time]
+	// ProfCancel 是采样的取消入口；30 秒太长，用户必须能中途停。
+	ProfCancel context.CancelFunc
 
-	// DiagGroups / DiagEmpty 是诊断页签的指标快照。切到该页签、动作完成或
-	// 点「刷新指标」时才重算，不在每帧构建路径里读 registry、分配字符串。
-	DiagGroups []diagGroup
-	DiagEmpty  bool
+	// 诊断页签的指标快照。切到该页签、动作完成或点「刷新指标」时才重算，
+	// 不在每帧构建路径里读 registry、分配字符串。读写走 state_accessors.go 的
+	// ensureDiagGroups / ensureDiagEmpty / setDiagSnapshot。
+	diagGroupsSig *ui.Signal[[]diagGroup]
+	diagEmptySig  *ui.Signal[bool]
 
 	// CheckUpdates 是诊断页「检查更新」按钮的动作，由 main 注入 mygo 的更新插件。
 	//
@@ -370,16 +382,16 @@ type App struct {
 	// 窗口立刻让位，一动就全回来。
 	chrome playerChrome
 
-	// 上一帧的窗口内容尺寸。窗口刚变过的那一帧，stage 的 LayoutBounds 还是
-	// 旧布局，拿它判黑边会晚一帧——拖窗时黑边区就会闪一下纯黑。
-	stageWinW float32
-	stageWinH float32
+	// 播放页界面跟着的那一份状态（见 player_state.go）：每帧由
+	// publishPlayerState 从当前状态写一次，值没变就不唤醒谁。
+	pstate playerSignals
 
-	// 关注页一级分区的显示顺序（可拖动换位，落盘）
-	FollowsSectionOrder []string
+	// chromeFadeAnim 是播放页全部浮层共用的那条淡出值：顶栏、控制条、
+	// 窗口按钮一起走、一起停。由 PlayerPage 每次建页时新建（动画的帧
+	// 循环挂在建它的页面上，不能跨页面复用）。
+	chromeFadeAnim *ui.Animated
 
-	// 顶栏平台顺序（拖拽排序与持久化共用）
-	PlatformOrder []string
+	// 关注页一级分区顺序与顶栏平台顺序住在 selection_signals.go 的信号里。
 
 	// 状态落盘：300ms 内的连续变更合并成一次写盘
 	stateDirty       bool
@@ -404,9 +416,9 @@ type App struct {
 	stateSaveWarned bool
 
 	// 关注（键是 platform|name）
-	Follows []FollowRecord
+	followsSig *ui.Signal[[]FollowRecord] // 关注记录，读写走 ensureFollows / setFollows
 	// 关注状态刷新的闸门：自动刷新和手动刷新共用，避免两轮请求叠在一起
-	followsBusy bool
+	followsBusySig *ui.Signal[bool]
 	// 关注状态的新鲜度：上一轮刷完的时刻、失败退避的截止时刻、连续失败轮数。
 	//
 	// 这三个字段只有 refreshFollows 的收尾会写（见 follow.go），读的人
@@ -423,8 +435,8 @@ type App struct {
 	lastRoute string
 	// 刷新进度：面板按钮上的圆环按 done/total 画弧。
 	// 每查完一条就推进一格，所以环是连续往前走的，不是等整批结束才跳。
-	followRefreshDone  int
-	followRefreshTotal int
+	followRefreshDoneSig  *ui.Signal[int]
+	followRefreshTotalSig *ui.Signal[int]
 
 	// toastQueue 是待显示的通知，按到达顺序排队。
 	//
@@ -432,10 +444,16 @@ type App struct {
 	// 回调里，那里没有构建帧的 Context。Shell 每帧认领一次并清空，
 	// 同一次事件重建的后续帧看到的是空队列，不会重复弹。
 	toastQueue []ui.Toast
+	// 通知栈：MyGo 只管队列、计时、悬停暂停与读屏，叠成一副牌的几何
+	// （第几层、高度、悬停展开）由这里记。toastOrder 是最旧到最新的 ID；
+	// toastSizes 记每条的实测高度，toastHover 记指针是否压在它上面。
+	toastOrder    []string
+	toastOrderSig *ui.Signal[int64]
+	toastSizes    map[string]ui.Reader[ui.Size]
+	toastHover    map[string]*ui.Signal[bool]
 
 	// 列表加载态：数据层接上之前由 main.go 的拉取结果驱动
-	Loading bool
-	ErrText string
+	errTextSig *ui.Signal[string] // 列表加载错误文案，读写走 ensureErrText / setErrText
 	// 冷启动的读屏播报只发一次：每帧 Announce 会把读屏变成复读机
 	bootAnnounced bool
 
@@ -446,9 +464,9 @@ type App struct {
 	// 过渡的截止时刻必须和 Router 的进度用同一个时钟——用墙钟的话，测试里
 	// 墙钟先到、动画还在原地，tickRouteTransition 会在半路把过渡抽掉。
 	frameNow time.Time
-	// winFullscreen 是系统全屏的缓存：问窗口只能在主线程，Shell 每帧记一次。
-	// 事件处理器（离开播放页）读缓存，不直接问窗口——测试里的零值窗口一问
-	// 就永远阻塞。
+	// winFullscreen 是系统全屏的缓存：BindWindow 在进入/退出全屏的事件里
+	// 维护它。事件处理器（离开播放页）读缓存，不直接问窗口——测试里的
+	// 零值窗口一问就永远阻塞。
 	winFullscreen bool
 	// playerReturnRoute / playerReturnSection 是进播放页时记下的「退回哪一页」。
 	playerReturnRoute   string
@@ -457,12 +475,6 @@ type App struct {
 	// 播放页时各做一次收尾（断弹幕、拨看门狗基准、重求呈现尺寸）。
 	// 它不是真相，真相是 fullSize()。
 	wasFullSize bool
-	// wasPlayerFullscreen 是上一帧 playerFullscreen() 的值。应用内全屏
-	// 切换不改变窗口尺寸，但会撤掉 Navbar、把左右 padding 收到 0；带
-	// Match 的外壳会把这次布局变化做成弹簧动画，视频逐帧重排。边沿处
-	// 复用 resize 的 400ms 抑制（matchable 的同一个写者）。离开播放页
-	// 时不算：那一路的 Match 落点是墙格，不能被这次复位挡掉。
-	wasPlayerFullscreen bool
 }
 
 // CategoryGroup 是一级分区及其下的二级分区。
@@ -480,28 +492,9 @@ type CategoryGroup struct {
 // 写法每加一个数据字段就要多记一次清理，漏一次就漏进真实界面。
 func newApp() *App {
 	a := &App{
-		Platform:      "douyu",
-		PlatformOrder: normalizePlatformOrder(nil),
 		// 一级分区默认「关注主播 → 订阅分区」，用户拖过一次就按存下来的排
-		FollowsSectionOrder: normalizeFollowsSectionOrder(nil),
-		Follows:             []FollowRecord{},
-		Router:              ui.NewRouter(routeHome),
-		PaletteID:           theme.Palettes[0].ID,
-		ThemeMode:           themeModeSystem,
-		DefaultVolume:       1,
-		clock:               time.Now,
-		DanmuOn:             true,
-		// 弹幕面板贴底：新弹幕推着底走，用户上滑就脱离。
-		PanelList:     ui.ListState{FollowEnd: true},
-		DanmuFont:     20,
-		DanmuDur:      10 * time.Second,
-		DanmuArea:     0.5,
-		DanmuOpacity:  1,
-		DanmuColorful: true,
-		DanmuColor:    theme.White,
-		DanmuStroke:   theme.DanmuStrokeInk,
-		DanmuPanelOn:  true,
-		DanmuPanelW:   196,
+		Router: ui.NewRouter(routeHome),
+		clock:  time.Now,
 
 		GroupsByPlatform:     map[string][]CategoryGroup{},
 		subActive:            map[string]string{},
@@ -512,7 +505,7 @@ func newApp() *App {
 	// 顶栏这些 tab 是同一层级的横向页面，没有谁是「进入谁的下一层」。
 	// Router 按路径层级决定往哪边滑，在这套结构上只会滑出三种不一样的结果，
 	// 所以干脆关掉页面过渡：切过去就是切过去，动的只有那颗滑块。
-	a.Router.Transition = ui.TransitionNone
+	a.Router.Transition = ui.PageNone
 	// 媒体层读焦点用；焦点是 App 上的唯一真相，媒体层不再自己存一份。
 	a.media.app = a
 	return a
@@ -523,7 +516,7 @@ func NewApp() *App {
 	a := newApp()
 	a.LiveMode = true
 	// 目前只有 B 站接入了真实数据，默认落在这里。
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 	a.restore()
 	a.bindAuth()
 	// 菜单画在窗口里还是交给系统。
@@ -607,19 +600,12 @@ func (a *App) applyAuthChange(p live.Platform, logged bool) {
 // 之前停留的列表。从「关注」页点开 B 站主播、而 tab 还停在虎牙时，
 // 照 a.Platform 画就会把虎牙的账号挂在 B 站直播间里。
 func (a *App) viewPlatform() string {
-	if a.Router.Path() == routePlayer {
+	if a.routePath() == routePlayer {
 		if p := a.current().Platform; p != "" {
 			return p
 		}
 	}
-	return a.Platform
-}
-
-// currentAuth 返回当前平台的登录入口；该平台不支持登录时返回 nil。
-//
-// 扫码和浏览器登录都满足 Authenticator，界面不关心会话是怎么拿到的。
-func (a *App) currentAuth() live.Authenticator {
-	return authFor(a.viewPlatform())
+	return a.getPlatform()
 }
 
 // Shell 是窗口的根视图：地面 + 主区（顶栏 + 内容）+ 悬浮灵动岛。
@@ -627,16 +613,38 @@ func (a *App) currentAuth() live.Authenticator {
 // 外壳背景只有两层——实色地面和一层极淡的胶片颗粒。颗粒是 SVG
 // feTurbulence 平铺、opacity 5%，原生侧暂时省掉（视觉上几乎不可见，
 // 而且每帧重绘一张噪点纹理不划算）。
-func (a *App) Shell(c *ui.Context) {
+func (a *App) Shell() {
+	// 外壳整棵树按「系统辅助设置」换代：玻璃、脉冲环、动效开关这些只有
+	// 构建期那一次机会，只能变一代就重来一棵树。键由 tickShell 每帧投影
+	// （见 projection.go 的 publishShellKey）。
+	//
+	// 配色不在这里：颜色令牌是读 shown 信号的函数（internal/theme），
+	// tickTheme 每帧推进过渡，抓过令牌的样式在同一帧换色，不重建树——
+	// 列表滚动位置、焦点都不动。
+	ui.DynamicOn(func() shellKey { return a.ensureShellKey().Get() }, func(shellKey) {
+		a.shellBody()
+	})
+}
+
+// shellBody 建外壳：地面 + 主区（顶栏 + 内容）+ 悬浮灵动岛。
+func (a *App) shellBody() {
+	c := ui.Current()
+	// 这是新建的一棵树，缓存里那几条动画随上一棵树一起被收掉了
+	// （ui.NewAnimated 的帧循环挂在建它的那棵树上）：丢掉重建，否则它们
+	// 停在旧值上再也不动——过渡会变成一帧到位。
+	//
+	// 岛宽这条弹簧必须建在这里（外壳这棵树上），不能等 islandBody 第一次
+	// 问才建：islandBody 跑在岛的 DynamicOn 里，形态一变那棵子树被置换
+	// dispose，帧循环跟着没了，而 a.islandW 还留着旧指针，宽度从此冻结。
+	// 播放页的 chromeFadeAnim 同理建在 PlayerPage 里（页面丢弃即重建）。
+	a.islandW = ui.NewAnimated(float32(theme.IslandW), ui.Snappy)
 	a.frameNow = c.Now()
 	// 图片的解码密度跟着窗口所在显示器走：500ms 内最多问一次，不按图问。
-	images.Frame(a.Win)
-	a.winFullscreen = a.Win != nil && windowFullScreen(a.Win)
-	// 一帧的边沿观察全放在构建之前：收尾总是先发生，这一帧建出来的界面
-	// 看到的就是收好的状态。写在构建里的话，同一个 build 里先建的元素看到
-	// 旧的、后建的看到新的——那正是「构建值是临时的」这条规矩要挡的东西。
-	a.tickActivity()
-	a.tickLeavePlayer()
+	// 它在 tickShell 里每帧问（下面），不能只在外壳建树那一次问：视图只
+	// 建一次，跨 DPI 显示器之后封面会一直按旧倍率解码发糊。
+	// 进出播放页、离开墙的收尾都在 tickShell 里：它由 ui.OnFrame 驱动，在
+	// 每帧布局之前跑——1.0 里那就是「构建之前」，而且不在构建的角色里，
+	// 写信号、读窗口值都不必再绕。
 
 	// 菜单的表现形式：系统的（默认），或者画在窗口里。
 	//
@@ -649,22 +657,47 @@ func (a *App) Shell(c *ui.Context) {
 
 	// 系统外观要在 SetTheme 之前读：SetTheme 之后 Context 返回的是我们这套
 	// 配色，就再也看不到系统是深色还是浅色了。
-	a.syncThemeMode(c.Theme().Dark)
-	// 根元素先建出来：主题切换的进度挂在它身上，0→1 的 AnimateTo 会
-	// 替我们请求帧。颜色在 applyTheme 里按进度混合，再给根和内容用。
-	root := ui.Box(c).Fill()
-	a.applyTheme(c, root)
+	a.syncThemeMode(a.systemDarkNow())
+	// 根元素先建出来；配色在 applyTheme 里按当前目标直接写上（首帧直切），
+	// 之后 tickShell 的 tickTheme 每帧推进过渡。
+	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+	// 播放页浮层的「指针离开窗口 → 让位」必须看整扇窗口，不能看播放页那
+	// 一块：灵动岛、顶栏是它的兄弟根，指针挪上去时页面收到 OnHover(false)，
+	// 旧写法立刻把控制条收走，人还在窗口里就把按钮弄没了。
+	root.OnHover(func(in bool) {
+		if a.routePath() != routePlayer {
+			return
+		}
+		if in {
+			a.chromeActive()
+			return
+		}
+		if a.popoverOpen() || a.shortcutsFlag().Value() || a.syncFlag().Value() {
+			// 浮层是独立根，指针进浮层时根也收到「离开」；人还在窗口里。
+			return
+		}
+		a.chrome.ptrSeen = false
+		a.chrome.outside = true
+		a.hideChrome()
+	})
+	root.OnPointerMove(func(x, y float32) {
+		if a.routePath() == routePlayer {
+			a.chromeActive()
+		}
+	})
+	a.applyTheme()
 	c.SetTheme(theme.Theme())
 
-	// 进入关注页那一帧的边沿：从别处过来才刷一次，不是每帧问。
-	// 放在这里和 tickSurface 同一层——读的是路由这个事实，做的是它的
-	// 一次性收尾，不写在任何页面的渲染路径里。
-	if p := a.Router.Path(); p != a.lastRoute {
-		a.lastRoute = p
-		if p == routeFollows {
-			a.FollowsEntered()
-		}
-	}
+	// 1.0 的视图只建一次，所以要「每帧看一次」的东西得自己挂一个帧循环。
+	// 这里放的全是外部的边沿：路由变化、尺寸切换、呈现尺寸、切平台收尾——
+	// 它们改的是信号与普通字段，改完下一帧的界面自然跟上。
+	ui.OnFrame(func(f ui.Frame) bool {
+		// 帧钟每帧写一次：transform/过渡的截止时刻、提示的停留时长都读它，
+		// 只在建视图那一帧写的话，Tester 推的时间永远进不来。
+		a.frameNow = f.Now
+		a.tickShell(c)
+		return true
+	})
 
 	// 表面之间的连续过渡到点收尾已在构建前跑过（tickRouteTransition）。
 	// 这里只剩全尺寸视图出现/消失的边沿：断弹幕、拨看门狗基准、重求呈现
@@ -674,16 +707,13 @@ func (a *App) Shell(c *ui.Context) {
 	// 全屏切换、后台收听都走这一条，不再有第二条推送路径。
 	a.applyPresent()
 
-	// 各平台登录头像提前进缓存：切平台换头像时才不会先画灰人再跳图。
-	a.syncAuthAvatars()
-	// 挂起的切平台在这里收尾：目标平台的首屏数据和封面齐了才换。
-	a.tickPlatformSwitch(c)
-
 	// Ctrl/Cmd + K 唤起搜索；输入框里打字时不抢
 	// 没有平台上下文的页面连搜索入口都没有，快捷键也不该把它打开。
-	if a.searchAvailable() && !c.FocusTakesText() && c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.SearchOpen = true
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		if a.searchAvailable() && !c.FocusTakesText() {
+			a.searchFlag().Set(true)
+		}
+	})
 
 	// 离开播放页的窗口级收尾在 tickLeavePlayer 里（构建之前）。
 	// 注意它不管媒体层：后台收听要的正是「界面收了、声音留着」，引擎的
@@ -691,24 +721,22 @@ func (a *App) Shell(c *ui.Context) {
 
 	// 播放页的两种全屏下应用外壳整体让位给画面（外壳是 position:fixed
 	// inset:0 z-index:9999，顶栏和灵动岛都被盖住）。
-	// 窗口全屏是我们自己的状态，原生全屏是系统状态，两者都算。
-	fullscreen := a.playerFullscreen()
-
-	a.wasPlayerFullscreen = fullscreen
-
-	root.Background(theme.BgPrimary).Children(func() {
-		ui.Column(c).Fill().Children(func() {
-			if !fullscreen {
-				a.Navbar(c)
-			}
-			a.Router.View(c, func(r *ui.Route) {
+	// 窗口全屏是我们自己的状态，原生全屏是系统状态，两者都算——判据读的是
+	// publishPlayerState 每帧写好的那两枚信号，进出全屏时顶栏跟着来去。
+	// 建视图那一帧读成 bool 的话，全屏之后顶栏会一直挂在画面上面。
+	root.Style(s.Background(theme.BgPrimary)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Show(func() bool { return !a.fullscreenNow() }, func() {
+				a.Navbar()
+			})
+			a.Router.View(func(r *ui.Route) {
 				switch {
 				case r.Match(routeFollows):
-					a.FollowsPage(c)
+					a.FollowsPage()
 				case r.Match(routePlayer):
-					a.PlayerPage(c)
+					a.PlayerPage()
 				default:
-					a.Home(c)
+					a.Home()
 				}
 			})
 			// 离开播放页：默认进后台收听，声音留着、画面关掉。
@@ -720,57 +748,36 @@ func (a *App) Shell(c *ui.Context) {
 			// 进/出播放页的收尾不在这里逐条判断：fullSize() 的边沿由
 			// tickSurface 统一处理（Shell 开头），呈现尺寸也由它一处求值。
 			//
-			// 墙不在了只是标记；真正离开墙（去首页 / 别的分区）才停掉墙上的
-			// 预览。播放页不算离开：从墙上点进某一间，背后还是这面墙，退出
-			// 就回来了，其余格子继续播。
-			if !a.onWatchWall() {
-				a.watchHide()
-				if a.Router.Path() != routePlayer {
-					a.watchPark()
-				}
-			}
-			// 媒体层的心跳：后台收听时视频元素不在了，没有东西替它请求帧，
-			// 地址续期和断流重连会跟着一起停摆。
-			a.kickMediaTick()
 		})
 
 		// 灵动岛浮在内容之上。两种全屏下整块不画：画面上只留返回钮和控制条，
 		// 岛连同它那圈流光和投影压在满屏画面上纯属干扰。
-		if !fullscreen {
-			a.Island(c)
-		}
-		// Toast 永远在最上层（数据同步面板是模态，压在它下面一次即可）
-		if a.SyncOpen {
-			a.syncOverlay(c)
-		}
-		// 后台写盘失败：旗标只置位，这里取一次变成通知。取走即清，
-		// 一次会话只提醒一次——持续失败反复弹会盖住别的通知。
-		if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
-			a.stateSaveWarned = true
-			a.toastTone("设置没能保存，重启后可能丢失", toastError)
-		}
-		// 通知：先认领本帧排队的条目，再画视口。视口挂在 MyGo 的 overlay
-		// 层上，排在整棵视图之后——不管当前是哪个表面、模态开没开，它都
-		// 在最上面。视口常驻，最后一条也要把退场过渡播完。
-		a.flushToasts(c)
-		ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-			a.toastViewport(c, viewport, toasts)
+		ui.Show(func() bool { return !a.fullscreenNow() }, func() {
+			a.Island()
 		})
-		// 播放页的快捷键说明
-		if a.ShortcutsOpen {
-			a.shortcutsOverlay(c)
-		}
+		// Toast 永远在最上层（数据同步面板是模态，压在它下面一次即可）。
+		// 开关走信号：1.0 的视图只建一次，读普通字段等于永远不打开。
+		ui.Show(a.syncFlag().Signal().Get, func() { a.syncOverlay() })
+		// 后台写盘失败的通知由 tickShell 每帧取旗标（这里不再取一次：
+		// 视图体只跑一次，取在这里会把旗标吃掉，tick 那边反而看不到）。
+		// 通知：视口挂在 MyGo 的 overlay 层上，排在整棵视图之后——不管当前
+		// 是哪个表面、模态开没开，它都在最上面。视口常驻，最后一条也要把
+		// 退场过渡播完；队列在 tickShell 里每帧认领（视图只建一次）。
+		a.toastViewport()
+		// 播放页的快捷键说明：开关是信号，面板跟着它来去。
+		ui.Show(a.shortcutsFlag().Signal().Get, func() { a.shortcutsOverlay() })
 	})
 	// 全局键盘放在整棵视图构建完之后：PopoverBase 的 Esc 是在构建浮层时
 	// 消费的，这里如果先跑，一次 Esc 会同时关掉浮层和它外面的东西。
-	a.shellKeys(c)
+	a.shellKeys()
 }
 
 // Home 是首页内容：分区栏 + 卡片网格。
 //
 // 正文区是 padding 0 14，分区栏自己带 margin-bottom 14，
 // 列表区不再额外留间距。
-func (a *App) Home(c *ui.Context) {
+func (a *App) Home() {
+	c := ui.Current()
 	if a.LiveMode {
 		a.ensureLiveData()
 	}
@@ -778,56 +785,57 @@ func (a *App) Home(c *ui.Context) {
 	// 念「正在加载」。启动层以前也没管这件事，现在这块由播报补上。
 	//
 	// 只播一次：这个分支每帧都会走到，不设闸门就是复读机。
-	if !a.bootAnnounced && a.ListLoading && len(a.Rooms) == 0 {
+	if !a.bootAnnounced && a.getListLoading() && len(a.getRooms()) == 0 {
 		a.bootAnnounced = true
 		c.Announce("正在载入直播间")
 	}
-	pad := a.bodyPadX(c)
-	// 换分区就回到顶部；同一个分区内（去播放页再回来）位置由 ListState 自己记住。
-	key := fmt.Sprintf("%s|%d|%d", a.Platform, a.GroupIndex, a.CategoryIndex)
-	if a.scrollKey != key {
-		a.scrollKey = key
-		// 换的是另一套行，整份状态从头开始，而不是只把偏移挪到 0。
-		// ScrollTo(0) 只改位置：第一帧仍会带着旧的分区位置去铺新数据，
-		// 屏幕先闪一下列表中间那几行（那些封面多半还没预取），下一帧才
-		// 跳回顶部；旧的可见范围还会顺手触发一次「加载更多」。MyGo 的
-		// list.md 对这种情况写得很清楚：换一套行就 `ListState{}`。
-		a.HomeList = ui.ListState{}
-
-	}
-	ui.Column(c).Grow(1).Padding(0, pad, 0, pad).Gap(14).Children(func() {
+	ui.Column().Style(s.Grow(1)).Style(s.PaddingX(func() float32 { return a.bodyPadXLive() })).Style(s.Gap(14)).Children(func() {
 		// 分区树还没到时给一块同高的占位，避免列表区先铺满、再被分区栏顶下去。
-		if a.LiveMode && len(a.Groups) == 0 && a.ListLoading {
-			a.categoryBarSkeleton(c)
-		} else {
-			a.categoryBar(c)
-		}
-		if a.ErrText != "" {
-			a.errorBar(c, a.ErrText, a.retryLive)
-		}
-		// 内容层单独换代：切平台 / 分区时换 key，新旧内容直接交换。
-		// 分区栏和错误条留在原地——它们是这一屏的边框，不是内容。
-		feed := ui.Column(c.Key(a.navFeedKey())).Grow(1)
+		// 树是信号，这条条件读 getGroups() 直接订阅；列表加载态同理。
+		// 面板当场换上去，占位不留在屏幕上。
+		ui.Show(func() bool {
+			return a.LiveMode && len(a.getGroups()) == 0 && a.getListLoading()
+		}, func() {
+			a.categoryBarSkeleton()
+		}, func() {
+			a.categoryBar()
+		})
+		// 失败提示跟着列表状态走：错误是后台回包写的信号，DynamicOn 读 getErrText
+		// 订阅它，回包到了就出现。
+		ui.DynamicOn(func() string { return a.getErrText() }, func(err string) {
+			if err != "" {
+				a.errorBar(err, a.retryLive)
+			}
+		})
+		// 内容层自己换代：切平台 / 分区换的就是这一份列表，网格按内容代次
+		// 重排（见 grid / gridStateOf）。分区栏和错误条留在原地——它们是
+		// 这一屏的边框，不是内容。
+		feed := ui.Column().Style(s.Grow(1))
 		feed.Children(func() {
-			a.grid(c, a.feed(), &a.HomeList, a.loadMoreRooms)
+			a.grid(a.feed, a.loadMoreRooms)
 		})
 	})
 }
 
 // categoryBarSkeleton 是分区栏的加载占位：和真面板同高、同圆角。
-func (a *App) categoryBarSkeleton(c *ui.Context) {
-	ui.Row(c).Height(52).Padding(0, 16, 0, 16).Radius(theme.RadiusXL).
-		Background(theme.BgSecondary).Gap(10).
-		AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "正在加载分区…").FontSize(theme.TextSM).
-			TextColor(theme.TextTertiary)
+func (a *App) categoryBarSkeleton() {
+	ui.Row().Style(s.Height(52)).Style(s.Padding(0, 16, 0, 16)).Style(s.Radius(theme.RadiusXL)).Style(s.Background(theme.BgSecondary)).Style(s.Gap(10)).Style(s.Align(s.Center)).Children(func() {
+		ui.Text("正在加载分区…").Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextTertiary))
 	})
 }
 
 // bodyPadX 是正文左右 padding：常态 14，1240 以下收到 10。
-func (a *App) bodyPadX(c *ui.Context) float32 {
-	w, _ := c.Size()
-	if w <= 1240 {
+// 读的是 Peek：留白只有两档，跟着它变的容器各自把 s.PaddingX 交给一个函数
+// （见 Home、FollowsPage），这里只当场算一个数。
+func (a *App) bodyPadX() float32 { return bodyPadXFor(ui.Current().Size().Peek().Width) }
+
+// bodyPadXLive 是 bodyPadX 的绑定版：读 Get 才登记窗口尺寸依赖，让
+// PaddingX 的闭包在跨过 1240 断点时重新求值。bodyPadX 留给绘制路径（Peek）。
+func (a *App) bodyPadXLive() float32 { return bodyPadXFor(ui.Current().Size().Get().Width) }
+
+// bodyPadXFor 是同一份规矩的纯函数版：手上有窗口宽度时不必再进窗口。
+func bodyPadXFor(winW float32) float32 {
+	if winW <= 1240 {
 		return 10
 	}
 	return 14
@@ -841,16 +849,15 @@ func (a *App) bodyPadX(c *ui.Context) float32 {
 // 停在空态。所以没有分区树时先重拉分区树，并清掉已加载标记，让整条加载
 // 流程重新走一遍。
 func (a *App) retryLive() {
-	a.ErrText = ""
+	a.setErrText("")
 	if !a.LiveMode {
-		a.Loading = true
 		return
 	}
 	if a.currentCategoryID() == "" {
 		if a.liveLoaded != nil {
-			delete(a.liveLoaded, a.Platform)
+			delete(a.liveLoaded, a.getPlatform())
 		}
-		a.loadCategories(a.Platform)
+		a.loadCategories(a.getPlatform())
 		return
 	}
 	a.loadRooms()
@@ -862,29 +869,31 @@ func (a *App) retryLive() {
 //
 // 尺寸与配色：padding 10 14、圆角 12、background color-mix(danger 8%, bg-secondary)，
 // 右侧一枚 30 高的重试按钮。
-func (a *App) errorBar(c *ui.Context, text string, onRetry func()) {
-	ui.Row(c).Padding(10, 14, 10, 14).Gap(12).Radius(theme.RadiusMD).
-		AlignItems(ui.Center).Background(theme.BgSecondary.Mix(theme.Danger, 0.08)).
+func (a *App) errorBar(text string, onRetry func()) {
+	ui.Row().Style(s.Padding(10, 14, 10, 14)).Style(s.Gap(12)).Style(s.Radius(theme.RadiusMD)).Style(s.Align(s.Center)).Style(s.Background(func() s.Color { return colorNow(theme.BgSecondary).Mix(colorNow(theme.Danger), 0.08) })).
 		Children(func() {
-			ui.Text(c, text).FontSize(theme.TextSM).TextColor(theme.TextPrimary).Grow(1)
-			t := c.Theme()
-			retry := ui.Row(c).Height(30).Padding(0, 14, 0, 14).Gap(6).
-				Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).Label("重试").
-				Border(1, t.Border)
-			rbg := ui.Color{}
-			if retry.Pressed() {
-				rbg = t.SurfacePressed
-			} else if retry.Hovered() {
-				rbg = t.SurfaceHover
+			ui.Text(text).Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextPrimary)).Style(s.Grow(1))
+			// 底色的三态交给样式层：常态透明，指针经过是 SurfaceHover，
+			// 按下是 SurfacePressed，不再每帧问元素"现在什么样"。
+			retry := ui.Row().
+				Style(s.Height(30), s.Padding(0, 14, 0, 14), s.Gap(6), s.Radius(theme.RadiusFull),
+					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
+				Style(s.Background(s.Transparent),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+					inkFade()).
+				Label("重试")
+			if onRetry != nil {
+				retry.OnClick(onRetry)
 			}
-			retry.Background(rbg)
-			if retry.Clicked() && onRetry != nil {
-				onRetry()
-			}
+			retry.Group()
 			retry.Children(func() {
-				ui.Icon(c, iconSync).FontSize(12).TextColor(theme.DangerInk)
-				ui.Text(c, "重试").FontSize(theme.TextXS).FontWeight(600).
-					TextColor(theme.DangerInk)
+				// 不透明的按下底色垫在内容下面，按下同帧生效。
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+					s.Radius(theme.RadiusFull), s.Background(s.Transparent),
+					s.GroupPressed(s.Background(s.Palette.SurfacePressed))).PassThrough(true)
+				ui.Icon(iconSync).Style(s.FontSize(12)).Style(s.TextColor(theme.DangerInk))
+				ui.Text("重试").Style(s.FontSize(theme.TextXS)).Style(s.FontWeight(600)).Style(s.TextColor(theme.DangerInk))
 			})
 		})
 }
@@ -895,25 +904,25 @@ func (a *App) errorBar(c *ui.Context, text string, onRetry func()) {
 // 列表由接口按推荐位返回，不再本地过滤。
 func (a *App) feed() []Streamer {
 	if a.LiveMode {
-		return a.Rooms
+		return a.getRooms()
 	}
-	if a.Platform == "bilibili" && len(a.Remote) > 0 {
-		return a.Remote
+	if a.getPlatform() == "bilibili" && len(a.getRemote()) > 0 {
+		return a.getRemote()
 	}
-	return a.filterStreamers(a.Platform, a.currentCategory())
+	return a.filterStreamers(a.getPlatform(), a.currentCategory())
 }
 
 // feedFor 返回订阅分区某个订阅项下的直播间。
 func (a *App) feedFor(sub Subscription) []Streamer {
-	if sub.PlatformID == "bilibili" && len(a.Remote) > 0 {
-		return a.Remote
+	if sub.PlatformID == "bilibili" && len(a.getRemote()) > 0 {
+		return a.getRemote()
 	}
 	return a.filterStreamers(sub.PlatformID, sub.Name)
 }
 
 func (a *App) filterStreamers(platform, category string) []Streamer {
 	out := make([]Streamer, 0, 16)
-	for _, s := range a.Streamers {
+	for _, s := range a.getStreamers() {
 		switch {
 		case s.Platform != platform:
 		case category != "" && s.Category != category:
@@ -924,14 +933,33 @@ func (a *App) filterStreamers(platform, category string) []Streamer {
 	return out
 }
 
-// gridView 是网格外层的分区状态：是否加载中、空态里的平台文案与重试动作。
-// 首页和订阅分区共用同一套网格几何，但加载态和空态入口不能共用——订阅
-// 分区曾经读首页的 ListLoading/retryLive，骨架和空态都画错分区。
+// gridSource 说明这一层网格读哪一份列表状态：首页，还是订阅分区。
+//
+// 两层共用同一套网格几何，状态却不能共用——订阅分区曾经读首页的
+// ListLoading 与 retryLive，留白和空态都画成首页那一份。
+type gridSource int
+
+const (
+	gridHome gridSource = iota
+	gridSubs
+)
+
+// gridState 是网格这一刻该画哪一档。
+type gridState int
+
+const (
+	gridBlank      gridState = iota // 正在取列表：什么都不画
+	gridEmptyState                  // 取完了还是空：画空态
+	gridRows                        // 有内容：铺卡片
+)
+
+// gridView 是网格外层的分区归属：读哪一份列表状态、空态里的重试动作，
+// 以及要不要给出只属于首页的「查看全部分区」。
+//
+// 这里不再存加载态与平台：它们会变，而网格建一次之后就不再重算。加载态
+// 状态从信号读（见 feedState），平台当场从当前选中项算（见 gridPlatform）。
 type gridView struct {
-	loading       bool
-	loadingMore   bool
-	hasMore       bool
-	platform      string
+	source        gridSource
 	retry         func()
 	allCategories bool
 }
@@ -947,213 +975,366 @@ type gridView struct {
 // 列表交给 ui.List 做虚拟化：一次只构建可视范围内的那几行卡片。
 // 滑到第 3000 张和第 30 张的每帧成本一样——这是「一直往下滑」的前提。
 // 行高由 List 自己测量（我们的卡片高度是算出来的固定值），不用手动喂。
-func (a *App) grid(c *ui.Context, list []Streamer, ls *ui.ListState, onMore func(), views ...gridView) {
-
-	view := gridView{
-		loading:       a.ListLoading,
-		loadingMore:   a.ListLoadingMore,
-		hasMore:       a.ListHasMore,
-		platform:      a.Platform,
-		retry:         a.retryLive,
-		allCategories: true,
-	}
+func (a *App) grid(feed func() []Streamer, onMore func(), views ...gridView) {
+	view := gridView{source: gridHome, retry: a.retryLive, allCategories: true}
 	if len(views) > 0 {
 		view = views[0]
 	}
-	w, _ := c.Size()
+	// 键是两样东西：列数、列宽（跨过「一列的最小宽度」时才整块重排），以及
+	// 这一刻该画哪一档（留白 / 空态 / 卡片）。两个读都是跟踪读，所以拖动
+	// 窗口时列跟着换，首屏回包落地时网格整块从留白换成卡片。
+	// 键只放**离散的身份**：列数 + 画哪一档。列宽/可用宽会随窗口拖动每个
+	// 像素都变，把它们放进键就是「拖一下窗口整张列表重建、滚动回顶」。
+	// 宽度交给样式绑定（见 gridBody 的 cardW/avail）。
+	// 尺寸用构建时拿到的 Reader，不在键函数里调 ui.Current：测试或后台
+	// 回包直接写状态时，键函数会在没有窗口上下文的情况下重算。
+	size := ui.Current().Size()
+	ui.DynamicOn(func() gridKey {
+		w := size.Get().Width
+		return gridKey{
+			cols:  gridMetricsFor(w).cols,
+			state: a.gridStateOf(feed, view),
+		}
+	}, func(k gridKey) {
+		a.gridBody(view, feed, onMore, k)
+	})
+}
+
+// gridKey 是网格这一整块的身份。
+type gridKey struct {
+	cols  int
+	state gridState
+}
+
+// gridRow 是网格的一行：行号就是网格的列布局序号，items 是本行那几张卡。
+// footer 那一行是列表末尾的状态行（加载中 / 还有下一页 / 已显示最近 N 条），
+// total 只在 footer 行上有意义。
+type gridRow struct {
+	first  int
+	items  []Streamer
+	footer bool
+	total  int
+}
+
+// sameGridRows 报告两行卡片是不是同一份内容：行数一样，每行的每张卡都相等。
+//
+// 只用来挡住「同一份列表重复算一次」的重建，成本落在换代那一次上，不是
+// 每帧。
+func sameGridRows(x, y []gridRow) bool {
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i].first != y[i].first || x[i].footer != y[i].footer || x[i].total != y[i].total ||
+			len(x[i].items) != len(y[i].items) {
+			return false
+		}
+		for j := range x[i].items {
+			if x[i].items[j] != y[i].items[j] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// gridStateOf 决定这一档画什么。
+//
+// 两个读都发生在键函数里：列表换代、加载档位变化，键就重算，网格整块换
+// 一遍。feed 是传入的函数，读它不会自动订阅，所以这里显式带上列表代次。
+func (a *App) gridStateOf(feed func() []Streamer, view gridView) gridState {
+	_ = a.listVerNow()
+	if len(feed()) > 0 {
+		return gridRows
+	}
+	if a.feedStateNow().of(view.source).loading {
+		return gridBlank
+	}
+	return gridEmptyState
+}
+
+// gridPlatform 是这一层网格属于哪个平台：首页是顶栏那个 tab，订阅分区是
+// 当前 chip 上选中的那一家。空态的提示文案按它挑。
+func (a *App) gridPlatform(view gridView) string {
+	if view.source != gridSubs {
+		return a.getPlatform()
+	}
+	chips := a.subChips()
+	if a.getSubIndex() < 0 || a.getSubIndex() >= len(chips) {
+		return ""
+	}
+	return a.activeSub(chips[a.getSubIndex()]).PlatformID
+}
+
+// gridMetrics 是网格在某个窗口宽度下的列数与列宽。
+type gridMetrics struct {
+	cols  int
+	cardW float32
+	// avail 是正文可用宽（扣掉两侧留白和常驻滚动条）。页脚行照这个宽居中，
+	// 和升级前的一致；铺满整行会偏半个滚动条宽。
+	avail float32
+}
+
+// gridMetricsFor 是 grid-template-columns: repeat(auto-fill, minmax(220px, 1fr))
+// 那条公式的手算版：列数随可用宽度增减、每列等宽、内容区满宽。
+//
+// GridView 内部还叠了一层自己的取整，会少一列、右侧留白，所以算完之后按固定
+// 列数落下。
+func gridMetricsFor(winW float32) gridMetrics {
 	// 正文的左右 padding，再减掉常驻滚动条占的 10px：
 	// 列宽按可用宽度算，滚动条也不会压在最后一列上。
-	avail := w - 2*a.bodyPadX(c) - theme.ScrollbarW
+	avail := winW - 2*bodyPadXFor(winW) - theme.ScrollbarW
 	if avail < theme.CardMinWidth {
 		avail = theme.CardMinWidth
 	}
-
 	cols := int((avail + theme.GridGap) / (theme.CardMinWidth + theme.GridGap))
 	if cols < 1 {
 		cols = 1
 	}
-	cardW := (avail - theme.GridGap*float32(cols-1)) / float32(cols)
+	return gridMetrics{cols: cols, cardW: (avail - theme.GridGap*float32(cols-1)) / float32(cols), avail: avail}
+}
 
-	// 空列表不需要虚拟化。
-	//
-	// 正在取列表时**什么都不画**：切分区后屏幕上只剩页面底色，新数据到了直接
-	// 出现。以前这里画 12 张骨架卡（灰封面 + 灰头像 + 两条灰文字），那是同一块
-	// 区域里的第三种颜色——旧列表 → 骨架灰 → 新列表，多出来的那一次灰就是
-	// 用户报的「切换分区画面闪烁」。见 loadRooms 里那段注释。
-	if len(list) == 0 {
-		if view.loading {
-			ui.Box(c).Grow(1)
-			return
-		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			a.emptyGrid(c, view)
+// gridBody 按算好的列数画网格。
+func (a *App) gridBody(view gridView, feed func() []Streamer, onMore func(), k gridKey) {
+	switch k.state {
+	case gridBlank:
+		// 正在取列表时**什么都不画**：切分区后屏幕上只剩页面底色，新数据到了
+		// 直接出现。以前这里画 12 张骨架卡（灰封面 + 灰头像 + 两条灰文字），
+		// 那是同一块区域里的第三种颜色——旧列表 → 骨架灰 → 新列表，多出来的
+		// 那一次灰就是用户报的「切换分区画面闪烁」。见 loadRooms 里那段注释。
+		ui.Box().Style(s.Grow(1))
+		return
+	case gridEmptyState:
+		// 空列表不需要虚拟化。
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			a.emptyGrid(view, a.gridPlatform(view))
 		})
 		return
 	}
-
-	rows := (len(list) + cols - 1) / cols
-
-	// 行数 + 1：最后一行是页脚（「正在加载更多…」/「继续下滑加载更多」/「已显示最近 N 条」），
-	// 它跟着内容一起滚，位置在列表末尾。
-	// 触底补页交给 EndReached：它在用户真的滚到末尾附近时调用一次，
-	// 不像自己读 Visible 那样，换数据源的头一帧就被旧的可见范围触发。
-	if onMore != nil && a.LiveMode {
-		ls.NearEnd = 2
-		ls.EndReached = func(int) { onMore() }
+	cols := k.cols
+	cardW := func() float32 {
+		return gridMetricsFor(ui.Current().Size().Get().Width).cardW
 	}
-	ui.List(c, ls, rows+1, func(r int) {
-		if r == rows {
-			a.gridFooter(c, avail, len(list), view)
+	avail := func() float32 {
+		return gridMetricsFor(ui.Current().Size().Get().Width).avail
+	}
+
+	// rows 跟着内容列表换代：列表一变就重算一份「一行一个切片」，List 拿到
+	// 的是新行、元素本身留着，滚动位置按行身份重新对齐。
+	//
+	// 它必须是信号（Memo）而不是当场算好的切片：bindItems 收到 []T 时只
+	// set 一次，之后再变、列表也不会看第二眼。首页曾经就是这样空到底的——
+	// 首屏回包落地时网格早已建完，那一帧读到的是空列表。
+	rows := ui.NewMemoFunc(func() []gridRow {
+		_ = a.listVerNow()
+		src := feed()
+		out := make([]gridRow, 0, (len(src)+cols-1)/cols+1)
+		for i := 0; i < len(src); i += cols {
+			out = append(out, gridRow{first: i, items: src[i:min(len(src), i+cols)]})
+		}
+		// 最后一行是页脚：它跟着内容一起滚，位置在列表末尾（和升级前一致）。
+		out = append(out, gridRow{footer: true, total: len(src)})
+		return out
+	}, sameGridRows)
+
+	l := ui.List(rows, func(r gridRow) string {
+		if r.footer {
+			return "footer"
+		}
+		if len(r.items) == 0 {
+			return "empty"
+		}
+		return r.items[0].RoomID
+	}, func(r gridRow, _ ui.ListRow) {
+		if r.footer {
+			a.gridFooter(view, r.total, avail)
 			return
 		}
-		ui.Row(c).Gap(theme.GridGap).Children(func() {
-			for i := r * cols; i < min(len(list), (r+1)*cols); i++ {
-				i := i
-				st := list[i]
-				Card(c, st, cardW, a.isFollowed(st), func() {
+		ui.Row().Style(s.Gap(theme.GridGap)).Children(func() {
+			for _, st := range r.items {
+				CardLive(st, cardW, func() bool {
+					_ = a.getFollows()
+					return a.isFollowed(st)
+				}, func() {
 					a.openRoom(st)
 				}, func() {
 					a.toggleFollow(st)
 				}, func() {
 					a.watchAdd(st)
 				})
-
 			}
 			// 最后一行不足 cols 时补空位，卡片宽度才不会被拉宽
-			if r == rows-1 {
-				for i := len(list); i < (r+1)*cols; i++ {
-					ui.Box(c).Width(cardW)
-				}
+			for i := len(r.items); i < cols; i++ {
+				ui.Box().Style(s.Width(cardW))
 			}
 		})
-	}).Gap(theme.GridGap).Grow(1)
+	}).
+		Style(s.Gap(theme.GridGap)).Style(s.Grow(1))
 
-	// 内容铺不满一屏时列表没有可滚动范围，EndReached 永远不会来，下一页
-	// 就永远取不到。抖音一页 40 条在超大窗口里也可能刚好不够一屏，这跟
-	// 「用户滚到底」无关，是布局本身没有可滚的余量。
-	//
-	// AtEnd 读的是上一帧的布局，所以数据刚到的那一帧不会误判。onMore 自己
-	// 用 ListLoadingMore 去重：同一次事件重建的多帧里只会真正发起一次。
-	if onMore != nil && a.LiveMode && ls.AtEnd() && view.hasMore &&
-		!view.loadingMore && !view.loading && a.topUpAllowed() {
-		onMore()
-	}
-
-	first, last := ls.Visible()
-	// Visible 给的是**上一帧**的可见范围：关注列表从几百条刷回第一屏、或者
-	// 换了分区之后列表变短，last 会落在这帧的末尾之外。收回到最后一行；
-	// first 也落在外面时，下面的 last >= first 自己就挡住了。
-	if last >= len(list) {
-		last = len(list) - 1
-	}
-	if last >= first {
-		// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
-		// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
-		// 键里带首个可见房间：换分区后如果行数、可见范围恰好一样，
-		// 光靠几何会把新分区当成旧分区，跳过预取。
-		key := fmt.Sprintf("%s|%s|%d|%d|%d|%d", view.platform, list[first].RoomID, cols, first, last, len(list))
-		if key != a.gridPrefetchKey {
-			a.gridPrefetchKey = key
-			start := (last + 1) * cols
-			if start > len(list) {
-				start = len(list)
-			}
-			n := min(len(list), (last+3)*cols)
-			covers := make([]string, 0, n-start)
-			avatars := make([]string, 0, n-start)
-			for i := start; i < n; i++ {
-				covers = append(covers, list[i].CoverURL)
-				avatars = append(avatars, list[i].AvatarURL)
-			}
-			images.Preload(covers...)
-			images.Preload(avatars...)
+	// 换平台 / 换分区是一次内容换代：回到顶部（升级前换一套行就把
+	// ListState{} 清空）。行身份换了 List 会按身份对齐，但不保证把滚动
+	// 位置归零，所以用代次信号显式滚一次；补页只改数据、不换代次，不动。
+	ui.Watch(func() int {
+		if view.source == gridSubs {
+			return a.getFollowsSeq()
 		}
+		return a.getNavSeq()
+	}, func(_, _ int) { l.ScrollTo(0, s.Start) })
+
+	// 触底补页交给 EndReached：它在用户真的滚到末尾附近时调用一次，
+	// 不像自己读 Visible 那样，换数据源的头一帧就被旧的可见范围触发。
+	if onMore != nil && a.LiveMode {
+		l.NearEnd(2).EndReached(func(int) { onMore() })
 	}
 
+	// 1.0 的列表是元素，不再是外面持有的一份状态：每帧问它要可见范围与
+	// 到底没有，比读一个已经删掉的 ListState 字段更直接。
+	ui.OnFrame(func(ui.Frame) bool {
+		// 加载档位每帧从信号现算：它随时在变（补页开始、补页结束、上游
+		// 到底了），不能在建视图那一帧读成三个 bool 冻住。
+		st := a.feedStateNow().of(view.source)
+		if onMore != nil && a.LiveMode && l.AtEnd() && st.hasMore &&
+			!st.loadingMore && !st.loading && a.topUpAllowed() {
+			onMore()
+		}
+		cur := rows.Peek()
+		first, last := l.Visible()
+		if last >= len(cur) {
+			last = len(cur) - 1
+		}
+		// first 可能落在页脚行上（items 为空）——那一行没有房间号可做键。
+		if last >= first && first >= 0 && first < len(cur) && len(cur[first].items) > 0 {
+			// 预取下面两行的图：滚到那一行时已经落在磁盘上，不会滑一屏空一屏。
+			// 只在可见范围变化时做一次——每帧调 Preload 虽不发请求，但没必要。
+			key := fmt.Sprintf("%d|%d|%d|%d|%s", cols, first, last, len(cur), cur[first].items[0].RoomID)
+			if key != a.gridPrefetchKey {
+				a.gridPrefetchKey = key
+				covers := make([]string, 0, 2*cols)
+				avatars := make([]string, 0, 2*cols)
+				for r := last + 1; r <= last+2 && r < len(cur); r++ {
+					for _, room := range cur[r].items {
+						covers = append(covers, room.CoverURL)
+						avatars = append(avatars, room.AvatarURL)
+					}
+				}
+				images.Preload(covers...)
+				images.Preload(avatars...)
+			}
+		}
+		return true
+	})
+}
+
+// gridFooterKey 是页脚这一行身份的摘要：在补页 / 还有下一页 / 到底了。
+type gridFooterKey struct {
+	loadingMore bool
+	hasMore     bool
+	total       int
+}
+
+// gridFooter 是列表末尾那行状态：加载中 / 还有下一页 / 已显示最近 N 条。
+//
+// 这一行跟着内容一起滚（和升级前一样是列表的最后一行的位置）。三态里
+// loadingMore / hasMore 会在同一份列表上变，所以整行按 feedState 现算换代。
+func (a *App) gridFooter(view gridView, n int, avail func() float32) {
+	ui.DynamicOn(func() gridFooterKey {
+		st := a.feedStateNow().of(view.source)
+		return gridFooterKey{loadingMore: st.loadingMore, hasMore: st.hasMore, total: n}
+	}, func(k gridFooterKey) {
+		ui.Row().Style(s.Width(avail)).Style(s.Height(52)).Style(s.Padding(4, 0, 18, 0)).Style(s.Align(s.Center), s.Justify(s.Center)).
+			Children(func() {
+				switch {
+				case k.loadingMore:
+					ui.Row().Style(s.Gap(8)).Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						spinner(14)
+						ui.Text("正在加载更多…").Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextSecondary))
+					})
+				case k.hasMore:
+					ui.Text("继续下滑加载更多").Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
+				default:
+					ui.Text(fmt.Sprintf("已显示最近 %d 条", k.total)).Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
+				}
+			})
+	})
 }
 
 // emptyGrid 是列表的空态：标题 + 提示 + 按钮。文案里的平台和按钮动作
 // 都跟着调用方的分区走，订阅分区不提供只属于首页的「查看全部分区」。
-func (a *App) emptyGrid(c *ui.Context, view gridView) {
+func (a *App) emptyGrid(view gridView, platform string) {
 	hint := "换个分区看看，或者稍后重试。"
 	if a.LiveMode {
-		if _, ok := live.ProviderFor(live.Platform(view.platform)); !ok {
+		if _, ok := live.ProviderFor(live.Platform(platform)); !ok {
 			hint = "该平台暂未接入真实数据。"
 		}
 	}
-	ui.Column(c).Padding(88, 16, 88, 16).Gap(8).Center().Children(func() {
-		ui.Text(c, "这里还没有直播间").FontSize(theme.TextMD).FontWeight(600).
-			TextColor(theme.TextSecondary)
-		ui.Text(c, hint).FontSize(theme.TextSM).
-			TextColor(theme.TextTertiary)
-		ui.Row(c).Gap(10).Padding(10, 0, 0, 0).Children(func() {
+	ui.Column().Style(s.Padding(88, 16, 88, 16)).Style(s.Gap(8)).Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text("这里还没有直播间").Style(s.FontSize(theme.TextMD)).Style(s.FontWeight(600)).Style(s.TextColor(theme.TextSecondary))
+		ui.Text(hint).Style(s.FontSize(theme.TextSM)).Style(s.TextColor(theme.TextTertiary))
+		ui.Row().Style(s.Gap(10)).Style(s.Padding(10, 0, 0, 0)).Children(func() {
 			if view.allCategories {
 				// 品牌色底走 hoverSurfaceRest：先 Background(Accent) 再
 				// Background(hoverSurface(...)) 会把常态抹成透明，
 				// 这颗主按钮就只剩一行深色字浮在背景上。
-				t := c.Theme()
-				clear := ui.Row(c).Height(34).Padding(0, 16, 0, 16).Gap(6).
-					Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
+				clear := ui.Row().
+					Style(s.Height(34), s.Padding(0, 16, 0, 16), s.Gap(6), s.Radius(theme.RadiusFull),
+						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+						s.BorderWidth(1)).
+					Style(s.Dynamic(func() s.Attr {
+						// 配色令牌走主题本身：style.Palette.Accent 在窗口主题下不是
+						// 我们这套强调色（按钮会画成灰的）。
+						accent := colorNow(theme.Accent)
+						return s.Of(
+							s.Background(accent), s.BorderColor(accent),
+							s.Hover(s.Background(colorNow(theme.AccentHover)), s.BorderColor(colorNow(theme.AccentHover))),
+						)
+					}), inkFade()).
 					Label("查看全部分区")
-				cbg := t.Accent
-				if clear.Pressed() {
-					cbg = t.AccentPressed
-				} else if clear.Hovered() {
-					cbg = t.AccentHover
-				}
-				clear.Background(cbg).Border(1, cbg)
-				if clear.Clicked() {
-					// 换到「全部」是换了一份列表：必须重新取。
-					a.reloadRooms()
-				}
+				// 换到「全部」是换了一份列表：必须重新取。
+				clear.OnClick(a.reloadRooms)
+				clear.Group()
 				clear.Children(func() {
-					ui.Text(c, "查看全部分区").FontSize(theme.TextSM).FontWeight(600).
-						TextColor(theme.AccentText)
+					// 按下底色和边框一起换：往外扩 1px 正好把父控件的描边也盖住，
+					// 圆角与父控件相同；放在内容之前垫在字下面。
+					ui.Box().Style(s.Position(s.Absolute), s.Left(-1), s.Top(-1), s.Right(-1), s.Bottom(-1),
+						s.Radius(theme.RadiusFull), s.Dynamic(func() s.Attr {
+							active := colorNow(theme.AccentActive)
+							return s.Of(s.Background(s.Transparent),
+								s.GroupPressed(s.Background(active), s.BorderWidth(1), s.BorderColor(active)))
+						})).PassThrough(true)
+					ui.Text("查看全部分区").Style(s.FontSize(theme.TextSM)).Style(s.FontWeight(600)).Style(s.TextColor(theme.AccentText))
 				})
 			}
 
-			rt := c.Theme()
-			retry := ui.Row(c).Height(34).Padding(0, 16, 0, 16).Gap(6).
-				Radius(theme.RadiusFull).Center().Cursor(ui.CursorPointer).
-				Label("重试").Border(1, rt.Border)
-			sbg := rt.Background.Mix(rt.Text, .08)
-			if retry.Pressed() {
-				sbg = rt.Background.Mix(rt.Text, .18)
-			} else if retry.Hovered() {
-				sbg = rt.Background.Mix(rt.Text, .12)
+			retry := ui.Row().
+				Style(s.Height(34), s.Padding(0, 16, 0, 16), s.Gap(6), s.Radius(theme.RadiusFull),
+					s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
+				Style(s.Dynamic(func() s.Attr {
+					bg := colorNow(theme.BgPrimary)
+					ink := colorNow(theme.TextPrimary)
+					return s.Of(
+						s.Background(bg.Mix(ink, .08)),
+						s.Hover(s.Background(bg.Mix(ink, .12))),
+					)
+				})).
+				Style(inkFade()).
+				Label("重试")
+			if view.retry != nil {
+				retry.OnClick(view.retry)
 			}
-			retry.Background(sbg)
-			if retry.Clicked() && view.retry != nil {
-				view.retry()
-			}
+			retry.Group()
 			retry.Children(func() {
-				ui.Text(c, "重新加载").FontSize(theme.TextSM).FontWeight(600).
-					TextColor(theme.TextSecondary)
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+					s.Radius(theme.RadiusFull), s.Background(s.Transparent),
+					s.Dynamic(func() s.Attr {
+						bg := colorNow(theme.BgPrimary)
+						ink := colorNow(theme.TextPrimary)
+						return s.GroupPressed(s.Background(bg.Mix(ink, .18)))
+					})).PassThrough(true)
+				ui.Text("重新加载").Style(s.FontSize(theme.TextSM), s.FontWeight(600), s.TextColor(theme.TextSecondary))
 			})
 		})
 	})
-}
-
-// gridFooter 是列表底部那行状态：加载中 / 已显示最近 N 条。
-func (a *App) gridFooter(c *ui.Context, avail float32, n int, view gridView) {
-	ui.Row(c).Width(avail).Height(52).Padding(4, 0, 18, 0).Center().
-		Children(func() {
-			// 页脚的三态：加载中 / 还有下一页 / 到底了
-			switch {
-			case view.loadingMore:
-				ui.Row(c).Gap(8).Center().Children(func() {
-					spinner(c, 14)
-					ui.Text(c, "正在加载更多…").FontSize(theme.TextSM).
-						TextColor(theme.TextSecondary)
-				})
-			case view.hasMore:
-				ui.Text(c, "继续下滑加载更多").FontSize(theme.TextXS).
-					LetterSpacing(0.02).TextColor(theme.TextTertiary)
-			default:
-				ui.Text(c, fmt.Sprintf("已显示最近 %d 条", n)).FontSize(theme.TextXS).
-					LetterSpacing(0.02).TextColor(theme.TextTertiary)
-			}
-		})
 }
 
 // ============================================================ 顶栏
@@ -1215,34 +1396,39 @@ func (m navbarMetrics) rightReserve(tools int) float32 {
 }
 
 // Navbar 是顶栏。
-func (a *App) Navbar(c *ui.Context) {
-	w, _ := c.Size()
-	m := navbarMetricsFor(w)
-	bar := ui.Row(c).Height(theme.NavbarHeight).Padding(0, m.pad, 0, m.pad).Gap(m.gap).
-		AlignItems(ui.Center).Background(theme.BgPrimary)
+func (a *App) Navbar() {
+	// 顶栏几何只有三档：跨过断点时整条重排，平时不动。
+	ui.DynamicOn(func() navbarMetrics {
+		return navbarMetricsFor(ui.Current().Size().Get().Width)
+	}, func(m navbarMetrics) {
+		a.navbarBody(m)
+	})
+}
+
+// navbarBody 按算好的几何画顶栏。
+func (a *App) navbarBody(m navbarMetrics) {
+	bar := ui.Row().Style(s.Height(theme.NavbarHeight)).Style(s.Padding(0, m.pad, 0, m.pad)).Style(s.Gap(m.gap)).Style(s.Align(s.Center)).Style(s.Background(theme.BgPrimary))
 	// frameless 窗口靠这里拖动；双击空白处最大化
 	bar.DragWindow()
 
 	bar.Children(func() {
-		a.platformTabs(c)
+		a.platformTabs(m.tabW)
 
-		ui.Box(c).Grow(1) // 中间弹性空白
+		ui.Box().Style(s.Grow(1)) // 中间弹性空白
 
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Gap(10)).Style(s.Align(s.Center)).Children(func() {
 			// 工具组：搜索、同步、配色三颗按钮在同一个胶囊里；
 			// 值得搜索的只有某个平台的直播列表：关注页没有平台上下文，
 			// 它自带页内搜索，那里不摆搜索按钮。
-			ui.Row(c).Gap(4).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
-				Background(theme.SurfaceChrome).Children(func() {
-				if a.searchAvailable() {
-					a.searchButton(c)
-				} else {
-					// 按钮不在屏幕上时把浮层一起收掉：不然从搜索浮层跳去
-					// 「关注」，回来时浮层会自己弹出来。
-					a.SearchOpen = false
-				}
-				a.iconButton(c, iconMonitorSmartphone, "数据同步", a.openSyncPanel)
-				a.paletteButton(c)
+			ui.Row().Style(s.Gap(4)).Style(s.Padding(3, 3, 3, 3)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.SurfaceChrome)).Children(func() {
+				// 顶栏只建一次，不再每帧重来：这两颗按钮的有无跟着 activeTab 信号换代。关注页没有平台上下文，那里不摆搜索和账号入口。
+				// 还开着的浮层由 tickShell 在切到关注页时收掉，不然按钮撤了
+				// 浮层还挂着，回来又自己弹出来。
+				ui.Show(func() bool { return a.activeTab() != "follows" }, func() {
+					a.searchButton()
+				})
+				a.iconButton(iconMonitorSmartphone, "数据同步", a.openSyncPanel)
+				a.paletteButton()
 				// 登录头像和上面三颗在同一个胶囊里：顶栏右侧本来就是一组
 				// 工具，单独拎出去会多出一层视觉噪音。
 				//
@@ -1251,14 +1437,12 @@ func (a *App) Navbar(c *ui.Context) {
 				// 一家的头像，等于暗示这里的操作以那家身份进行——用户点开
 				// 还会看到另一家的二维码，前后对不上。登录入口回到对应平台
 				// 的 tab 再点。
-				if a.authAvailable() {
-					a.authButton(c)
-				} else {
-					a.closeAuthPanel()
-				}
+				ui.Show(func() bool { return a.activeTab() != "follows" }, func() {
+					a.authButton()
+				})
 			})
 
-			a.windowControls(c)
+			a.windowControls(m.captionW)
 		})
 	})
 }
@@ -1296,8 +1480,144 @@ func (a *App) flushToasts(c *ui.Context) {
 	q := a.toastQueue
 	a.toastQueue = nil
 	for _, t := range q {
-		c.AddToast(t)
+		id := t.ID
+		if id != "" {
+			if a.toastHover == nil {
+				a.toastHover = map[string]*ui.Signal[bool]{}
+			}
+			if _, ok := a.toastHover[id]; !ok {
+				a.toastHover[id] = ui.NewSignal(false)
+			}
+			if !slices.Contains(a.toastOrder, id) {
+				a.toastOrder = append(a.toastOrder, id)
+				a.bumpToastOrder()
+			}
+		}
+		prev := t.OnClose
+		var added string
+		t.OnClose = func() {
+			if prev != nil {
+				prev()
+			}
+			a.removeToastRecord(added)
+		}
+		added = c.AddToast(t)
 	}
+}
+
+// toastShownMax 是和 MyGo 通知管理器一样的最多同时显示条数（显示最新的）。
+const toastShownMax = 3
+
+// ensureToastOrderSig 是通知栈顺序/成员变化的信号。
+func (a *App) ensureToastOrderSig() *ui.Signal[int64] {
+	if a.toastOrderSig == nil {
+		a.toastOrderSig = ui.NewSignal(int64(0))
+	}
+	return a.toastOrderSig
+}
+
+func (a *App) bumpToastOrder() {
+	a.ensureToastOrderSig().Update(func(v int64) int64 { return v + 1 })
+}
+
+// removeToastRecord 在一条通知关闭时把它从通知栈记录里拿掉。
+func (a *App) removeToastRecord(id string) {
+	if id == "" {
+		return
+	}
+	i := slices.Index(a.toastOrder, id)
+	if i < 0 {
+		return
+	}
+	a.toastOrder = slices.Delete(slices.Clone(a.toastOrder), i, i+1)
+	delete(a.toastSizes, id)
+	delete(a.toastHover, id)
+	a.bumpToastOrder()
+}
+
+// toastShownIDs 是当前显示在栈里的通知 ID（最旧到最新，最多三条）。
+func (a *App) toastShownIDs() []string {
+	if len(a.toastOrder) <= toastShownMax {
+		return a.toastOrder
+	}
+	return a.toastOrder[len(a.toastOrder)-toastShownMax:]
+}
+
+// toastShownTracked 是给样式绑定用的版本：先订阅顺序信号。
+func (a *App) toastShownTracked() []string {
+	a.ensureToastOrderSig().Get()
+	return a.toastShownIDs()
+}
+
+// toastHeight 读一条通知的实测高度（订阅它的尺寸信号）。
+func (a *App) toastHeight(id string) float32 {
+	if r := a.toastSizes[id]; r != nil {
+		return r.Get().Height
+	}
+	return 0
+}
+
+// toastExpanded 报告通知栈此刻是不是展开的：指针压在任意一条上，或者
+// 焦点在栈里（和升级前 stack.Hovered() || stack.FocusWithin() 同一判据）。
+func (a *App) toastExpanded(viewport ui.Element) bool {
+	if viewport.FocusWithin() {
+		return true
+	}
+	for _, id := range a.toastShownTracked() {
+		if sig := a.toastHover[id]; sig != nil && sig.Get() {
+			return true
+		}
+	}
+	return false
+}
+
+// toastDepth 是这条在栈里的深度：最新为 0，往前一层加一。
+func (a *App) toastDepth(id string) int {
+	ids := a.toastShownTracked()
+	for i := len(ids) - 1; i >= 0; i-- {
+		if ids[i] == id {
+			return len(ids) - 1 - i
+		}
+	}
+	return 0
+}
+
+// toastOffset 是展开时这条相对栈底（最新一条的底边）的向上偏移：
+// 它后面每一条的高度加间距。
+func (a *App) toastOffset(id string, gap float32) float32 {
+	ids := a.toastShownTracked()
+	idx := -1
+	for i := len(ids) - 1; i >= 0; i-- {
+		if ids[i] == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return 0
+	}
+	var off float32
+	for _, newer := range ids[idx+1:] {
+		off += a.toastHeight(newer) + gap
+	}
+	return off
+}
+
+// toastStackHeight 是通知栈此刻的高度：收起时只露最新一条加每条 14 的
+// 层间露出；展开时是所有条叠起来的高度。
+func (a *App) toastStackHeight(viewport ui.Element, gap, peek float32) float32 {
+	ids := a.toastShownTracked()
+	if len(ids) == 0 {
+		return 0
+	}
+	if a.toastExpanded(viewport) {
+		var h float32
+		for _, id := range ids {
+			h += a.toastHeight(id)
+		}
+		return h + gap*float32(len(ids)-1)
+	}
+	return a.toastHeight(ids[len(ids)-1]) + peek*float32(len(ids)-1)
 }
 
 // toast 的三种色调。
@@ -1318,97 +1638,141 @@ func toastIcon(tone string) *ui.SVG {
 	return iconInfo
 }
 
-// toastIconColor 是图标颜色，用主题的状态色。
-func toastIconColor(c *ui.Context, tone string) ui.Color {
+// toastIconColor 是图标颜色，用主题的状态色。返回 theme 令牌，配色变了
+// 当场跟随。
+func toastIconColor(tone string) s.Color {
 	switch tone {
 	case toastSuccess:
-		return c.Theme().Success
+		return s.Palette.Success
 	case toastError:
-		return c.Theme().Danger
+		return s.Palette.Danger
 	}
-	return c.Theme().Accent
+	if p := theme.CurrentPeek(); p != nil {
+		return p.Accent
+	}
+	return s.Palette.Accent
 }
 
 // toastViewport 画窗口角上的通知栈。
 //
-// 玻璃底、18 圆角、12/8/12/16 内距、1px 描边与 16 模糊投影；新通知在最前，
-// 旧的往后缩一点、每层露出 14px，指针停在栈上时展开。MyGo 管队列、计时、
-// 悬停暂停、读屏播报与 Esc 关闭；这里只负责长相和进出场。
-func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toast) {
-	t := c.Theme()
-	width, _ := c.Size()
-	margin := t.Space(4)
-	gap, peek := t.Space(2), t.Space(3.5)
-	padY := t.Space(3)
-	spring := ui.Snappy
-	motion := ui.ElementTransition{Animation: &spring, Size: true,
-		Enter: &ui.Motion{Y: t.Space(16)}, Exit: &ui.Motion{Scale: .96}}
-	viewport.Padding(margin, margin, margin+18, margin).AlignItems(ui.End)
-	stack := ui.Box(c).Key("alive.toasts").Width(min(max(0, width-2*margin), t.Space(90)))
-	expanded := stack.Hovered() || stack.FocusWithin()
-	n := len(toasts)
-	roots := make([]ui.Element, n)
-	heights := make([]float32, n)
-	stack.Children(func() {
-		for i, toast := range toasts {
-			parts := ui.ToastBase(c, toast)
-			roots[i] = parts.Root.Absolute().Left(0).Right(0).Clip().
-				Padding(padY, t.Space(2), padY, t.Space(4)).Radius(t.Radius*1.5).
-				Material(glass.Glass{Tint: t.Background.Alpha(.92)}).TextColor(t.Text).
-				Border(1, t.Border).Shadow(0, t.Space(1), t.Space(4), 0, ui.RGBA(0, 0, 0, .14)).
-				Transition(motion).TransformOrigin(.5, 0).Bottom(0)
-			fade := float32(0)
-			if i < n-1 && !expanded {
-				fade = 1
+// 玻璃底、18 圆角、12/8/12/16 内距、1px 描边与 16 模糊投影；队列、计时、
+// 悬停暂停、读屏播报与 Esc 关闭都归 MyGo；这里只负责长相和进出场。
+//
+// 叠成一副牌：最新一条在最前，旧的往后缩 5%、向上错开 14，内容淡出只露
+// 一层边；指针停在栈上或焦点进栈时全部摊开、每条露全。MyGo 的
+// ToastViewportBase 只把每条的内容交给回调、不给序号，所以层数、实测
+// 高度与悬停态由 App 上的 toastOrder/toastSizes/toastHover 投影成信号，
+// 每条通知的样式绑定它们。
+func (a *App) toastViewport() {
+	var viewportEl ui.Element
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		viewportEl = viewport
+		t := ui.Untrack(ui.Current().Theme)
+		margin := t.Space(4)
+		width := ui.Current().Size()
+		gap, peek := t.Space(2), t.Space(3.5)
+		// 视口必须自己站在窗口右下角，不能让那一层铺满整窗。
+		//
+		// toastViewport 推的层是 layerFill | layerTop：根盒铺满窗口、压在
+		// 一切之上。以前只给 Column 加 padding，它就被撑成整窗大小——而
+		// 它带着 OnHover（指针压在上面时暂停计时）。命中链只取指针下最上
+		// 层的那一枚，于是整条顶栏、整个首页的第一次点击都先落在它身上：
+		// tab 点不动、悬停底也不出来。位置一收，占的只有 toast 那一小块。
+		//
+		// 视口本身就是那叠牌：宽度跟窗口走，高度跟当前收起/展开状态和
+		// 每条实测高度走，这样悬停命中区正好是看得见的那一块。
+		viewport.Style(s.Position(s.Absolute), s.Right(margin), s.Bottom(margin+18), s.Align(s.End))
+		viewport.Style(s.Width(func() s.Length {
+			return s.Px(min(max(0, width.Get().Width-2*margin), t.Space(90)))
+		}))
+		viewport.Style(s.Height(func() s.Length {
+			return s.Px(a.toastStackHeight(viewport, gap, peek))
+		}))
+	}, func(parts ui.ToastParts) {
+		t := ui.Untrack(ui.Current().Theme)
+		padY := t.Space(3)
+		gap, peek := t.Space(2), t.Space(3.5)
+		id := parts.ID
+		if a.toastHover == nil {
+			a.toastHover = map[string]*ui.Signal[bool]{}
+		}
+		hoverSig := a.toastHover[id]
+		if hoverSig == nil {
+			hoverSig = ui.NewSignal(false)
+			a.toastHover[id] = hoverSig
+		}
+		// 高度要等布局跑完才有：先订一条尺寸信号，收到后栈自己重排。
+		if a.toastSizes == nil {
+			a.toastSizes = map[string]ui.Reader[ui.Size]{}
+		}
+		a.toastSizes[id] = parts.Root.Size()
+		parts.Root.OnHover(func(in bool) { hoverSig.Set(in) })
+
+		parts.Root.
+			Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
+				s.Overflow(s.Clip),
+				s.Padding(padY, t.Space(2), padY, t.Space(4)), s.Radius(t.Radius*1.5),
+				s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				s.Shadow(s.BoxShadow{Y: t.Space(1), Blur: t.Space(4), Color: s.RGBA(0, 0, 0, .14)}),
+				s.Origin(0.5, 0),
+				// 进场从下方 16 滑入、退场缩到 96%，与升级前的 Motion 一致。
+				// 1.0 的 Enter 不隐含透明度，要淡入得自己写 Opacity(0)。
+				s.Enter(s.Opacity(0), s.Pose(s.Transform{Y: t.Space(16)})),
+				s.Exit(s.Pose(s.Transform{Scale: .96})),
+				ui.Animate(&ui.Transition{Animation: ui.Snappy, Colors: true, Size: true, Opacity: true, Pose: true})).
+			Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)})
+		parts.Root.Style(s.Dynamic(func() s.Attr {
+			depth := a.toastDepth(id)
+			expanded := a.toastExpanded(viewportEl)
+			if depth > 0 && !expanded {
+				return s.Pose(s.Transform{
+					Y: -peek * float32(depth), Scale: 1 - .05*float32(depth),
+					OriginX: s.Frac(0.5), OriginY: s.Frac(0),
+				})
 			}
-			roots[i].Children(func() {
-				content := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Space(3)).
-					AnimatePose(ui.Pose{Fade: fade}, spring)
-				content.Children(func() {
-					ui.Icon(c, toastIcon(toast.Type)).Size(t.Rem(1.125), t.Rem(1.125)).Shrink(0).
-						TextColor(toastIconColor(c, toast.Type)).Role(ui.RoleNone)
-					ui.Text(c, toast.Title).FontWeight(500).Grow(1).SingleLine()
-					if toast.Action != "" {
-						act := ui.ButtonBase(c).Padding(t.Space(1.5), t.Space(3.5)).
-							Radius(t.Radius).Background(t.Background.Mix(t.Text, .08)).
-							TextColor(t.Text).Border(1, t.Border).Label(toast.Action).Shrink(0)
-						act.Children(func() { ui.Text(c, toast.Action).SingleLine() })
+			return s.Pose(s.Transform{Y: -a.toastOffset(id, gap), OriginX: s.Frac(0.5), OriginY: s.Frac(0)})
+		}))
+		parts.Root.Children(func() {
+			// 升级前压在下面的通知带着位移变换，内容走缓存层（灰度抗锯齿）；
+			// 最前那条没有变换，直接画（ClearType）。1.0 的平移动画不再关闭
+			// 次像素渲染，这里按是否前排切换缓存层，让两种字形和升级前一致。
+			ui.DynamicOn(func() bool { return a.toastDepth(id) > 0 }, func(back bool) {
+				row := ui.Row()
+				if back {
+					row = row.Cache()
+				}
+				row.Style(s.Align(s.Center), s.Gap(t.Space(3)))
+				row.Style(s.Dynamic(func() s.Attr {
+					if a.toastDepth(id) > 0 && !a.toastExpanded(viewportEl) {
+						return s.Opacity(0)
+					}
+					return s.Opacity(1)
+				}), ui.Animate(&ui.Transition{Animation: ui.Snappy, Opacity: true}))
+				row.Children(func() {
+					ui.Icon(toastIcon(parts.Type)).
+						Style(s.Width(t.Rem(1.125)), s.Height(t.Rem(1.125)), s.Shrink(0)).
+						Style(s.TextColor(toastIconColor(parts.Type))).
+						Role(ui.RoleNone)
+					ui.Text(parts.Title).Style(s.FontWeight(500), s.Grow(1), s.SingleLine(true))
+					if parts.Action != "" {
+						act := parts.ActionButton().
+							Style(s.Padding(t.Space(1.5), t.Space(3.5)), s.Shrink(0), s.Radius(t.Radius),
+								s.Background(func() s.Color { return colorNow(theme.BgPrimary).Mix(colorNow(theme.TextPrimary), .08) }),
+								s.TextColor(s.Palette.Text),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+						act.Children(func() { ui.Text(parts.Action).Style(s.SingleLine(true)) })
 					}
 					size := t.Space(6)
-					close := ui.ButtonBase(c).Label("关闭").Size(size, size).Padding(0).Shrink(0).
-						TextColor(t.TextMuted)
+					close := parts.CloseButton().
+						Label("关闭").
+						Style(s.Width(size), s.Height(size), s.Padding(0), s.Shrink(0), s.TextColor(s.Palette.TextMuted))
 					close.Children(func() {
-						ui.Icon(c, iconX).Size(t.Rem(.875), t.Rem(.875))
+						ui.Icon(iconX).Style(s.Width(t.Rem(.875)), s.Height(t.Rem(.875)))
 					})
 				})
-				if h := content.LayoutBounds().H; h > 0 {
-					heights[i] = h + 2*padY + 2
-				}
 			})
-		}
+		})
 	})
-	var front float32
-	for i := n - 1; i >= 0 && front == 0; i-- {
-		front = heights[i]
-	}
-	stackHeight := front + peek*float32(max(0, n-1))
-	var offset float32
-	for i := n - 1; i >= 0; i-- {
-		depth := float32(n - 1 - i)
-		pose := ui.Pose{Y: -offset}
-		offset += heights[i] + gap
-		if depth > 0 && !expanded {
-			pose = ui.Pose{Y: -peek * depth, Scale: 1 - .05*depth}
-			if front > 0 {
-				roots[i].Height(front)
-			}
-		}
-		roots[i].AnimatePose(pose, spring)
-	}
-	if expanded {
-		stackHeight = max(0, offset-gap)
-	}
-	stack.Height(stackHeight)
 }
 
 // activeTab 返回顶栏该高亮的 tab。
@@ -1417,10 +1781,10 @@ func (a *App) toastViewport(c *ui.Context, viewport ui.Element, toasts []ui.Toas
 // 其余按当前平台。
 func (a *App) activeTab() string {
 	// 挂起的切换先占住高亮：点了就要有回应，内容等就绪再换。
-	if a.pendingSwitch != "" {
-		return a.pendingSwitch
+	if a.getPendingSwitch() != "" {
+		return a.getPendingSwitch()
 	}
-	switch a.Router.Path() {
+	switch a.trackedRoute() {
 	case routeFollows:
 		return "follows"
 	case routePlayer:
@@ -1429,7 +1793,7 @@ func (a *App) activeTab() string {
 		// 别家主播、或者从搜索里跳进来时，高亮就留在上一家。
 		return a.viewPlatform()
 	}
-	return a.Platform
+	return a.getPlatform()
 }
 
 // tabName 是 tab 在无障碍树里的名字。
@@ -1442,9 +1806,10 @@ func tabName(id string) string {
 }
 
 // switchTab 处理 tab 点击。
-func (a *App) switchTab(c *ui.Context, id string) {
+func (a *App) switchTab(id string) {
+	c := ui.Current()
 	if id == "follows" {
-		a.pendingSwitch = ""
+		a.setPendingSwitch("")
 		if a.Router.Path() == routeFollows {
 			return
 		}
@@ -1452,13 +1817,13 @@ func (a *App) switchTab(c *ui.Context, id string) {
 		a.pushPage(routeFollows)
 		return
 	}
-	if id == a.Platform {
+	if id == a.getPlatform() {
 		// 平台没换，但页面可能在别处：从关注 / 播放页点回当前平台的
 		// tab，要回首页。平台本身没换，所以内容不播换向。
 		if a.Router.Path() == routeHome {
 			return
 		}
-		a.pendingSwitch = ""
+		a.setPendingSwitch("")
 		a.markDirty()
 		a.pushPage(routeHome)
 		return
@@ -1470,10 +1835,11 @@ func (a *App) switchTab(c *ui.Context, id string) {
 	// 目标平台的首屏还没到位：先挂起，界面保持原样，由 tickPlatformSwitch
 	// 在就绪（或等够）时收尾。等待期间不摆任何中间态，用户看到的就是
 	// 上一家的完整画面，直到下一家的完整画面接上。
-	a.pendingSwitch = id
+	a.setPendingSwitch(id)
 	a.pendingTries = 0
 	// 用计时器问下一次，不跨帧比时间戳：问够 platformSwitchTries 次就不再等。
-	c.After(platformSwitchPoll)
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(platformSwitchPoll, func() {})
 }
 
 // 切平台等目标平台首屏就绪：每 platformSwitchPoll 问一次，问够
@@ -1491,7 +1857,7 @@ const (
 // 代价是只要有一张封面还在路上，点击之后界面就要静止整整 700ms——
 // 滑块已经滑到目标，内容一动不动，这就是「切平台要一秒」的来源。
 func (a *App) platformSwitchReady(id string) bool {
-	if id == a.Platform {
+	if id == a.getPlatform() {
 		return true
 	}
 	groups := a.GroupsByPlatform[id]
@@ -1505,34 +1871,39 @@ func (a *App) platformSwitchReady(id string) bool {
 }
 
 // tickPlatformSwitch 在挂起的切换就绪（或问够了）时真正切过去。
-func (a *App) tickPlatformSwitch(c *ui.Context) {
-	if a.pendingSwitch == "" {
+func (a *App) tickPlatformSwitch() {
+	c := ui.Current()
+	if a.getPendingSwitch() == "" {
 		return
 	}
-	id := a.pendingSwitch
+	id := a.getPendingSwitch()
 	if a.platformSwitchReady(id) || a.pendingTries >= platformSwitchTries {
-		a.pendingSwitch = ""
+		a.setPendingSwitch("")
 		a.commitPlatformSwitch(id)
 		return
 	}
 	a.pendingTries++
-	c.After(platformSwitchPoll)
+	// 1.0 的 After 要回调：空回调只为把下一帧排到点上。
+	c.After(platformSwitchPoll, func() {})
 }
 
 // commitPlatformSwitch 执行真正的切换：换数据源、换显存、换路由。
 func (a *App) commitPlatformSwitch(id string) {
-	a.navFlip(&a.navSeq)
-	a.Platform = id
+	a.navFlip(a.ensureNavSeq())
+	a.setPlatform(id)
 	a.markDirty()
 	// 账号是分平台的，头像浮层里的内容会跟着换人；换 tab 就关掉，
 	// 别让上一家的二维码和昵称留在屏幕上。
-	a.AuthOpen = false
+	a.setAuthOpen(false)
 	// 图片不再由应用按平台清缓存：netimage 自己按内存/磁盘上限淘汰，
 	// 新平台的首屏图由 prefetchFirstPage 下到磁盘。
 	// 切平台清空搜索，上一个平台的结果不能留在浮层里。
 	// 代次 +1 让还在路上的那次请求作废。
-	a.SearchQuery, a.SearchResults, a.SearchErr, a.SearchLoading = "", nil, "", false
-	a.SearchHit = 0
+	a.setSearchResults(nil)
+	a.setSearchErr("")
+	a.setSearchLoading(false)
+	a.setSearchQuery("")
+	a.setSearchHit(0)
 	a.searchSeq.Add(1)
 	a.pushPage(routeHome)
 	a.onPlatformChanged()
@@ -1544,10 +1915,20 @@ func (a *App) commitPlatformSwitch(id string) {
 // 而不是给选中的 tab 换底色——切换时是「光块移动」，不是「色块跳变」。
 // tab 等宽（每列至少 64px，中文两字 + 28 padding 正好 64），
 // 所以滑块位置直接按序号乘宽度算，不用量 DOM。
-func (a *App) platformTabs(c *ui.Context) {
+func (a *App) platformTabs(tabW float32) {
 	// 顺序读 a.PlatformOrder：tab 顺序可拖拽重排并持久化。
 	// 第一格固定：关注（那颗星星）——它不是平台，但和平台同级；
 	// 订阅分区已经并进关注页，不再单独占一格。
+	//
+	// 顺序住在 platOrder 信号上，行只建一次：按顺序指纹换代，拖完松手
+	// 下一帧就重排。
+	ui.DynamicOn(func() string { return a.platformOrderKey() }, func(string) {
+		a.platformTabsBody(tabW)
+	})
+}
+
+// platformTabsBody 按当前顺序建一排 tab。
+func (a *App) platformTabsBody(tabW float32) {
 	type tabItem struct{ id, label string }
 	tabs := make([]tabItem, 0, len(a.tabIDs()))
 	for _, id := range a.tabIDs() {
@@ -1558,20 +1939,27 @@ func (a *App) platformTabs(c *ui.Context) {
 		tabs = append(tabs, tabItem{id, label})
 	}
 
-	// tab 宽走 navbarMetrics：岛在算自己的宽度上限时用的是同一个数，
-	// 两份抄写迟早会走散。高度跟另外两组托盘一样，否则顶栏里三个托盘
-	// 高低不齐。
-	winW, _ := c.Size()
-	tabW := navbarMetricsFor(winW).tabW
+	// tab 宽由调用方从 navbarMetrics 传进来：岛在算自己的宽度上限时用的是
+	// 同一个数，两份抄写迟早会走散。高度跟另外两组托盘一样，否则顶栏里
+	// 三个托盘高低不齐。
 	tabH := chromeH
-	// 滑块跟着当前页面（关注 / 订阅 / 平台）走。
-	selected := 0
-	active := a.activeTab()
-	for i, t := range tabs {
-		if t.id == active {
-			selected = i
-			break
+
+	// 选中项从信号里读：1.0 的视图只建一次，写成建视图那一刻的下标，
+	// 点中的 tab 永远等不到它的滑块，那一格也永远不放手它自己的悬停底
+	// （这正是「斗鱼 tab 点完还是灰的」）。
+	selIdx := func() int {
+		at := a.activeTab()
+		for i, t := range tabs {
+			if t.id == at {
+				return i
+			}
 		}
+		return 0
+	}
+	// 滑块的位置按序号乘等宽算，不用量 DOM——tab 等宽，这条前提先写着。
+	box := rowBox{x: make([]float32, len(tabs)), w: make([]float32, len(tabs))}
+	for i := range tabs {
+		box.x[i], box.w[i] = float32(i)*tabW, tabW
 	}
 
 	// 轨道和右侧两组按钮是同一类容器：surface-chrome 底、3px 内边距、无描边。
@@ -1580,45 +1968,45 @@ func (a *App) platformTabs(c *ui.Context) {
 	// 后来改用 fill-quaternary，那是相对卡片定的浅填充，放到地上只剩 1.9
 	// 个 L*，于是又补了 1px 描边——形状是线画的，不是色块画的。
 	// surface-chrome 是地和卡片的 L* 中点，托盘自己就站得住。
-	track := ui.Row(c).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
-		Background(theme.SurfaceChrome)
+	track := ui.Row().Style(s.Padding(3, 3, 3, 3)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.SurfaceChrome))
 
 	track.Children(func() {
-		list := ui.Box(c).Width(tabW * float32(len(tabs))).Height(tabH)
+		list := ui.Box().Style(s.Width(tabW * float32(len(tabs)))).Style(s.Height(tabH))
 		list.Children(func() {
-			// 滑块先画，压在 tab 下面
-			slider := ui.Box(c).Absolute().Top(0).Width(tabW).Height(tabH).
-				Radius(theme.RadiusFull).Background(theme.Accent)
-			// 滑块走弹簧：连点两个 tab，它带着当前速度从当前位置折返，
-			// 而不是先停在前一个目标再重新起步。曲线做不到这一点。
-			slider.Left(slider.AnimateTo("tab-x", float32(selected)*tabW, theme.Slide()))
+			// 滑块先画，压在 tab 下面。索引读信号，点哪个 tab 它自己滑过去——
+			// 滑块走弹簧：连点两个 tab，它带着当前速度从当前位置折返，而不是
+			// 先停在前一个目标再重新起步，曲线做不到这一点。
+			sliderAt("nav-tab", box, selIdx, tabH, theme.RadiusFull, theme.Accent)
 
 			// tab 行要压在滑块上面：绝对定位的滑块默认在普通子元素之后绘制，
 			// 不抬层级会把选中的 tab 文字整块盖住（截图里只剩一块青柠胶囊）。
-			ui.Row(c).Fill().ZIndex(1).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Style(s.ZIndex(1)).Children(func() {
 				for i, t := range tabs {
 					t, idx := t, i
 
 					// 「全部关注」和其他 tab 一样是页面入口，点了切路由
-					tab := ui.Box(c).Width(tabW).Height(tabH).Radius(theme.RadiusFull).
-						Center().Cursor(ui.CursorPointer)
+					tab := ui.Box().Style(s.Width(tabW)).Style(s.Height(tabH)).Style(s.Radius(theme.RadiusFull)).Style(s.Align(s.Center), s.Justify(s.Center)).Style(s.Cursor(s.CursorPointer))
 					// 每个 tab 都要有可读的名字：自绘 Box 不进无障碍树，
 					// 没有 Label 的话自动化（和读屏）看到的只是一串无名元素。
 					tab.Label(tabName(t.id))
-					if tab.Clicked() {
-						a.switchTab(c, t.id)
-					}
+					tab.Group()
+					tab.OnClick(func() { a.switchTab(t.id) })
 					// 平台 tab 可拖拽重排（关注与订阅不参与）。
 					// 经过的目标描一圈 accent 35% 的内阴影；拖起来的那枚自己带底，
 					// 见下面 Background 之后那一段。
+					// 拖动与拖入是元素的状态：OnDragging / OnDragOver 写进信号，
+					// 样式闭包读它们，不再每帧去问元素。
+					dragging := ui.NewSignal(false)
+					over := ui.NewSignal(false)
 					if t.id != "follows" {
 						tab.Drag(t.id)
-						if _, over := ui.DragOver[string](tab); over {
-							tab.InsetShadow(0, 0, 0, 1, theme.Accent.Mix(ui.Transparent, 0.35))
-						}
-						if dragged, dropped := ui.Drop[string](tab); dropped && dragged != t.id {
-							a.movePlatform(dragged, t.id)
-						}
+						tab.OnDragging(func(on bool) { dragging.Set(on) })
+						tab.OnDragOver(func(_ string, in bool) { over.Set(in) })
+						tab.OnDrop(func(v string, _ ui.Point) {
+							if v != "" && v != t.id {
+								a.movePlatform(v, t.id)
+							}
+						})
 					}
 					// 未选中的 tab 悬停时铺一块 FillTertiary：右侧工具组和
 					// 窗口按钮用的是同一支，两边都坐在同一种 SurfaceChrome
@@ -1630,8 +2018,11 @@ func (a *App) platformTabs(c *ui.Context) {
 					// 不铺——这一帧滑块还停在上一格，选中态却已经交出去了；
 					// 留着这块 hover 底，它会一边淡出、一边被滑过来的滑块盖住，
 					// 屏幕上就是「点中的目标和当前所处的各有一层颜色」。
-					hovering := tab.Hovered() && !tab.Clicked()
-					tab.Background(hoverSurfaceOn(tab, "nav-tab-bg", hovering, idx != selected, theme.FillTertiary))
+					//
+					// 条件读信号，不是建视图那一刻的下标：写成布尔的话，点中的
+					// 那一格从此再也摘不掉自己那块底，滑块滑过来就压着两层颜色。
+					isSel := func() bool { return idx == selIdx() }
+					tab.Style(hoverFillWhenNot(isSel, theme.FillTertiary))
 					// 拖动中的那一格必须带着自己的底色走。
 					//
 					// 选中态平时由下面那枚 Accent 滑块画，滑块是兄弟节点、不跟着
@@ -1643,38 +2034,56 @@ func (a *App) platformTabs(c *ui.Context) {
 					// 用 FillTertiary，两种底各自的字色本来就定义好了。再压一层
 					// 投影说明它离开了原位，不用 Scale（会让文字重新栅格化，见
 					// press.go 那段）。
-					if tab.Dragging() {
-						if idx == selected {
-							tab.Background(theme.Accent)
-						} else {
-							tab.Background(theme.FillTertiary)
+					tab.Style(s.Dynamic(func() s.Attr {
+						if !dragging.Get() {
+							return s.Attr{}
 						}
-						tab.Shadow(0, 6, 16, 0, theme.ShadowPanel).
-							Shadow(0, 2, 6, 0, theme.ShadowContact)
-					}
-					rest, on := theme.TextTertiary, theme.TextPrimary
-					if idx == selected {
-						rest, on = theme.AccentText, theme.AccentText
-					}
-					col := hoverInk(tab, "nav-tab-ink", tab.Hovered(), rest, on)
+						return s.Shadow(
+							s.BoxShadow{Y: 6, Blur: 16, Color: colorNow(theme.ShadowPanel)},
+							s.BoxShadow{Y: 2, Blur: 6, Color: colorNow(theme.ShadowContact)},
+						)
+					}))
+					// 两条条件互斥，各读一次信号：选中态在拖动的这两帧里也可能
+					// 刚刚换了人，写成建视图期的分支就会给错底。
+					tab.Style(s.Dynamic(func() s.Attr {
+						if !dragging.Get() {
+							return s.Attr{}
+						}
+						if isSel() {
+							return s.Background(colorNow(theme.Accent))
+						}
+						return s.Background(colorNow(theme.FillTertiary))
+					}))
+					// 拖到谁身上谁描一圈内边，落位前就看得见目标。
+					tab.Style(s.Dynamic(func() s.Attr {
+						if over.Get() {
+							return s.Shadow(s.BoxShadow{
+								Spread: 1, Color: colorNow(theme.Accent).Mix(s.Transparent, 0.35), Inset: true})
+						}
+						return s.Attr{}
+					}))
+					// 字色与字重读同一枚信号：选中是压过悬停的强调色，其余常态
+					// 次级、指针经过提亮一档。写成布尔的话，点中的那一格字色会
+					// 停在旧的那一档，而滑块已经滑过来了。
+					ink := pickInk(isSel, theme.TextTertiary, theme.TextPrimary, theme.AccentText)
 					tab.Children(func() {
 
 						switch t.id {
 						case "follows":
 							// 选中时实心星，和滑块一起构成「这里是关注页」
-							ico := iconStar
-							if idx == selected {
-								ico = iconStarFilled
-							}
-							ui.Icon(c, ico).FontSize(14).TextColor(col)
+							ui.Show(isSel,
+								func() {
+									ui.Icon(iconStarFilled).Style(s.FontSize(14)).Style(ink)
+								},
+								func() {
+									ui.Icon(iconStar).Style(s.FontSize(14)).Style(ink)
+								})
 							return
 						}
-						txt := ui.Text(c, t.label).FontSize(theme.TextSM).TextColor(col)
-						if idx == selected {
-							txt.FontWeight(600)
-						} else {
-							txt.FontWeight(500)
-						}
+						ui.Text(t.label).
+							Style(s.FontSize(theme.TextSM)).
+							Style(ink).
+							Style(pickWeight(isSel))
 					})
 				}
 			})
@@ -1683,25 +2092,17 @@ func (a *App) platformTabs(c *ui.Context) {
 }
 
 // iconButton 是工具组里的一枚图标按钮：chromeH 见方，图标 18。
-func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
+func (a *App) iconButton(ico *ui.SVG, label string, on func()) {
 	size := chromeH
-	btn := ui.Box(c).Size(size, size).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label(label)
-	hovered := btn.Hovered()
-	bg := ui.Transparent
-	if hovered {
-		bg = theme.FillTertiary
-	}
-	btn.Background(btn.AnimateColor("icon-btn-bg", bg, theme.HoverInk()))
-	if btn.Clicked() {
-		on()
-	}
+	btn := ui.Box().
+		Style(s.Width(size), s.Height(size), s.Radius(theme.RadiusFull),
+			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(hoverFill(theme.FillTertiary)).
+		Label(label)
+	btn.Group()
+	btn.OnClick(on)
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if hovered {
-			col = theme.TextPrimary
-		}
-		ui.Icon(c, ico).FontSize(18).TextColor(col)
+		ui.Icon(ico).Style(s.FontSize(18)).Style(hoverInk(theme.TextSecondary, theme.TextPrimary))
 	})
 }
 
@@ -1709,21 +2110,20 @@ func (a *App) iconButton(c *ui.Context, ico *ui.SVG, label string, on func()) {
 //
 // 一组托盘：外层 3px padding + surface-chrome 底、无描边，
 // 里面三枚 40×chromeH 的圆角按钮，图标 16px、1.8 描边，关闭键 hover 变红。
-func (a *App) windowControls(c *ui.Context) {
-	ui.Row(c).Gap(2).Padding(3, 3, 3, 3).Radius(theme.RadiusFull).
-		Background(theme.SurfaceChrome).
+func (a *App) windowControls(captionW float32) {
+	ui.Row().Style(s.Gap(2)).Style(s.Padding(3, 3, 3, 3)).Style(s.Radius(theme.RadiusFull)).Style(s.Background(theme.SurfaceChrome)).
 		Children(func() {
-			a.caption(c, iconMinimize, "最小化", false, func() {
+			a.caption(iconMinimize, captionW, "最小化", false, func() {
 				if a.Win != nil {
 					a.Win.Minimize()
 				}
 			})
-			a.caption(c, iconMaximize, "最大化", false, func() {
+			a.caption(iconMaximize, captionW, "最大化", false, func() {
 				if a.Win != nil {
 					a.Win.Maximize()
 				}
 			})
-			a.caption(c, iconClose, "关闭窗口", true, func() {
+			a.caption(iconClose, captionW, "关闭窗口", true, func() {
 				if a.Win != nil {
 					a.Win.Close()
 				}
@@ -1732,33 +2132,149 @@ func (a *App) windowControls(c *ui.Context) {
 }
 
 // caption 是一枚窗口按钮。
-func (a *App) caption(c *ui.Context, ico *ui.SVG, label string, danger bool, on func()) {
-	winW, _ := c.Size()
-	w, h := navbarMetricsFor(winW).captionW, chromeH
-	btn := ui.Box(c).Size(w, h).Radius(theme.RadiusFull).
-		Center().Cursor(ui.CursorPointer).Label(label)
-	hovered := btn.Hovered()
-	if hovered {
-		if danger {
-			btn.Background(theme.MediaDangerInk)
-		} else {
-			btn.Background(theme.FillTertiary)
-		}
+func (a *App) caption(ico *ui.SVG, w float32, label string, danger bool, on func()) ui.Element {
+	h := chromeH
+	// 关闭键悬停是红，其余是浅底；按下再深一档。悬停交给样式层，
+	// 按下底色由 GroupPressed 覆盖层垫在图标下面。
+	ink, hoverInkCol := theme.TextSecondary, theme.TextPrimary
+	if danger {
+		hoverInkCol = func() s.Color { return theme.White }
 	}
-	if btn.Clicked() {
-		on()
-	}
-	down := btn.Pressed()
+	btn := ui.Box().
+		Style(s.Width(w), s.Height(h), s.Radius(theme.RadiusFull),
+			s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(s.Background(s.Transparent),
+			s.Dynamic(func() s.Attr {
+				hoverBg := colorNow(theme.FillTertiary)
+				if danger {
+					hoverBg = colorNow(theme.MediaDangerInk)
+				}
+				return s.Hover(s.Background(hoverBg))
+			}),
+			inkFade()).
+		Label(label)
+	btn.Group()
+	btn.OnClick(on)
 	btn.Children(func() {
-		col := theme.TextSecondary
-		if hovered {
-			if danger {
-				col = theme.White
-			} else {
-				col = theme.TextPrimary
-			}
-		}
-		ui.Icon(c, ico).FontSize(16).TextColor(col)
-		pressDim(c, down, theme.RadiusFull)
+		// 不透明的按下底色垫在图标下面；不给覆盖层挂过渡，按下同帧到位。
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.Radius(theme.RadiusFull), s.Background(s.Transparent),
+			s.Dynamic(func() s.Attr {
+				pressBg := colorNow(theme.FillSecondary)
+				if danger {
+					pressBg = colorNow(theme.MediaDangerInk)
+				}
+				return s.GroupPressed(s.Background(pressBg))
+			})).PassThrough(true)
+		ui.Icon(ico).Style(s.FontSize(16), hoverInk(ink, hoverInkCol))
 	})
+	return btn
+}
+
+// tickShell 是外壳的每帧观察：全尺寸表面的进边沿、呈现尺寸、切平台收尾、
+// 以及后台写盘失败那一次提醒。1.0 里它由 Shell 挂的 ui.OnFrame 驱动，
+// 不再是"视图重建时顺手跑"。
+func (a *App) tickShell(c *ui.Context) {
+	// 系统全屏的上一帧状态：handleEscape 用它认「这次 Esc 是不是已经被窗口
+	// 拿去退全屏」。每帧记一次，Esc 处理时读到的是上一帧的值。
+	a.wasOSFullScreen = windowFullScreen(a.Win)
+	// 图片解码密度跟着窗口所在显示器走（自带 500ms 去重）。
+	images.Frame(a.Win)
+	// 配色过渡每帧推进一次：目标变了起 190ms EaseOut 交叉淡入，停稳后不再
+	// 碰令牌，也不再 SetTheme。
+	a.tickTheme()
+	// 通知队列每帧认领一次：写口在事件处理、后台回包和刷新收尾上，视图只
+	// 建一次，不在帧循环里认领的话，建完视图之后排进来的通知永远不显示。
+	a.flushToasts(c)
+	// 进入关注页那一帧的边沿：从别处过来才刷一次，不是每帧问。
+	// 0.x 时外壳每帧重建，写在构建体里就等于每帧跑；1.0 的外壳只建一次，
+	// 这条得留在帧循环里，否则进了关注页永远不会自动刷新。
+	if p := a.routePath(); p != a.lastRoute {
+		a.lastRoute = p
+		if p == routeFollows {
+			a.FollowsEntered()
+		}
+	}
+	// 进出播放页、离开墙的一次性收尾：以前它们挨着构建跑，1.0 里这一层就是
+	// 「构建之前」——OnFrame 在每帧布局之前跑，而且这里是处理函数的角色，
+	// 清拖拽状态、写信号都不用再绕。
+	a.tickActivity()
+	a.tickLeavePlayer()
+	// 播放页每帧要问的三件事：这一间没有画面就起播、没有弹幕连接就连、
+	// 弹幕推动器该跑就跑。0.x 的 PlayerPage 每帧重建，写在页面体里就等于
+	// 每帧跑；1.0 的播放页只建一次，同路由换台连重建都没有——留在页面体
+	// 里就只有进页面那一帧跑过一次，换台之后不再起播、新房间不连弹幕、
+	// 弹幕开关重新打开推动器也不回来。
+	if a.routePath() == routePlayer {
+		a.ensureFocusMedia()
+		a.ensureDanmaku()
+		a.ensureDanmuLoop()
+	}
+	// 播放器的播放意图每帧推一次（只在变了的时候才真的推）：播放页和小窗
+	// 以前各自在构建里跑，视图只建一次之后那两处都成了"进页面时跑一次"。
+	a.syncPlayer()
+	a.tickSurface()
+	a.applyPresent()
+	a.tickPlatformSwitch()
+	// 播放页原本在构建里顺手看一眼播放器：1.0 的视图只建一次，那边不会
+	// 再跑，所以把这些观察搬到这里——仍是每帧一次，仍是同一个时机。
+	if a.focusPlaying() && a.media.eng() != nil && a.media.eng().Err() == nil {
+		a.trackFirstFrame()
+	}
+	// 墙不在了只是标记；真正离开墙（去首页 / 别的分区）才停掉墙上的
+	// 预览。播放页不算离开：从墙上点进某一间，背后还是这面墙，退出
+	// 就回来了，其余格子继续播。
+	if !a.onWatchWall() {
+		a.watchHide()
+		if a.routePath() != routePlayer {
+			a.watchPark()
+		}
+	} else if len(a.watch.rects) > 0 {
+		// 1.0 的墙视图只建一次，0.x 每帧重建时顺手调的 watchShow 没了：
+		// 从播放页回来时 hiddenSince 清不掉、离线格不重探、会话也不补齐。
+		a.watchShow(a.watch.rects)
+	}
+	// 媒体层的心跳：后台收听时视频元素不在了，没有东西替它请求帧，
+	// 地址续期和断流重连会跟着一起停摆。自己带去重，每帧调也只排一条。
+	a.kickMediaTick()
+	// 播放页的界面状态每帧投影一次：1.0 的视图只建一次，舞台、控制条、
+	// 浮层显隐都靠这一份信号跟着走。系统全屏 / 最大化由 BindWindow 的事件
+	// 维护，这里不再每帧同步问窗口（那会走 onMainValue，帧循环里是死锁）。
+	a.publishPlayerState()
+	// 选中项仍要每帧投影一次：wallActive 依赖焦点和墙会话这些外部状态，
+	// 等焦点信号化后再删这个投影。
+	a.publishSel()
+	// 关注页没有平台上下文：顶栏的搜索与账号入口不在那儿，切过去时把还开着
+	// 的浮层收掉——按钮撤了浮层留在屏幕上没有锚点，回到平台页它又会自己弹
+	// 出来。升级前这一步在顶栏每帧重生的 else 里，顶栏建一次之后只能在这里做。
+	if a.activeTab() == "follows" {
+		if a.searchFlag().Value() {
+			a.searchFlag().Set(false)
+		}
+		if a.ensureAuthOpen().Peek() {
+			a.closeAuthPanel()
+		}
+	}
+	a.pollWatchSessions()
+	// 岛形态每帧投影一次：减弱动效下岛上那条帧循环第一帧就停了，不能
+	// 让它成为 islandOpenSig 的唯一写口。
+	if sig := a.ensureIslandOpen(); sig.Peek() != (a.activityKey() != "") {
+		sig.Set(a.activityKey() != "")
+	}
+	// 岛内容捕获的「这一路、在哪一页」同样投影一次：换台、收起之后岛要重建。
+	a.publishIslandNow()
+	// 外壳的身份（系统辅助设置）每帧核对一次：变了就换一棵树。
+	a.publishShellKey()
+	// 登录态住在 live 的 auth 对象里：每帧核一次摘要，变了才换代。
+	a.publishAuthView()
+	// 各平台登录头像提前进缓存：切平台换头像时才不会先画灰人再跳图。
+	// 每帧只是查表，头像地址变了（刚登录、换号）才发请求；0.x 在外壳
+	// 构建体里每帧跑，1.0 的外壳只建一次，得搬到这里才继续跟着登录变。
+	a.syncAuthAvatars()
+	a.publishProfSecs()
+	a.pollWatchVolumes()
+	if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
+		a.stateSaveWarned = true
+		a.toastTone("设置没能保存，重启后可能丢失", toastError)
+	}
 }

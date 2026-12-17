@@ -150,20 +150,20 @@ func TestProbeVerdictBelongsToItsRound(t *testing.T) {
 func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	a := newApp()
 	a.Router = ui.NewRouter(routeFollows)
-	a.FollowsSection = followsSectionWatch
+	a.setFollowsSection(followsSectionWatch)
 	room := Streamer{Platform: "p", RoomID: "1", Name: "房"}
 	key := watchKey(room)
-	a.WatchRooms = []Streamer{room}
+	a.setWatchRooms([]Streamer{room})
 	s := &roomSession{key: key, room: room, volume: 0.5, playing: true}
 	a.watch.init()
 	a.watch.sessions[key] = s
 
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.watchTile(c, room, watch.Rect{X: 0, Y: 0, W: 320, H: 180})
+	tt := ui.NewTesterWith(func() {
+		a.watchTile(room, func() watch.Rect { return watch.Rect{X: 0, Y: 0, W: 320, H: 180} })
 	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 底栏只有 hover 时才吃输入。
-	tt.Move(160, 90)
+	tt.MoveTo(ui.Point{X: 160, Y: 90})
 	tt.Frame()
 	r, ok := tt.Find("音量 " + room.Name)
 	if !ok {
@@ -171,8 +171,8 @@ func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	}
 	x, y := r.X+r.W/2, r.Y+r.H/2
 
-	tt.Scroll(x, y, 0, -40)
-	tt.Scroll(x, y, 0, -40)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -40)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -40)
 
 	want := 0.5 + 2*watchWheelStep(-40)
 	if math.Abs(float64(s.volume-want)) > 1e-6 {
@@ -183,7 +183,7 @@ func TestTileWheelWritesTheLiveVolume(t *testing.T) {
 	// 这正是那半个缺陷的形状：处理函数手里的是建帧时那份快照，读快照就会把
 	// 这中间改的值整个盖掉。
 	a.setTileVolume(room, 0.8)
-	tt.Scroll(x, y, 0, -40)
+	tt.Scroll(ui.Point{X: x, Y: y}, 0, -40)
 
 	want = 0.8 + watchWheelStep(-40)
 	if math.Abs(float64(s.volume-want)) > 1e-6 {
@@ -228,8 +228,8 @@ func TestFailedEngineShowsStatusOnTile(t *testing.T) {
 		t.Fatal("前提不成立：播放器没有进入失败态")
 	}
 
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.watchState(c, room, s, p, true)
+	tt := ui.NewTesterWith(func() {
+		a.watchState(room, s, p, true)
 	}, 320, 180, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.Frame()
 

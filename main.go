@@ -16,7 +16,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 	"github.com/rs/zerolog"
 
@@ -145,14 +144,13 @@ func main() {
 	})
 
 	// 自更新：签名发布在 GitHub release 上的版本，由这枚插件在后台按天查一次，
-	// 有新版本自己弹一个原生窗口（native.Plugin 是同一套东西的自绘版，和这个
-	// 应用一样不碰 webview——用 updater.Plugin 会为了一个更新对话框把 WebView2
-	// 拖进来）。
+	// 有新版本自己弹一个原生窗口。MyGo 1.0 起 updater.Plugin 就是这个原生窗口
+	// 里的那一套（原来的 plugins/updater/native 已经并进去），不碰 webview。
 	//
 	// 必须在 App.Run 之前：插件在 Setup 里登记自己，等 App 就绪才开始排检查。
 	// 没配 updates 的构建里它什么也不做（见 mygo.json 的 updates 段与
 	// third_party/mygo/docs/plugins/updater.md）。
-	mygo.Use(native.Plugin)
+	mygo.Use(updater.Plugin)
 
 	app := appui.NewApp()
 	// 诊断页的「检查更新」走这一条：界面不认识更新插件，只认识这个函数。
@@ -181,8 +179,9 @@ func main() {
 			StateKey:        "main",
 			Content:         ui.View(app.Shell),
 		})
-		// 自绘的窗口按钮要有窗口句柄才能真的最小化 / 最大化 / 关闭
-		app.Win = win
+		// 自绘的窗口按钮要有窗口句柄才能真的最小化 / 最大化 / 关闭。
+		// BindWindow 同时把系统全屏 / 最大化改成事件驱动，不再每帧问窗口。
+		app.BindWindow(win)
 		// 全屏状态下关窗，StateKey 会把 fullScreen 一起记进 window-state.json，
 		// 下次启动一进来就是全屏。关之前先退出来：状态里留的是普通窗口。
 		//

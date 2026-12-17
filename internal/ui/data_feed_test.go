@@ -34,10 +34,10 @@ func roomsN(base, n int) []live.Room {
 func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 
 	// 刷新发起时列表停在 40。
-	a.Rooms = convertRooms(roomsN(0, 40))
+	a.setRooms(convertRooms(roomsN(0, 40)))
 	a.homeCursor = 40
 	startCursor := a.homeCursor
 
@@ -47,8 +47,8 @@ func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 	}) {
 		t.Fatal("前提不成立：补页被判成旧代次")
 	}
-	if len(a.Rooms) != 120 || a.homeCursor != 120 {
-		t.Fatalf("前提不成立：补页后应有 120 条，实际 %d 条、cursor %d", len(a.Rooms), a.homeCursor)
+	if len(a.getRooms()) != 120 || a.homeCursor != 120 {
+		t.Fatalf("前提不成立：补页后应有 120 条，实际 %d 条、cursor %d", len(a.getRooms()), a.homeCursor)
 	}
 
 	// 首屏后回：必须被判过期，列表不能被缩短。
@@ -57,8 +57,8 @@ func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 	if applied {
 		t.Fatal("首屏回包被判成仍然有效")
 	}
-	if len(a.Rooms) != 120 {
-		t.Fatalf("列表从 120 条被打回 %d 条：补页结果被整段丢弃", len(a.Rooms))
+	if len(a.getRooms()) != 120 {
+		t.Fatalf("列表从 120 条被打回 %d 条：补页结果被整段丢弃", len(a.getRooms()))
 	}
 	if a.homeCursor != 120 {
 		t.Fatalf("homeCursor 从 120 退回 %d：和 feedCache 的 cursor 对不上", a.homeCursor)
@@ -69,8 +69,8 @@ func TestHomeFirstChunkRespectsTopUp(t *testing.T) {
 func TestHomeFirstChunkAppliesWhenUntouched(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
-	a.Rooms = convertRooms(roomsN(0, 40))
+	a.setPlatform("bilibili")
+	a.setRooms(convertRooms(roomsN(0, 40)))
 	a.homeCursor = 40
 	startCursor := a.homeCursor
 
@@ -78,8 +78,8 @@ func TestHomeFirstChunkAppliesWhenUntouched(t *testing.T) {
 		live.Chunk{Rooms: roomsN(0, 40), Cursor: 40, HasMore: true}) {
 		t.Fatal("列表没动过，首屏却被判过期")
 	}
-	if len(a.Rooms) != 40 {
-		t.Fatalf("首屏没应用：%d 条", len(a.Rooms))
+	if len(a.getRooms()) != 40 {
+		t.Fatalf("首屏没应用：%d 条", len(a.getRooms()))
 	}
 }
 
@@ -87,18 +87,18 @@ func TestHomeFirstChunkAppliesWhenUntouched(t *testing.T) {
 func TestSubFirstChunkRespectsTopUp(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 
-	a.SubRooms = convertRooms(roomsN(0, 40))
+	a.setSubRooms(convertRooms(roomsN(0, 40)))
 	a.subCursor = 40
 	startCursor := a.subCursor
 
 	// 补页先回：接到 120。
 	a.applySubChunk("k", 40, startCursor,
 		live.Chunk{Rooms: roomsN(40, 80), Cursor: 120, HasMore: true})
-	if len(a.SubRooms) != 120 || a.subCursor != 120 {
+	if len(a.getSubRooms()) != 120 || a.subCursor != 120 {
 		t.Fatalf("前提不成立：订阅补页后应有 120 条，实际 %d 条、cursor %d",
-			len(a.SubRooms), a.subCursor)
+			len(a.getSubRooms()), a.subCursor)
 	}
 
 	// 首屏后回：必须被判过期。
@@ -107,8 +107,8 @@ func TestSubFirstChunkRespectsTopUp(t *testing.T) {
 	if applied {
 		t.Fatal("订阅首屏回包被判成仍然有效")
 	}
-	if len(a.SubRooms) != 120 {
-		t.Fatalf("订阅列表从 120 条被打回 %d 条", len(a.SubRooms))
+	if len(a.getSubRooms()) != 120 {
+		t.Fatalf("订阅列表从 120 条被打回 %d 条", len(a.getSubRooms()))
 	}
 }
 
@@ -116,9 +116,9 @@ func TestSubFirstChunkRespectsTopUp(t *testing.T) {
 func TestStaleCacheRendersBeforeRefresh(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "bilibili"
+	a.setPlatform("bilibili")
 	// loadRooms 要有 areaID 才会往下走：铺一个最小分区。
-	a.Groups = []CategoryGroup{{Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"}}}
+	a.setGroups([]CategoryGroup{{Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"}}})
 	key := a.feedKey()
 	cached := convertRooms(roomsN(0, 40))
 	a.feedCache[key] = feedEntry{
@@ -127,10 +127,10 @@ func TestStaleCacheRendersBeforeRefresh(t *testing.T) {
 	}
 	// Win 是 nil：loadRooms 的 goroutine 会立刻返回，只留下"渲染缓存"这一半。
 	a.loadRooms()
-	if len(a.Rooms) != 40 {
-		t.Fatalf("过期缓存没有先渲染：列表 %d 条", len(a.Rooms))
+	if len(a.getRooms()) != 40 {
+		t.Fatalf("过期缓存没有先渲染：列表 %d 条", len(a.getRooms()))
 	}
-	if a.ListLoading {
+	if a.getListLoading() {
 		t.Error("有缓存时不该显示骨架")
 	}
 }
@@ -166,11 +166,11 @@ func TestTopUpBackoffNeverShiftsNegative(t *testing.T) {
 // 出现的列表照样闪一屏骨架，封面预取白做，feedCache 里每平台留一颗孤儿项。
 func TestFeedKeyIsOneKeySpace(t *testing.T) {
 	a := newApp()
-	a.Platform = "douyu"
-	a.Groups = []CategoryGroup{{
+	a.setPlatform("douyu")
+	a.setGroups([]CategoryGroup{{
 		Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"},
-	}}
-	a.CategoryIndex = 0
+	}})
+	a.setCategoryIndex(0)
 
 	home := a.feedKey()
 	prefetch := feedKeyOf("douyu", "1")
@@ -190,7 +190,7 @@ func TestFeedKeyIsOneKeySpace(t *testing.T) {
 func TestPlatformSwitchUsesWarmCache(t *testing.T) {
 	a := newApp()
 	a.LiveMode = true
-	a.Platform = "douyu"
+	a.setPlatform("douyu")
 	a.GroupsByPlatform["douyin"] = []CategoryGroup{{
 		Name: "网游", Categories: []string{"英雄联盟"}, CategoryIDs: []string{"1"},
 	}}
@@ -211,41 +211,150 @@ func TestPlatformSwitchUsesWarmCache(t *testing.T) {
 		t.Fatalf("缓存热着还轮询了 %d 次看门狗才换，用户白等 %v",
 			a.pendingTries, time.Duration(a.pendingTries)*platformSwitchPoll)
 	}
-	if a.Platform != "douyin" {
-		t.Fatalf("点了抖音 tab，平台还是 %q", a.Platform)
+	if a.getPlatform() != "douyin" {
+		t.Fatalf("点了抖音 tab，平台还是 %q", a.getPlatform())
 	}
-	if len(a.Rooms) != 12 {
-		t.Fatalf("切过去没接上缓存里的首屏：%d 条", len(a.Rooms))
+	if len(a.getRooms()) != 12 {
+		t.Fatalf("切过去没接上缓存里的首屏：%d 条", len(a.getRooms()))
 	}
 }
 
-// 列表在保留的 ListState 下变短，不能拿上一帧的可见范围去索引。
+// 列表滚到深处之后变短，不能拿上一帧的可见范围去索引。
 //
-// Visible 给的是上一帧的范围：关注列表从几百条刷回第一屏时 first 还停在大行
-// 号上，list[first] 越界。框架的帧循环没有 recover，这一下是整个进程崩掉。
+// 关注列表从几百条刷回第一屏时，可见范围还停在靠后的行号上，`list[first]`
+// 就越界，而框架的帧循环没有 recover，这一下是整个进程崩掉。1.0 的可见范围
+// 住在列表自己手里、按行身份对齐，换代时整棵子树重来；这条钉的是后果：
+// 滚深处再换一份短列表，不许 panic。
 func TestGridSurvivesListShrinkingUnderView(t *testing.T) {
 	a := newApp()
-	ls := &ui.ListState{}
 	list := convertRooms(roomsN(0, 400))
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.grid(c, list, ls, nil)
+	gen := ui.NewSignal(0)
+	tt := ui.NewTesterWith(func() {
+		ui.DynamicOn(gen.Get, func(int) {
+			a.grid(func() []Streamer { return list }, nil)
+		})
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 
 	// 先滚到深处，让可见范围落在靠后的行号上。
-	tt.Wheel(450, 400, 0, 12000)
-	first, last := ls.Visible()
-	if first < 10 {
-		t.Fatalf("前提不成立：滚动后可见范围还在顶部 %d..%d", first, last)
-	}
-	// 列表变短：上一帧的 first 落在新长度之外。
+	tt.Wheel(ui.Point{X: 450, Y: 400}, 0, 12000, false, 0)
+
+	// 列表变短：上一帧的可见范围落在新长度之外。
 	list = convertRooms(roomsN(0, 6))
+	gen.Set(1)
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				t.Fatalf("列表变短后重建网格 panic 了（first=%d，新长度 %d）：%v",
-					first, len(list), r)
+				t.Fatalf("列表变短后重建网格 panic 了（新长度 %d）：%v", len(list), r)
 			}
 		}()
 		tt.Frame()
 	}()
+}
+
+// 首屏回包晚于建视图时，网格必须自己长出来。
+//
+// 首页曾经空到底：gridBody 在建视图那一帧把 feed() 与三个加载态读成快照，
+// ui.List 拿到的是一份当场算好的 []gridRow。首屏回包落地时网格早已建完，
+// 那一份空列表和「加载中什么都不画」的分支一起冻在屏幕上。
+func TestGridFollowsListArrivingAfterBuild(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.setListLoading(true)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+	// 加载中只留页面底色，不画骨架、也不画空态。
+	if tt.HasText("这里还没有直播间") {
+		t.Fatal("首屏还没回来就先画了空态")
+	}
+
+	// 回包落地：列表从空变成 12 条。
+	a.setListLoading(false)
+	a.setRooms(convertRooms(roomsN(0, 12)))
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("r0") {
+		t.Fatalf("房间到了，网格还是空的，可见文本：%q", tt.Texts())
+	}
+	if tt.HasText("这里还没有直播间") {
+		t.Fatal("有房间的时候还挂着空态")
+	}
+}
+
+// 取完了还是空：网格从「什么都不画」换成空态。这一步同样只能在视图建好
+// 之后发生——空态与留白是两档，靠的是同一份加载态。
+func TestGridShowsEmptyStateWhenListSettlesEmpty(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.setListLoading(true)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+
+	a.setListLoading(false)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("这里还没有直播间") {
+		t.Fatalf("列表取完是空的，没画空态，可见文本：%q", tt.Texts())
+	}
+}
+
+// 网格末尾的页脚要在，而且三态跟着列表状态走。
+//
+// 迁移中页脚整行被当成死代码删了：首页没有它，就少了「已显示最近 N 条 /
+// 继续下滑加载更多 / 正在加载更多…」这一档反馈。
+func TestGridShowsFooterWithListState(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.setRooms(convertRooms(roomsN(0, 12)))
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("已显示最近 12 条") {
+		t.Fatalf("网格底部没有页脚，可见文本：%q", tt.Texts())
+	}
+
+	// 还有下一页：同一行换成提示。
+	a.setListHasMore(true)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("继续下滑加载更多") {
+		t.Fatalf("有下一页时页脚没换成提示，可见文本：%q", tt.Texts())
+	}
+}
+
+// 顶栏只在平台页摆搜索入口：切到关注页要收起来，切回来要回来。
+//
+// 顶栏建一次不再每帧重建，searchAvailable() 却在建视图那帧读成布尔的话，
+// 从首页切关注页后那颗放大镜会一直挂在顶栏上（升级前每帧重建不会）。
+func TestNavbarSearchFollowsTab(t *testing.T) {
+	a := newApp()
+	a.setPlatform("douyu")
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	tt.Frame()
+	if _, ok := tt.Find("搜索"); !ok {
+		t.Fatal("首页顶栏没有搜索入口")
+	}
+	if err := tt.Click("关注"); err != nil {
+		t.Fatalf("点不到关注 tab：%v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("搜索"); ok {
+		t.Fatal("关注页还挂着搜索入口")
+	}
+	if err := tt.Click("斗鱼"); err != nil {
+		t.Fatalf("点不到斗鱼 tab：%v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("搜索"); !ok {
+		t.Fatal("回到首页后搜索入口没回来")
+	}
 }

@@ -239,9 +239,6 @@ const stalledThreshold = 1500 * time.Millisecond
 // streamFetchBudget 是取流的预算。取流只管到拿到地址为止；首帧等待不占这个预算。
 const streamFetchBudget = 40 * time.Second
 
-// firstFramePollInterval 只在等待首帧时驱动画面检查，首帧后交还播放器调度。
-const firstFramePollInterval = time.Second / 30
-
 // playbackHealthPollInterval 是首帧之后驱动画面健康检查的节拍。
 //
 // 播放器停帧不会主动报错，只靠用户操作触发帧会漏掉它，所以首帧后按这个
@@ -581,7 +578,7 @@ var engineOf = func(p *ui.VideoPlayer) videoTrack {
 // 转场期间 Router 会重建上一页，这里每帧被问到也不会开第二路——判据是
 // 会话自己的状态，不是"上一次构建是不是播放页"。
 func (a *App) ensureFocusMedia() {
-	if a.Router == nil || a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		return
 	}
 	s := a.focus
@@ -636,9 +633,9 @@ func (a *App) beginSession(stage string) playbackSession {
 	}
 	m.setLoading(true)
 	m.setErr("")
-	if m.session() != nil {
-		m.session().offline = false
-	}
+	// 不在这里清 offline：重试一间已知未开播的房间时，岛与墙格要保持
+	// 未开播形态，直到真的拿到直播流并起播。清账在 startStream 的
+	// info.Live 分支和 acceptWallEngine。
 	m.buffering = false
 	m.bufferingSince = time.Time{}
 
@@ -686,7 +683,7 @@ func (a *App) adoptLiveSession(s *roomSession) {
 	// 首帧只按「这一路到底出没出图」写：墙格刚挂上引擎、还没出图时
 	// Ready() 是 false，写死 true 会让 needFirstFrameTimeout 永久失效、
 	// 死地址无限停在「正在拉取直播流…」上（播放页那条 spinner 没有重试按钮）。
-	m.setFirstFrame(s.player.Ready())
+	m.setFirstFrame(ui.Untrack(s.player.Ready))
 	m.setOpened(time.Now())
 	m.pauseStarted = time.Time{}
 	m.pausedFor = 0
@@ -792,6 +789,10 @@ func (a *App) startStream(keepDanmaku bool) {
 		a.applyMedia(sess, func() {
 			if a.media.session() != nil {
 				a.media.session().stream = info
+				if info.Live {
+					a.media.session().offline = false
+					a.media.session().err = ""
+				}
 			}
 			// 平台这一轮回了房间元数据（含主播背景图）：交给会话和观测墙。
 			// 这是起播唯一一次拿到它的机会——目录与搜索接口都不下发背景图。
@@ -820,7 +821,7 @@ func (a *App) startStream(keepDanmaku bool) {
 
 		if !info.Live {
 			a.applyMedia(sess, func() {
-				a.media.setLoading(false)
+				a.markSessionOffline(sessFocus)
 				a.focusFailed(a.focus)
 			}, nil)
 			return
@@ -1847,7 +1848,7 @@ func (a *App) closeDanmaku() { a.media.closeDanmaku() }
 // resetDanmuHistory 清掉聊天记录与面板游标。换房间、离开播放页都走它：
 // 弹幕只属于当前这一段，串台比空白更糟。
 func (a *App) resetDanmuHistory() {
-	a.DanmuLog = nil
+	a.clearDanmuLog()
 	a.Danmu = nil
 	a.panelSeen = 0
 	a.panelPending = 0
@@ -1877,7 +1878,7 @@ func (m *playerMedia) closeDanmaku() {
 // 弹幕只属于播放页：观测墙不连，离开播放页就断；从墙上接管过来的同一路画面
 // 进播放页时也要重新连一条新的。失败后退避 30 秒，避免每帧重连。
 func (a *App) ensureDanmaku() {
-	if a.Router == nil || a.Router.Path() != routePlayer {
+	if a.routePath() != routePlayer {
 		return
 	}
 	s := a.current()
@@ -2023,19 +2024,17 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 		BackgroundPrice:  d.BackgroundPrice,
 		BackgroundBottom: d.BackgroundBottom,
 		Born:             a.danmuTime(),
-		Dur:              a.DanmuDur,
+		Dur:              a.getDanmuDur(),
 	}
 
-	// 历史：收到就留，和飞行无关
+	// 历史：收到就留，和飞行无关。走 appendDanmuLog 而不是直接 append：
+	// 面板的列表要跟着这份历史长，1.0 里那是版本号推信号的事。
 	a.danmu.seq++
 	line.Seq = a.danmu.seq
-	a.DanmuLog = append(a.DanmuLog, line)
-	if len(a.DanmuLog) > danmuLogMax {
-		a.DanmuLog = a.DanmuLog[len(a.DanmuLog)-danmuLogMax:]
-	}
+	a.appendDanmuLog(line)
 
 	// 画面：只有聊天弹幕上屏，且要开着弹幕、在播放
-	if !a.DanmuOn || !a.focusPlaying() || kind != danmuChat {
+	if !a.getDanmuOn() || !a.focusPlaying() || kind != danmuChat {
 		return
 	}
 	if len(a.Danmu) >= danmuFlyMax {
@@ -2045,11 +2044,11 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 	// span 是这条要占几条轨道——纯图弹幕比一行字高得多，按一条分就会压到
 	// 上下相邻轨道上，那就是「图片弹幕和文字弹幕重叠」。
 	line.Track = a.takeDanmuTrack(a.danmuTime(),
-		danmuWidthEstimate(line, a.DanmuFont), danmuLaneSpan(line, a.DanmuFont))
+		danmuWidthEstimate(line, a.getDanmuFont()), danmuLaneSpan(line, a.getDanmuFont()))
 	// 正文的 span 在这里切一次：飞屏层每秒重建三十次，进去只读。
 	if !line.imageOnly() {
-		line.spans = buildDanmuSpans(line.Platform, line.Text, line.Emotes, a.DanmuFont)
-		line.spansFor = a.DanmuFont
+		line.spans = buildDanmuSpans(line.Platform, line.Text, line.Emotes, a.getDanmuFont())
+		line.spansFor = a.getDanmuFont()
 	}
 	a.Danmu = append(a.Danmu, line)
 }
@@ -2064,7 +2063,7 @@ func (a *App) syncPlayer() {
 		return
 	}
 	// 已报错的播放器交给回退或重试处理，Play 可能清掉错误并掩盖故障。
-	if p.Err() == nil && a.focusPlaying() != p.Playing() {
+	if ui.Untrack(p.Err) == nil && a.focusPlaying() != p.Playing() {
 		if a.focusPlaying() {
 			p.Play()
 		} else {

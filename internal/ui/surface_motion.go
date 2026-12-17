@@ -78,12 +78,12 @@ func (a *App) setFocus(s *roomSession, intent focusIntent) {
 				if a.volumeBeforeMute > 0 {
 					s.volume = a.volumeBeforeMute
 				} else {
-					s.volume = a.DefaultVolume
+					s.volume = a.getDefaultVolume()
 				}
 			}
 		}
 		if s.volume > 0 {
-			a.DefaultVolume = s.volume
+			a.setDefaultVolume(s.volume)
 		}
 		a.applyFocusAudio()
 	}
@@ -182,9 +182,9 @@ func (a *App) openRoom(room Streamer) {
 		return
 	}
 	// 记下退回哪一页。
-	a.playerReturnRoute, a.playerReturnSection = a.Router.Path(), a.FollowsSection
+	a.playerReturnRoute, a.playerReturnSection = a.Router.Path(), a.getFollowsSection()
 	from := a.Router.Path()
-	a.Router.Transition = ui.TransitionNone
+	a.Router.Transition = ui.PageNone
 	a.Router.Push(routePlayer)
 	a.noteRoute(from, routePlayer)
 	// 路由一换，全尺寸就已经成立；在这里立刻推一次，别等下一帧的 tickSurface。
@@ -210,7 +210,7 @@ func (a *App) closeFocus() {
 	}
 	from := a.Router.Path()
 	a.setFocus(nil, intentListen)
-	a.Router.Transition = ui.TransitionNone
+	a.Router.Transition = ui.PageNone
 	a.Router.Back()
 	a.noteRoute(from, a.Router.Path())
 }
@@ -224,7 +224,7 @@ func (a *App) collapsePlayer() {
 		return
 	}
 	if a.focus == nil {
-		a.Router.Transition = ui.TransitionNone
+		a.Router.Transition = ui.PageNone
 		from := a.Router.Path()
 		a.Router.Back()
 		a.noteRoute(from, a.Router.Path())
@@ -242,7 +242,7 @@ func (a *App) collapsePlayer() {
 // 只做一件事：把路由器恢复成不播页面过渡，然后换页。播放页与其它表面之间
 // 不做过渡，所以这里不再算落点、不再排动画。
 func (a *App) leaveSurface(action func()) {
-	a.Router.Transition = ui.TransitionNone
+	a.Router.Transition = ui.PageNone
 	action()
 }
 
@@ -252,7 +252,7 @@ func (a *App) leaveSurface(action func()) {
 // 它只剩一件事：确保路由器不带着上一次的页面过渡。
 func (a *App) resetSurfaceTransition() {
 	if a.Router != nil {
-		a.Router.Transition = ui.TransitionNone
+		a.Router.Transition = ui.PageNone
 	}
 }
 

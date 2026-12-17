@@ -18,10 +18,10 @@ import (
 // 匹配 → 一次删掉两条。
 func TestImportDedupesSameFollowAcrossMissingRoomID(t *testing.T) {
 	a := newApp()
-	a.Follows = []FollowRecord{
+	a.setFollows([]FollowRecord{
 		// 老记录：只有昵称，没有房间号（state.json 迁移出来就是这样）
 		{Platform: "bilibili", Name: "甲"},
-	}
+	})
 	f := configFile{Follows: []FollowRecord{
 		// 同一主播，这次带了房间号
 		{Platform: "bilibili", RoomID: "42", Name: "甲"},
@@ -35,7 +35,7 @@ func TestImportDedupesSameFollowAcrossMissingRoomID(t *testing.T) {
 // 反过来：本机有房间号、文件里只有昵称，也不能重复。
 func TestImportDedupesReverseMissingRoomID(t *testing.T) {
 	a := newApp()
-	a.Follows = []FollowRecord{{Platform: "bilibili", RoomID: "42", Name: "甲"}}
+	a.setFollows([]FollowRecord{{Platform: "bilibili", RoomID: "42", Name: "甲"}})
 	f := configFile{Follows: []FollowRecord{{Platform: "bilibili", Name: "甲"}}}
 	p := a.planImport("t.json", f)
 	if len(p.Follows) != 0 {
@@ -46,7 +46,7 @@ func TestImportDedupesReverseMissingRoomID(t *testing.T) {
 // 真的不同的人还是要加进来：别把守卫写成永远去重。
 func TestImportKeepsRealNewFollow(t *testing.T) {
 	a := newApp()
-	a.Follows = []FollowRecord{{Platform: "bilibili", RoomID: "42", Name: "甲"}}
+	a.setFollows([]FollowRecord{{Platform: "bilibili", RoomID: "42", Name: "甲"}})
 	f := configFile{Follows: []FollowRecord{{Platform: "bilibili", RoomID: "99", Name: "乙"}}}
 	p := a.planImport("t.json", f)
 	if len(p.Follows) != 1 {
@@ -81,20 +81,20 @@ func TestImportClampsDanmuParams(t *testing.T) {
 	p := a.planImport("t.json", f)
 	a.applyImportPlan(p)
 
-	if a.DanmuDur <= 0 {
-		t.Fatalf("时长为 %v：弹幕一条都不会显示", a.DanmuDur)
+	if a.getDanmuDur() <= 0 {
+		t.Fatalf("时长为 %v：弹幕一条都不会显示", a.getDanmuDur())
 	}
-	if a.DanmuDur > time.Duration(danmuDurMaxMs)*time.Millisecond {
-		t.Errorf("时长 %v 超出上限", a.DanmuDur)
+	if a.getDanmuDur() > time.Duration(danmuDurMaxMs)*time.Millisecond {
+		t.Errorf("时长 %v 超出上限", a.getDanmuDur())
 	}
-	if a.DanmuFont > danmuFontMax || a.DanmuFont < danmuFontMin {
-		t.Errorf("字号 %v 超出 [%v, %v]", a.DanmuFont, danmuFontMin, danmuFontMax)
+	if a.getDanmuFont() > danmuFontMax || a.getDanmuFont() < danmuFontMin {
+		t.Errorf("字号 %v 超出 [%v, %v]", a.getDanmuFont(), danmuFontMin, danmuFontMax)
 	}
-	if a.DanmuArea > danmuAreaMax || a.DanmuArea < danmuAreaMin {
-		t.Errorf("显示区域 %v 超出 [%v, %v]", a.DanmuArea, danmuAreaMin, danmuAreaMax)
+	if a.getDanmuArea() > danmuAreaMax || a.getDanmuArea() < danmuAreaMin {
+		t.Errorf("显示区域 %v 超出 [%v, %v]", a.getDanmuArea(), danmuAreaMin, danmuAreaMax)
 	}
-	if a.DanmuOpacity > danmuOpacityMax || a.DanmuOpacity < danmuOpacityMin {
-		t.Errorf("不透明度 %v 超出 [%v, %v]", a.DanmuOpacity, danmuOpacityMin, danmuOpacityMax)
+	if a.getDanmuOpacity() > danmuOpacityMax || a.getDanmuOpacity() < danmuOpacityMin {
+		t.Errorf("不透明度 %v 超出 [%v, %v]", a.getDanmuOpacity(), danmuOpacityMin, danmuOpacityMax)
 	}
 }
 
@@ -120,11 +120,11 @@ func TestRestoreClampsDanmuParams(t *testing.T) {
 
 	a := newApp()
 	a.restore()
-	if a.DanmuDur <= 0 {
-		t.Fatalf("恢复出来的时长是 %v：弹幕一条都不会显示", a.DanmuDur)
+	if a.getDanmuDur() <= 0 {
+		t.Fatalf("恢复出来的时长是 %v：弹幕一条都不会显示", a.getDanmuDur())
 	}
-	if a.DanmuFont > danmuFontMax {
-		t.Errorf("恢复出来的字号 %v 超上限", a.DanmuFont)
+	if a.getDanmuFont() > danmuFontMax {
+		t.Errorf("恢复出来的字号 %v 超上限", a.getDanmuFont())
 	}
 }
 
@@ -137,17 +137,17 @@ func TestImportKeepsColorWhenDanmuSectionOmitsIt(t *testing.T) {
 	a := newApp()
 	working := [4]uint8{0xFF, 0xD0, 0x40, 0xFF}
 	stroke := [4]uint8{1, 2, 3, 0xFF}
-	a.DanmuColor = rgbaColor(working)
-	a.DanmuStroke = rgbaColor(stroke)
+	a.setDanmuColor(rgbaColor(working))
+	a.setDanmuStroke(rgbaColor(stroke))
 
 	// 只写了开关和字号：颜色 / 描边这两组 key 整个缺失。
 	p := a.planImport("t.json", configFile{Danmu: &fileDanmu{On: true, Font: 32}})
 	a.applyImportPlan(p)
 
-	if got := colorBytes(a.DanmuColor); got != working {
+	if got := colorBytes(a.getDanmuColor()); got != working {
 		t.Fatalf("导入把弹幕颜色改成了 %v，应为 %v：弹幕会变成全透明", got, working)
 	}
-	if got := colorBytes(a.DanmuStroke); got != stroke {
+	if got := colorBytes(a.getDanmuStroke()); got != stroke {
 		t.Fatalf("导入把描边改成了 %v，应为 %v", got, stroke)
 	}
 }
@@ -180,9 +180,9 @@ func itoa(n int64) string {
 // 那个非传递的例子，防止有人图省事把它改回键集合。
 func TestImportDedupUsesSameFollowNotKeys(t *testing.T) {
 	a := newApp()
-	a.Follows = []FollowRecord{
+	a.setFollows([]FollowRecord{
 		{Platform: "b", RoomID: "1", Name: "甲"},
-	}
+	})
 	f := configFile{Follows: []FollowRecord{
 		{Platform: "b", RoomID: "2", Name: "甲"}, // 同昵称不同号：不是同一个人
 	}}

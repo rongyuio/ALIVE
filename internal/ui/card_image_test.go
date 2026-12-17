@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
 
@@ -24,7 +25,7 @@ func TestCardDrawsLoadedCover(t *testing.T) {
 			red.SetRGBA(x, y, color.RGBA{R: 220, G: 20, B: 20, A: 255})
 		}
 	}
-	images.SetLoaderForTest(func(*ui.Context, string, ...netimage.Options) (ui.ImageSource, error) {
+	images.SetLoaderForTest(func(string, ...netimage.Options) (ui.ImageSource, error) {
 		return ui.NewBitmap(red), nil
 	})
 	t.Cleanup(func() {
@@ -36,9 +37,9 @@ func TestCardDrawsLoadedCover(t *testing.T) {
 		Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题",
 		CoverURL: "https://example.invalid/cover.jpg", Live: true,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Background(theme.BgPrimary).Padding(20).Children(func() {
-			Card(c, room, 280, false, func() {}, func() {}, func() {})
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.BgPrimary), s.Padding(20)).Children(func() {
+			Card(room, 280, func() bool { return false }, func() {}, func() {}, func() {})
 		})
 	}, 400, 300)
 	tt.Frame()

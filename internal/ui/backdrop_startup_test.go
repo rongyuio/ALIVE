@@ -22,7 +22,7 @@ func TestStartupBackdropReachesAWallSession(t *testing.T) {
 	}
 
 	a := newApp()
-	a.Platform = wall.Platform
+	a.setPlatform(wall.Platform)
 	s := a.sessionFor(watchKey(wall), wall)
 
 	// 起播那一轮：平台回了取流信息，背景图在里面。

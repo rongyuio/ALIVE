@@ -10,9 +10,9 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 
 | 你在干什么 | 读哪份 |
 |---|---|
-| 碰 MyGo 的代码，或要判断「框架允不允许」 | [third_party/mygo/AGENTS.md](third_party/mygo/AGENTS.md) |
+|碰 MyGo 的代码，或要判断「框架允不允许」|[third_party/mygo/AGENTS.md](third_party/mygo/AGENTS.md)|
 | 查框架的细节：某个控件怎么写、布局、渲染、分发 | [third_party/mygo/docs/README.md](third_party/mygo/docs/README.md) |
-| 第一次改代码或写测试 | `.agents/skills/mygo-maintenance/SKILL.md` |
+| 第一次改代码或写测试 | `.agents/skills/mygo-skills/SKILL.md`，再按它说的取 `go tool mygo skills get maintenance` |
 | 改 `internal/ui` | [doc/conventions/ui.md](doc/conventions/ui.md) |
 | 写测试、跑 e2e | [doc/conventions/testing.md](doc/conventions/testing.md) |
 | 碰路径、打包、写日志、动 `.gitignore` | [doc/conventions/artifacts.md](doc/conventions/artifacts.md) |
@@ -27,7 +27,7 @@ ALIVE 是 Windows 上的直播桌面客户端：界面是 MyGo 的原生 UI（D3
 
 ## 硬线
 
-1. `ui.Element`、`ui.Context`、控件的 `*Parts` 只当参数或返回值。持久的只有应用自己的数据、`ui.Handle`、`ui.Services`；逃逸了 `go tool mygo vet .` 会红。
+1. `ui.Element`、`ui.Context`、控件的 `*Parts` 只当参数或返回值。持久的只有应用自己的数据和 `ui.Signal`、`.Ref(&el)` 存下的元素；逃逸了 `go tool mygo vet .` 会红。
 2. 只有 Windows，没有 cgo。平台分支与 cgo 由 `make rules-check` 盯。
 3. 交活的判据是 `make check` 绿。不许把判据放宽到它能过。
 

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -14,9 +15,11 @@ import (
 //
 // 为什么不用整块 MediaPanel（0.88）当 tint：那个不透明度会把模糊全遮掉，
 // 玻璃就只是贵一点的实色。这里用 0.72，字靠模糊后的背景仍然压得住。
-func mediaPanel(c *ui.Context, el ui.Element) ui.Element {
-	if c.Preferences().ReduceTransparency {
-		return el.Background(theme.MediaPanel)
+func mediaPanel(el ui.Element) ui.Element {
+	c := ui.Current()
+	// 读一次：玻璃还是实色是当下那档设置，设置变了外壳整棵树会重建。
+	if ui.Untrack(c.Preferences).ReduceTransparency {
+		return el.Style(s.Background(theme.MediaPanel))
 	}
 	return el.Material(glass.Glass{Style: glass.Regular, Tint: theme.MediaPanelTint})
 }

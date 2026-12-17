@@ -23,8 +23,8 @@ func TestIslandNeverCarriesTransition(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 
@@ -69,8 +69,8 @@ func TestIslandShowsActivityOnPlayerPage(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 
@@ -115,8 +115,8 @@ func TestIslandTapCollapsesOnPlayerPage(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 	a.playerReturnRoute, a.playerReturnSection = routeHome, 0
@@ -142,17 +142,17 @@ func TestEnterPlayerIsAHardCut(t *testing.T) {
 		name string
 		set  func(a *App)
 	}{
-		{"首页卡片", func(a *App) { a.Streamers = []Streamer{room} }},
+		{"首页卡片", func(a *App) { a.setStreamers([]Streamer{room}) }},
 		{"观测墙墙格", func(a *App) {
-			a.WatchRooms = []Streamer{room}
-			a.FollowsSection = followsSectionWatch
+			a.setWatchRooms([]Streamer{room})
+			a.setFollowsSection(followsSectionWatch)
 		}},
 		{"岛", func(a *App) {}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := newApp()
-			a.Platform = room.Platform
+			a.setPlatform(room.Platform)
 			c.set(a)
 			a.focus = &roomSession{key: key, room: room, loading: true}
 			a.Router = ui.NewRouter(routeHome)
@@ -167,7 +167,7 @@ func TestEnterPlayerIsAHardCut(t *testing.T) {
 			if a.Router.Path() != routePlayer {
 				t.Fatalf("没有进播放页，停在 %s", a.Router.Path())
 			}
-			if a.Router.Transition != ui.TransitionNone {
+			if a.Router.Transition != ui.PageNone {
 				t.Errorf("进播放页排成了 %v：这条路不做页面过渡", a.Router.Transition)
 			}
 			// 第一帧就该是最终版面，不许有「摆位 / 飞行块」把它压在别处。
@@ -189,8 +189,8 @@ func TestLeavePlayerIsAHardCut(t *testing.T) {
 	key := watchKey(room)
 
 	a := newApp()
-	a.Platform = room.Platform
-	a.Streamers = []Streamer{room}
+	a.setPlatform(room.Platform)
+	a.setStreamers([]Streamer{room})
 	a.focus = &roomSession{key: key, room: room, loading: true}
 	a.Router = ui.NewRouter(routeHome)
 	a.playerReturnRoute, a.playerReturnSection = routeHome, 0
@@ -204,7 +204,7 @@ func TestLeavePlayerIsAHardCut(t *testing.T) {
 	if a.Router.Path() == routePlayer {
 		t.Fatal("收起没有离开播放页：退场被推迟了")
 	}
-	if a.Router.Transition != ui.TransitionNone {
+	if a.Router.Transition != ui.PageNone {
 		t.Errorf("收起排成了 %v：这条路不做页面过渡", a.Router.Transition)
 	}
 	// 焦点留着（后台收听），岛继续显示这一路。

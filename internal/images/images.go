@@ -10,6 +10,11 @@
 // 不自己做纹理缓存、不做 GC、不做淘汰：bitmap 的生命周期由框架决定
 // （元素不再引用就释放），缓存条目由 netimage 按 128MiB/256MiB 管。
 //
+// MyGo 1.0 起 netimage.Load 返回一个 ui.Reader：它在视图体里调用一次，
+// 图到了它自己变，调用方把 Shown 交给 ui.Show、把图源交给 ui.Image。
+// 这一层因此也返回 Reader——旧的「调一次拿到 ImageSource 或 nil」在
+// retained 引擎里只会在第一帧判一次，图永远换不上来。
+//
 // 动图（GIF / 动画 WebP）只取首帧：netimage 按静态图解码。B 站的动图
 // 表情因此停在第一帧；原来那套逐帧时钟没有跟着搬过来。
 package images
@@ -26,6 +31,10 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
+
+	// 抖音封面是 WebP。netimage 走 image.Decode，格式靠 blank import 注册；
+	// 漏了它只有抖音图挂，其它平台都是 JPEG。
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -54,8 +63,8 @@ var (
 	// offline 让单测里的取图直接返回 nil，不发任何请求。
 	offline atomic.Bool
 
-	// load 是取图函数；测试可以换掉它注入一张现成的图。
-	load = netimage.Load
+	// load 是取图函数的测试接缝；nil 时走 netimage。
+	load func(url string, maxSide int) ui.ImageSource
 )
 
 // Init 配置 netimage 的 HTTP 出口：桌面 UA，以及按图床 host 补的 Referer。
@@ -88,25 +97,50 @@ func Frame(win *mygo.Window) {
 	}
 }
 
-// Image 返回 url 在约 dipW DIP 宽下的图源；还没到就返回 nil，调用方画占位。
-func Image(c *ui.Context, url string, dipW float32) ui.ImageSource {
+// Image 返回 url 在约 dipW DIP 宽下的图源。在视图体里调用一次，图到了
+// 它自己变；nil 表示这个地址现在不该取图（空、宽度不明、离线）。
+func Image(url string, dipW float32) ui.Reader[ui.ImageSource] {
 	if url == "" || dipW <= 0 || offline.Load() {
 		return nil
 	}
 	side := bucket(dipW)
-	src, _ := load(c, normalizeURL(url, side), netimage.Options{MaxSide: side})
-	return src
+	return reader(normalizeURL(url, side), side)
 }
 
 // Avatar 返回头像图源，全应用共用一个尺寸档，同一张头像只解一次。
-func Avatar(c *ui.Context, url string) ui.ImageSource {
+func Avatar(url string) ui.Reader[ui.ImageSource] {
 	if url == "" || offline.Load() {
 		return nil
 	}
 	side := bucket(avatarDip)
-	src, _ := load(c, normalizeURL(url, side), netimage.Options{MaxSide: side})
-	return src
+	return reader(normalizeURL(url, side), side)
 }
+
+// reader 是取图的那一步：测试接了缝就用缝，否则交给 netimage 跟着状态走。
+func reader(u string, side int) ui.Reader[ui.ImageSource] {
+	if fn := load; fn != nil {
+		return staticSource{src: fn(u, side)}
+	}
+	return netimage.Load(u, netimage.Options{MaxSide: side})
+}
+
+// At 是交给 ui.Image 的那一层：1.0 的 Image 只收函数、信号或位图，
+// 不收 Reader。r 为 nil 时调用方应当整块不建，所以这里假定非 nil。
+func At(r ui.Reader[ui.ImageSource]) func() ui.ImageSource {
+	return func() ui.ImageSource { return r.Get() }
+}
+
+// Shown 是可以直接交给 ui.Show 的条件：图在不在。r 为 nil（不取图）时为假。
+func Shown(r ui.Reader[ui.ImageSource]) func() bool {
+	return func() bool { return r != nil && r.Get() != nil }
+}
+
+// staticSource 是测试注入的那张图：一个不会变的 Reader，不建信号，所以在
+// 视图之外读也安全。
+type staticSource struct{ src ui.ImageSource }
+
+func (s staticSource) Get() ui.ImageSource  { return s.src }
+func (s staticSource) Peek() ui.ImageSource { return s.src }
 
 // Preload 把即将显示的图下到磁盘，不占内存。
 func Preload(urls ...string) {
@@ -185,7 +219,7 @@ func refererFor(host string) string {
 		return "https://www.douyu.com/"
 	case hasHost(host, "huya.com"), hasHost(host, "huyacdn.com"):
 		return "https://www.huya.com/"
-	case hasHost(host, "douyin.com"), hasHost(host, "amemv.com"), hasHost(host, "byteimg.com"):
+	case hasHost(host, "douyin.com"), hasHost(host, "amemv.com"), hasHost(host, "byteimg.com"), hasHost(host, "douyinpic.com"):
 		return "https://live.douyin.com/"
 	}
 	return ""
@@ -200,11 +234,14 @@ func DisableNetworkForTest() { offline.Store(true) }
 
 // SetLoaderForTest 换掉取图函数，供界面测试注入一张现成的图。
 // 注入期间关掉 offline：这张图由测试给，不联网。
-func SetLoaderForTest(fn func(*ui.Context, string, ...netimage.Options) (ui.ImageSource, error)) {
+func SetLoaderForTest(fn func(string, ...netimage.Options) (ui.ImageSource, error)) {
 	if fn == nil {
-		load = netimage.Load
+		load = nil
 		return
 	}
-	load = fn
+	load = func(u string, _ int) ui.ImageSource {
+		src, _ := fn(u)
+		return src
+	}
 	offline.Store(false)
 }

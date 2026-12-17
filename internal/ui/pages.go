@@ -3,6 +3,7 @@ package ui
 import (
 	"sort"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -53,9 +54,9 @@ func subChipKey(name string) string { return name }
 // 顺序按首次出现的先后，不按名字排——否则订阅 / 取消一次，整条 chip
 // 就会重新洗牌，用户找不到刚才点的那枚。
 func (a *App) subChips() []subChip {
-	out := make([]subChip, 0, len(a.Subs))
-	index := make(map[string]int, len(a.Subs))
-	for _, s := range a.Subs {
+	out := make([]subChip, 0, len(a.getSubs()))
+	index := make(map[string]int, len(a.getSubs()))
+	for _, s := range a.getSubs() {
 		key := subChipKey(s.Name)
 		if i, ok := index[key]; ok {
 			// 同一平台的同一分区可能分别订阅在两个分组下（分组名各平台不
@@ -70,7 +71,7 @@ func (a *App) subChips() []subChip {
 		out = append(out, subChip{Name: s.Name, Subs: []Subscription{s}})
 	}
 	for i := range out {
-		out[i].sortByPlatformOrder(a.PlatformOrder)
+		out[i].sortByPlatformOrder(a.getPlatformOrder())
 	}
 	return out
 }
@@ -110,7 +111,7 @@ func (c *subChip) sortByPlatformOrder(order []string) {
 // 默认取成员里的第一枚（也就是顶栏顺序最靠前的那家）；用户在菜单里切过
 // 就记住他的选择。记忆只在本进程内，不落盘。
 func (a *App) activeSub(chip subChip) Subscription {
-	if id := a.subActive[subChipKey(chip.Name)]; id != "" {
+	if id := a.activeSubPlatform(chip); id != "" {
 		for _, s := range chip.Subs {
 			if s.PlatformID == id {
 				return s
@@ -120,13 +121,45 @@ func (a *App) activeSub(chip subChip) Subscription {
 	return chip.Subs[0]
 }
 
+// subActiveVersion 是 subActive 的版本信号：这一行、每枚 chip 的实底胶囊
+// 与「取消订阅」都读它。map 是普通字段，不通知任何订阅者；版本信号让
+// 读的地方（样式闭包、DynamicOn 键）跟着换代。
+func (a *App) subActiveVersion() *ui.Signal[int] {
+	if a.subActiveVer == nil {
+		a.subActiveVer = ui.NewSignal(0)
+	}
+	return a.subActiveVer
+}
+
+// setSubActive 是 subActive 的唯一写口：改完 map 再升版本。
+func (a *App) setSubActive(key, platformID string) {
+	a.subActive[key] = platformID
+	a.subActiveVersion().Update(func(v int) int { return v + 1 })
+}
+
+// removeSubActive 删一家；只有真的删掉了才升版本。
+func (a *App) removeSubActive(key, platformID string) {
+	if a.subActive[key] != platformID {
+		return
+	}
+	delete(a.subActive, key)
+	a.subActiveVersion().Update(func(v int) int { return v + 1 })
+}
+
+// activeSubPlatform 是这枚 chip 当前活动平台的 id：读版本信号，在样式闭包
+// 或键函数里调用才会订阅，map 一变就重算。
+func (a *App) activeSubPlatform(chip subChip) string {
+	a.subActiveVersion().Get()
+	return a.subActive[subChipKey(chip.Name)]
+}
+
 // subIndex 返回一条订阅在 a.Subs 里的下标，找不到返回 -1。
 //
 // 按「平台 + 分区名」认人，不比 Group：同一个分区在各平台的分组名
 // 本来就不一致（B 站「手游」/ 斗鱼「手游休闲」），带上 Group 反而
 // 会让同一条订阅匹配不上自己。
 func (a *App) subIndex(s Subscription) int {
-	for i, cur := range a.Subs {
+	for i, cur := range a.getSubs() {
 		if cur.PlatformID == s.PlatformID && cur.Name == s.Name {
 			return i
 		}
@@ -142,33 +175,59 @@ func (a *App) subIndex(s Subscription) int {
 //
 // 取消订阅放在这一行最右侧，和首页分区栏的「＋订阅分区」同一个位置、
 // 同一套按钮语言。
-func (a *App) subscribeRow(c *ui.Context) {
+func (a *App) subscribeRow() {
+	// 订阅集合住在 subs 信号上（订阅、取消、导入都走 setSubs）：按订阅
+	// 指纹换代，chip 条和右侧「取消订阅」才不会停在旧的一份上。
+	ui.DynamicOn(func() uint64 { return subsSig(a.getSubs()) }, func(uint64) {
+		a.subscribeRowBody()
+	})
+}
+
+// subscribeRowBody 按当前订阅集合建一行 chip。
+func (a *App) subscribeRowBody() {
 	// 空订阅不画任何东西：这一行是二级分级，没有分级就没有行。说明由
 	// 内容区的空态承担（subscribeEmpty）——两处各说一遍同一句话，用户读到
 	// 的第一条还是个只占一行、下面立刻重复的横条。
-	if len(a.Subs) == 0 {
+	if len(a.getSubs()) == 0 {
 		return
 	}
 	chips := a.subChips()
-	if a.SubIndex < 0 || a.SubIndex >= len(chips) {
-		a.SubIndex = 0
-	}
+	// 选中位越界（导入 / 删订阅之后）由下面 picked() 与 subscribeFeed 的
+	// 读侧夹到合法范围，不在构建体里回写信号。
 
 	// chip 的宽度从里面量出来：左右内边距、分区名、每个平台胶囊，
 	// 外加这两段 gap。量法和真实布局必须一致，否则滑块会停在半个 chip 上。
-	box := subscribeBox(c, chips)
+	box := subscribeBox(chips)
 	a.subsBox = box
 
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.ScrollHorizontal(c).Scrollbars(false).Grow(1).Padding(2).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				slider(c, "subs-slide", box, a.SubIndex, 34, theme.RadiusFull, theme.Accent)
+	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		// 选中位和右侧「取消订阅」都读信号：点 chip 只写 SubIndex，滑块和
+		// 按钮得自己跟过去（按钮取消的是当前这一枚的当前平台）。
+		picked := func() int {
+			i := a.getSubIndex()
+			if i < 0 || i >= len(chips) {
+				return 0
+			}
+			return i
+		}
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Padding(2)).Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				sliderAt("subs-slide", box, picked, 34, theme.RadiusFull, theme.Accent)
 				for i := range chips {
-					a.subscribeChip(c, i, chips[i])
+					a.subscribeChip(i, chips[i])
 				}
 			})
 		})
-		a.unsubscribeButton(c, chips[a.SubIndex])
+		// 「取消订阅」删的是当前 chip 当前活动平台的那一家：活动平台变了要
+		// 重画，按钮上的动作也要跟着换，不能停在建按钮那一刻。
+		type subPick struct {
+			idx    int
+			active string
+		}
+		ui.DynamicOn(func() subPick {
+			i := picked()
+			return subPick{idx: i, active: a.activeSub(chips[i]).PlatformID}
+		}, func(p subPick) { a.unsubscribeButton(chips[p.idx]) })
 	})
 }
 
@@ -176,65 +235,57 @@ func (a *App) subscribeRow(c *ui.Context) {
 //
 // 取消的是「当前 chip 的当前平台」：用户看到的就是这一屏，胶囊上实底的
 // 那家就是它。所以按钮不需要再解释取消谁。
-func (a *App) unsubscribeButton(c *ui.Context, chip subChip) {
-	active := a.activeSub(chip)
-	btn := ui.Row(c).Height(chipH).Padding(0, 13, 0, 13).Gap(6).
-		Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-		Label("取消订阅").Border(1, theme.Border)
-	btn.Background(hoverSurface(btn, "unsub-bg", btn.Hovered(), theme.AccentSoft))
-	btn.BorderColor(hoverInk(btn, "unsub-border", btn.Hovered(), theme.Border, theme.AccentInk))
-	if btn.Clicked() {
-		a.removeSubPlatform(chip, active.PlatformID)
-	}
+func (a *App) unsubscribeButton(chip subChip) {
+	btn := ui.Row().Style(style.Height(chipH), style.Padding(0, 13, 0, 13), style.Gap(6), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1)).Label("取消订阅")
+	btn.Style(hoverFill(theme.AccentSoft))
+	btn.Style(hoverBorder(theme.Border, theme.AccentInk))
+	btn.OnClick(func() {
+		// 点击时再读一次当前活动平台，防止键还没来得及换代。
+		a.removeSubPlatform(chip, a.activeSub(chip).PlatformID)
+	})
 	btn.Children(func() {
 		col := theme.AccentInk
-		ui.Icon(c, iconMinus).FontSize(13).TextColor(col)
-		ui.Text(c, "取消订阅").FontSize(theme.TextSM).
-			FontWeight(600).TextColor(col)
+		ui.Icon(iconMinus).Style(style.FontSize(13), style.TextColor(col))
+		ui.Text("取消订阅").Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.TextColor(col))
 	})
 }
 
 // subscribeChip 是订阅条上的一枚 chip：分区名在前，平台胶囊在后。
-func (a *App) subscribeChip(c *ui.Context, idx int, chip subChip) ui.Element {
-	selected := idx == a.SubIndex
-	active := a.activeSub(chip)
+func (a *App) subscribeChip(idx int, chip subChip) ui.Element {
+	// 选中与否读信号：滑块滑过来之后字色、字重也得跟着走。
+	picked := func() bool { return a.getSubIndex() == idx }
 
-	el := ui.Row(c).Height(34).Padding(0, 14, 0, 10).Gap(6).
-		Radius(theme.RadiusFull).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label("订阅分区:" + chip.Name).
+	el := ui.Row().Style(style.Height(34), style.Padding(0, 14, 0, 10), style.Gap(6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label("订阅分区:" + chip.Name).
 		// 平台集合是这枚 chip 的关键信息，读屏也要拿到
 		Description("订阅了 " + chipPlatforms(chip))
 	// 选中态由滑块画。未选中不画底，否则会把经过的滑块盖住；
-	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverSurfaceOn。
-	el.Background(hoverSurfaceOn(el, "subs-chip-bg", el.Hovered() && !el.Clicked(), !selected, theme.FillTertiary))
-	if el.Clicked() {
-		if idx != a.SubIndex {
-			// 换 chip 后列表回到顶部。换的是另一套行，
-			// 整份状态重置（只挪偏移会先用旧位置铺新数据，闪一下）。
-			a.SubList = ui.ListState{}
-			a.navFlip(&a.followsSeq)
+	// 点下去的那一帧也不画（这一帧滑块还在上一格），见 hoverFillWhenNot。
+	el.Style(hoverFillWhenNot(picked, theme.FillTertiary))
+	el.OnClick(func() {
+		if idx != a.getSubIndex() {
+			// 换 chip 后列表回到顶部：换一套行就是换 key，列表按身份自己对齐。
+			a.navFlip(a.ensureFollowsSeq())
 		}
-		a.SubIndex = idx
-	}
+		a.setSubIndex(idx)
+	})
 
 	el.Children(func() {
 		// 分区名是主体，比平台大一档
-		nameColor := theme.TextPrimary
-		if selected {
-			nameColor = theme.AccentText
-		}
-		txt := ui.Text(c, chip.Name).FontSize(theme.TextSM).SingleLine()
-		txt.TextColor(txt.AnimateColor("sub-name", nameColor, theme.Slide()))
-		if selected {
-			txt.FontWeight(600)
-		} else {
-			txt.FontWeight(500)
-		}
+		ui.Text(chip.Name).
+			Style(style.FontSize(theme.TextSM), style.SingleLine(true)).
+			Style(style.Dynamic(func() style.Attr {
+				if picked() {
+					return style.TextColor(theme.AccentText)
+				}
+				return style.TextColor(theme.TextPrimary)
+			})).
+			Style(pickWeight(picked))
 
 		// 平台胶囊：当前看的那家实底，其余只留字
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			for _, sub := range chip.Subs {
-				a.subPlatformTag(c, idx, chip, sub, selected, sub.PlatformID == active.PlatformID)
+				current := func() bool { return a.activeSub(chip).PlatformID == sub.PlatformID }
+				a.subPlatformTag(idx, chip, sub, picked, current)
 			}
 		})
 	})
@@ -264,46 +315,52 @@ func subTagGrow() ui.Animation {
 // 布局：chip 宽度和滑块位置全程不动，否则 hover 一下整行就会抖。
 // MyGo 的命中测试走反变换后的世界矩阵，所以放大后的区域连点击范围
 // 一起变大——这也是放大有意义的地方。
-func (a *App) subPlatformTag(c *ui.Context, idx int, chip subChip, sub Subscription, selected, current bool) {
-	tag := ui.Box(c).Height(20).Padding(0, 6, 0, 6).
-		Radius(theme.RadiusFull).Center().
-		Cursor(ui.CursorPointer).
-		Label("平台:" + sub.Platform + " " + chip.Name)
+func (a *App) subPlatformTag(idx int, chip subChip, sub Subscription, selected func() bool, current func() bool) {
+	tag := ui.Box().Style(style.Height(20)).Label("平台:" + sub.Platform + " " + chip.Name)
 
-	hovered := tag.Hovered()
-	bg, fg := ui.Transparent, theme.TextTertiary
-	// 指针下的胶囊取当前平台那套实底：放大只有字变大时，看起来像字号
-	// 变了而不是「这里是个按钮」；底色一起亮起来，放大才有块的分量。
-	if current || hovered {
-		bg, fg = theme.FillSecondary, theme.TextPrimary
-	}
-	if selected {
-		fg = theme.AccentText
-		if current || hovered {
-			bg, fg = theme.AccentText, theme.Accent
-		}
-	}
-	tag.Background(tag.AnimateColor("sub-tag-bg-"+sub.PlatformID, bg, theme.Slide()))
+	// 放大走 Pose 过渡：原点在中心，指针进来才变大。颜色是另一条过渡
+	// （inkFade 走 HoverInk 弹簧），1.0 的 ui.Animate 是单槽，两条必须分挂
+	// 内外两层，否则后者会把前者整份替换。
+	tag.Style(style.Origin(0.5, 0.5),
+		style.Hover(style.ScaleX(subTagHoverScale), style.ScaleY(subTagHoverScale)),
+		ui.Animate(&ui.Transition{Animation: subTagGrow(), Pose: true}))
 
-	target := float32(1)
-	if hovered {
-		target = subTagHoverScale
-	}
-	scale := tag.AnimateTo("sub-tag-scale-"+sub.PlatformID, target, subTagGrow())
-	tag.Scale(scale, scale).TransformOrigin(0.5, 0.5)
-
-	if tag.Clicked() {
+	tag.OnClick(func() {
 		a.activateSubChipPlatform(idx, chip, sub.PlatformID)
-	}
+	})
 
 	tag.Children(func() {
-		txt := ui.Text(c, sub.Platform).FontSize(10).LetterSpacing(0.02)
-		txt.TextColor(txt.AnimateColor("sub-tag-"+sub.PlatformID, fg, theme.Slide()))
-		if current {
-			txt.FontWeight(600)
-		} else {
-			txt.FontWeight(500)
-		}
+		ink := ui.Box().Style(style.Height(20), style.Padding(0, 6, 0, 6), style.Radius(theme.RadiusFull), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
+		// 常态与「指针下 / 当前平台」两档各给一层，由样式层切换；选中态压在最上。
+		// 指针下的胶囊取当前平台那套实底：放大只有字变大时，看起来像字号
+		// 变了而不是「这里是个按钮」；底色一起亮起来，放大才有块的分量。
+		ink.Style(style.Dynamic(func() style.Attr {
+			switch {
+			case current():
+				// 当前这一家：实底。选中 chip 里用强调字 + 强调底，
+				// 其余用次级底 + 主文字。
+				if selected() {
+					return style.Of(style.Background(colorNow(theme.AccentText)), style.TextColor(colorNow(theme.Accent)), inkFade())
+				}
+				return style.Of(style.Background(colorNow(theme.FillSecondary)), style.TextColor(colorNow(theme.TextPrimary)), inkFade())
+			case selected():
+				// 选中 chip 里的胶囊：常态就是强调字，指针经过反过来用强调底。
+				return style.Of(style.Background(style.Transparent), style.TextColor(colorNow(theme.AccentText)),
+					style.Hover(style.Background(colorNow(theme.AccentText)), style.TextColor(colorNow(theme.Accent))),
+					inkFade())
+			}
+			return style.Of(style.Background(style.Transparent), style.TextColor(colorNow(theme.TextTertiary)),
+				style.Hover(style.Background(colorNow(theme.FillSecondary)), style.TextColor(colorNow(theme.TextPrimary))),
+				inkFade())
+		}))
+		ink.Children(func() {
+			ui.Text(sub.Platform).Style(style.FontSize(10), style.LetterSpacing(0.02), style.FontWeight(func() style.Weight {
+				if current() {
+					return 600
+				}
+				return 500
+			}))
+		})
 	})
 }
 
@@ -312,13 +369,12 @@ func (a *App) subPlatformTag(c *ui.Context, idx int, chip subChip, sub Subscript
 // 点胶囊时两件事可能同时发生：换平台、换 chip。代次只加一次。
 func (a *App) activateSubChipPlatform(idx int, chip subChip, platformID string) {
 	key := subChipKey(chip.Name)
-	if idx == a.SubIndex && a.subActive[key] == platformID {
+	if idx == a.getSubIndex() && a.subActive[key] == platformID {
 		return
 	}
-	a.subActive[key] = platformID
-	a.SubIndex = idx
-	a.SubList = ui.ListState{}
-	a.followsSeq++
+	a.setSubActive(key, platformID)
+	a.setSubIndex(idx)
+	a.ensureFollowsSeq().Update(func(v int) int { return v + 1 })
 }
 
 // removeSubPlatform 取消一枚 chip 上某个平台的订阅。
@@ -329,24 +385,21 @@ func (a *App) activateSubChipPlatform(idx int, chip subChip, platformID string) 
 func (a *App) removeSubPlatform(chip subChip, platformID string) {
 	// 删掉这家在**所有分组**下的同名订阅，不只第一条：chip 上这家只出现
 	// 一次（见 subChips），留下另一条就等于「取消了，胶囊还在」。
-	kept := a.Subs[:0]
-	for _, s := range a.Subs {
+	kept := make([]Subscription, 0, len(a.getSubs()))
+	for _, s := range a.getSubs() {
 		if s.PlatformID == platformID && s.Name == chip.Name {
 			continue
 		}
 		kept = append(kept, s)
 	}
-	if len(kept) == len(a.Subs) {
+	if len(kept) == len(a.getSubs()) {
 		return
 	}
-	a.Subs = kept
+	a.setSubs(kept)
 
 	key := subChipKey(chip.Name)
-	if a.subActive[key] == platformID {
-		delete(a.subActive, key)
-	}
+	a.removeSubActive(key, platformID)
 	a.clampSubIndex()
-	a.SubList = ui.ListState{}
 	a.markDirty()
 	a.toastTone("已取消订阅"+chip.Name, toastSuccess)
 }
@@ -354,8 +407,8 @@ func (a *App) removeSubPlatform(chip subChip, platformID string) {
 // clampSubIndex 把选中项收回 chip 数量的范围内。
 func (a *App) clampSubIndex() {
 	n := len(a.subChips())
-	if a.SubIndex >= n {
-		a.SubIndex = max(0, n-1)
+	if a.getSubIndex() >= n {
+		a.setSubIndex(max(0, n-1))
 	}
 }
 
@@ -372,19 +425,16 @@ func chipPlatforms(chip subChip) string {
 }
 
 // subscribeEmpty 是还没有任何订阅时的空态。
-func (a *App) subscribeEmpty(c *ui.Context) {
-	ui.Box(c).Grow(1).Center().Children(func() {
-		ui.Column(c).Gap(9).Center().Children(func() {
-			box := ui.Box(c).Size(64, 64).Radius(theme.RadiusXL).
-				Background(theme.AccentSofter).
-				Border(1, theme.AccentSoft).Center()
+func (a *App) subscribeEmpty() {
+	ui.Box().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(9), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			box := ui.Box().Style(style.Width(64), style.Height(64), style.Radius(theme.RadiusXL), style.Background(theme.AccentSofter), style.BorderWidth(1), style.BorderColor(theme.AccentSoft), style.Align(style.Center), style.Justify(style.Center))
 			box.Children(func() {
-				ui.Icon(c, iconBookmark).FontSize(26).TextColor(theme.AccentInk)
+				ui.Icon(iconBookmark).Style(style.FontSize(26), style.TextColor(theme.AccentInk))
 			})
-			ui.Text(c, "还没有订阅任何分区").FontSize(theme.TextLG).
-				FontWeight(600).TextColor(theme.TextPrimary).Padding(0, 0, 6, 0)
-			ui.Text(c, "进入任意主播列表，在分区栏点击「订阅分区」即可加到这里。").
-				FontSize(theme.TextSM).TextColor(theme.TextTertiary)
+			ui.Text("还没有订阅任何分区").Style(style.FontSize(theme.TextLG), style.FontWeight(600), style.TextColor(theme.TextPrimary), style.Padding(0, 0, 6, 0))
+			ui.Text("进入任意主播列表，在分区栏点击「订阅分区」即可加到这里。").
+				Style(style.FontSize(theme.TextSM), style.TextColor(theme.TextTertiary))
 		})
 	})
 }
@@ -394,16 +444,16 @@ func (a *App) subscribeEmpty(c *ui.Context) {
 // chip 是 14/10 的内边距、分区名（13px）、一段 6 的 gap、每个平台胶囊
 // （6+6 内边距、10px 字）、胶囊之间 4 的 gap。量法和真实布局必须一致，
 // 否则滑块会停在半个 chip 上。
-func subscribeBox(c *ui.Context, chips []subChip) rowBox {
+func subscribeBox(chips []subChip) rowBox {
 	box := rowBox{x: make([]float32, len(chips)), w: make([]float32, len(chips))}
 	var x float32
 	for i, chip := range chips {
-		w := 14 + textWidth(c, chip.Name, theme.TextSM, labelWeight) + 6 + 10
+		w := 14 + textWidth(chip.Name, theme.TextSM, labelWeight) + 6 + 10
 		for j, sub := range chip.Subs {
 			if j > 0 {
 				w += 4
 			}
-			w += 12 + textWidth(c, sub.Platform, 10, 600)
+			w += 12 + textWidth(sub.Platform, 10, 600)
 		}
 		box.x[i], box.w[i] = x, w
 		x += w + 6 // bar 的 gap

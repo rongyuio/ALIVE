@@ -128,10 +128,6 @@ var (
 	iconMinus    = iconSVG(`<path d="M5 12h14"/>`)
 	// 面板把手的收起 / 展开键是 14px / 2.8 描边，比常规 2px 粗一档。
 	// 面板展开时用 ChevronRight（指向面板里），收起时用 ChevronLeft。
-	iconChevronRightBold = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ` +
-			`stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">` +
-			`<path d="m9 18 6-6-6-6"/></svg>`))
 	iconChevronLeftBold = ui.MustParseSVG([]byte(
 		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ` +
 			`stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">` +

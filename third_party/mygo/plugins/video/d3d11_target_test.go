@@ -18,7 +18,7 @@ import (
 func TestSurfaceIDsAreUnique(t *testing.T) {
 	seen := map[uint64]bool{}
 	for i := range 100 {
-		id := scene.NextSurfaceID()
+		id := scene.NextNativeID()
 		if id == 0 {
 			t.Fatal("Surface 的 ID 不能是 0")
 		}
@@ -39,7 +39,7 @@ func TestTargetUsesSurfaceIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(src)
-	if !strings.Contains(body, "scene.NextSurfaceID()") {
+	if !strings.Contains(body, "scene.NextNativeID()") {
 		t.Fatal("建纹理之后没有换新 ID：渲染器会把十格墙的纹理当成同一块")
 	}
 	if strings.Contains(body, "t.id++") {

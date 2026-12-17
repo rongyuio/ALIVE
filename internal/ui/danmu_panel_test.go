@@ -1,38 +1,69 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
 )
 
-// 弹幕面板的 Key 不能捕获某一帧的局部切片。
+// 面板建的是一份读得出来的历史，不是某一帧的切片。
 //
-// Key 存进长期 ListState：面板收起后 danmuPanelList 不再执行，闭包一直是旧
-// 快照；别处调 Key 会拿到过期切片并越界。现在它每次现读 a.DanmuLog 并自己
-// clamp，日志变长之后照样安全。
-func TestPanelListKeySurvivesLogGrowth(t *testing.T) {
+// 1.0 的视图只建一次：把 DanmuLog 直接传给 ui.List，等于把建视图那一帧的历史
+// 定死，之后新弹幕照进，面板再也不长。列表的项目绑在版本号上，历史长一条、
+// 版本号推一格，列表才重取切片——这条量的是后果：后到的弹幕真的出现在面板里。
+func TestPanelListGrowsWithHistory(t *testing.T) {
 	a := newApp()
-	a.DanmuLog = nil
-	tt := ui.NewTester(func(c *ui.Context) { a.danmuPanelList(c) }, 400, 600)
-	tt.Frame() // 面板建一帧，装好 Key
+	a.clearDanmuLog()
+	tt := ui.NewTester(func() { a.danmuPanelList() }, 400, 600)
+	tt.Frame()
 
-	// 面板不再重建的情况下日志变长：Key 必须读到新的那份，且不许越界。
+	// 面板已经建好、不会再重建：之后到的弹幕必须自己进来。
 	for i := 0; i < 5; i++ {
-		a.DanmuLog = append(a.DanmuLog, danmuLine{Seq: uint64(100 + i)})
+		a.appendDanmuLog(danmuLine{Seq: uint64(100 + i), Text: fmt.Sprintf("后到 %d", i)})
 	}
-	if got := a.PanelList.Key(4); got != uint64(104) {
-		t.Fatalf("Key(4) = %v，应为 104：闭包还在读旧快照", got)
-	}
-	// 越界下标不许和真行撞身份。ListState 拿 Key 区分行，撞上就是两行共用一份
-	// 状态（MyGo 在 Tester 里会直接 panic）。现在越界返回下标本身。
-	for i := 0; i < 5; i++ {
-		if a.PanelList.Key(999) == a.PanelList.Key(i) {
-			t.Fatalf("越界下标 999 和第 %d 行撞了身份 %v", i, a.PanelList.Key(999))
+	tt.Frame()
+
+	shows := func(want string) bool {
+		for _, s := range tt.Texts() {
+			if s == want {
+				return true
+			}
 		}
+		return false
+	}
+	for i := 0; i < 5; i++ {
+		if want := fmt.Sprintf("后到 %d", i); !shows(want) {
+			t.Fatalf("面板没显示 %q：列表还钉在首帧那份切片上", want)
+		}
+	}
+
+	// 换台清空历史：列表必须跟着空，不许留着上一间的弹幕。
+	a.clearDanmuLog()
+	tt.Frame()
+	if shows("后到 0") {
+		t.Fatal("清空历史之后面板还留着上一间的弹幕")
+	}
+}
+
+// 面板尾部只留 danmuPanelMaxLines 条：历史本身留 danmuLogMax，面板比它短。
+func TestPanelLinesAreTrimmed(t *testing.T) {
+	a := newApp()
+	a.clearDanmuLog()
+	total := danmuPanelMaxLines + 20
+	for i := 0; i < total; i++ {
+		a.appendDanmuLog(danmuLine{Seq: uint64(i + 1)})
+	}
+	got := a.panelLines()
+	if len(got) != danmuPanelMaxLines {
+		t.Fatalf("面板取到 %d 条，应为 %d", len(got), danmuPanelMaxLines)
+	}
+	if last := got[len(got)-1].Seq; last != uint64(total) {
+		t.Fatalf("面板最后一条是 %d，应为 %d：截断截错了那一头", last, total)
 	}
 }
 
@@ -98,7 +129,7 @@ func TestSuperChatColorsPreferPlatformTriple(t *testing.T) {
 	}
 }
 
-// 平台色里有一支坏值就整张退回档位表：ui.Hex 遇到 '#ZZZZZZ' 会 panic，
+// 平台色里有一支坏值就整张退回档位表：s.Hex 遇到 '#ZZZZZZ' 会 panic，
 // 一条脏数据不许打崩渲染路径，也不许只换掉坏的那一段，做出半张平台的卡。
 func TestSuperChatColorsDropMalformedPlatformColor(t *testing.T) {
 	d := danmuLine{
@@ -121,4 +152,35 @@ func TestSuperChatColorsDropMalformedPlatformColor(t *testing.T) {
 
 // hexOf 把颜色写回 #RRGGBB。theme.HexOf 出的是小写，档位表写的是大写，
 // 比较时统一成大写。
-func hexOf(c ui.Color) string { return strings.ToUpper(theme.HexOf(c)) }
+func hexOf(c s.Color) string { return strings.ToUpper(theme.HexOf(c)) }
+
+// 弹幕面板左沿的 5px 热区要真能拖：按下记下起点宽度，左移变宽、右移变窄，
+// 并且钳在 168–320。热区在视图里排在列表之后，才不会被列表的可点内容盖住。
+func TestPanelResizerDragsWidth(t *testing.T) {
+	a := newPlayingPlayerApp(t, true)
+	a.setDanmuPanelOn(true)
+	a.setDanmuPanelW(240)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	tt.Frame()
+
+	r, ok := tt.Find("拖动调整弹幕面板宽度")
+	if !ok {
+		t.Fatal("找不到弹幕面板拖拽热区")
+	}
+	from := ui.Point{X: r.X + 2, Y: r.Y + r.H/2}
+	tt.Drag(from, ui.Point{X: from.X - 60, Y: from.Y})
+	if a.getDanmuPanelW() != 300 {
+		t.Fatalf("左拖 60 后宽度 = %v，应为 300", a.getDanmuPanelW())
+	}
+
+	r2, ok := tt.Find("拖动调整弹幕面板宽度")
+	if !ok {
+		t.Fatal("拖完之后找不到热区")
+	}
+	from2 := ui.Point{X: r2.X + 2, Y: r2.Y + r2.H/2}
+	tt.Drag(from2, ui.Point{X: from2.X + 500, Y: from2.Y})
+	if a.getDanmuPanelW() != danmuPanelMinW {
+		t.Fatalf("右拖到底宽度 = %v，应为下限 %v", a.getDanmuPanelW(), danmuPanelMinW)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,12 +15,12 @@ import (
 // 就不会请求帧、静默停住。现在每个 spinner 自己请求下一帧，这两条钉住后果：
 // 环还在请求帧、相位还在走、同一帧里多个环同相位。
 func TestSpinnerKeepsFramesComing(t *testing.T) {
-	view := func(c *ui.Context) {
-		ui.Column(c).Fill().Center().Children(func() { spinner(c, 24) })
+	view := func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { spinner(24) })
 	}
 	tt := ui.NewTester(view, 40, 40)
 	tt.Frame()
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("spinner 没有请求下一帧——环转不起来")
 	}
 	first := tt.Image()
@@ -31,10 +32,10 @@ func TestSpinnerKeepsFramesComing(t *testing.T) {
 
 // 同一帧里的两个环必须同相位：转角来自 c.Now()，不该各转各的。
 func TestSpinnersSharePhase(t *testing.T) {
-	view := func(c *ui.Context) {
-		ui.Row(c).Fill().Center().Gap(16).Children(func() {
-			spinner(c, 24)
-			spinner(c, 24)
+	view := func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
+			spinner(24)
+			spinner(24)
 		})
 	}
 	const w, h = 96, 40

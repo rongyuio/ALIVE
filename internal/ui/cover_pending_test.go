@@ -5,6 +5,7 @@ package ui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/theme"
@@ -24,13 +25,12 @@ import (
 // 判据是「平」和「等于卡片底」两件事，不是「亮度落在某个区间」：
 // 只要画了任何东西（色块、受光边、柔光），就至少有一条会红。
 func TestPendingCoverPaintsNothing(t *testing.T) {
-
 	for _, palette := range []string{"tech-day", "tech-night"} {
 		t.Run(palette, func(t *testing.T) {
 			applyPalette(t, palette)
 
 			pts := samplePendingCover(t)
-			t.Logf("配色 %s：封面区三点 = %v，卡片底 = %v", palette, pts, theme.BgSecondary)
+			t.Logf("配色 %s：封面区三点 = %v，卡片底 = %v", palette, pts, theme.BgSecondary())
 
 			// 1) 平：三个取样点必须一样。画了色块或柔光，这里就会散开。
 			for i := 1; i < len(pts); i++ {
@@ -42,7 +42,7 @@ func TestPendingCoverPaintsNothing(t *testing.T) {
 			}
 
 			// 2) 等于卡片底：不画，露出的就是卡片自己的底色。
-			bg := theme.BgSecondary
+			bg := theme.BgSecondary()
 			want := [3]uint8{bg.R, bg.G, bg.B}
 			for c := 0; c < 3; c++ {
 				if d := int(pts[0][c]) - int(want[c]); d > 8 || d < -8 {
@@ -60,9 +60,9 @@ func samplePendingCover(t *testing.T) [][3]uint8 {
 		Platform: "bilibili", RoomID: "42", Name: "甲", Title: "标题",
 		CoverURL: "https://example.invalid/never.jpg", Live: true,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Background(theme.BgPrimary).Padding(20).Children(func() {
-			Card(c, room, 280, false, func() {}, func() {}, func() {})
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.BgPrimary), s.Padding(20)).Children(func() {
+			Card(room, 280, func() bool { return false }, func() {}, func() {}, func() {})
 		})
 	}, 400, 300)
 	tt.Frame()

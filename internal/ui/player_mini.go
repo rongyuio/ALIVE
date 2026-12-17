@@ -1,9 +1,8 @@
 package ui
 
 import (
-	"time"
-
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -54,7 +53,7 @@ func (a *App) togglePip() {
 	}
 	// 主窗口要是正全屏着，先退出来：隐藏一个全屏窗口，恢复时的窗口状态不可预期
 	if a.Win != nil {
-		a.WinFull = false
+		a.setWinFull(false)
 		if windowFullScreen(a.Win) {
 			windowSetFullScreen(a.Win, false)
 		}
@@ -118,16 +117,17 @@ func (a *App) showMain() {
 //
 // 整个画面就是拖动区（我的窗口移动不了比什么都难受），
 // 控制条浮在底部、指针进来才淡入——系统的 PiP 也是鼠标移上去才出控件。
-func (a *App) MiniPlayer(c *ui.Context) {
+func (a *App) MiniPlayer() {
 	// 小窗存在的时候主窗口是收起来的，播放页不再构建——那边每帧做的
 	// syncPlayer / trackFirstFrame 全部停摆，得在这里接上：
 	//   syncPlayer    暂停键翻了焦点会话的播放意图之后真的要推给播放器
 	//   trackFirstFrame  首帧预算、地址到期、断流看门狗
-	a.syncPlayer()
-	a.trackFirstFrame()
+	c := ui.Current()
 
-	root := ui.Box(c).Fill().Background(theme.Black).Clip()
-	hovered := root.Hovered()
+	root := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Black), s.Overflow(s.Clip))
+	// 指针在不在小窗里：控制条据此淡入淡出，所以要先是信号。
+	hovered := ui.NewSignal(false)
+	root.OnHover(func(in bool) { hovered.Set(in) })
 
 	root.Children(func() {
 		// 画面：和播放页同一条优先级——有播放器就画真流，首帧没到（或者
@@ -136,79 +136,97 @@ func (a *App) MiniPlayer(c *ui.Context) {
 		// Video 必须画：MyGo 的播放器只在「窗口可见、并且这一帧把它画出来」
 		// 时推进，mpv 的画面也是那时才被取走。之前这里只有封面，主窗口一藏，
 		// 全应用就没有任何一帧在显示这个播放器，画面自然永远是静止的封面。
-		p := a.media.eng()
-		if p != nil {
-			ui.Video(c, p).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Contain)
-		}
-		if p == nil || !p.Ready() {
-			w, _ := c.Size()
-			if src := images.Image(c, a.currentCover(), w); src != nil {
-				ui.Image(c, src).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
-			} else {
-				// 封面还在路上：给小窗自己排一次重绘，否则它不会跟着缓存刷新
-				c.After(200 * time.Millisecond)
+		//
+		// 播放器是换得来的（切房间、切平台、重连都会换一个），所以这一块
+		// 按它换代：读一次 a.media.eng() 写死，换了播放器之后小窗还在画
+		// 上一路的最后一帧。
+		stage := a.pl().stage
+		ui.DynamicOn(func() *ui.VideoPlayer { return stage.Get().player }, func(player *ui.VideoPlayer) {
+			if player != nil {
+				ui.Video(player).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
 			}
-		}
+		})
+		// 首帧到了封面就撤：两边都读舞台那一份投影，不读建视图那一刻的
+		// eng() / Ready()。
+		ui.Show(func() bool { s := stage.Get(); return s.player == nil || !s.ready }, func() {
+			// 封面分辨率只决定解哪一档图：细节档位差一档不影响画面正确性，
+			// 换窗口大小后下一次重建就对上。
+			w := c.Size().Peek().Width
+			if src := images.Image(a.currentCover(), w); src != nil {
+				ui.Image(images.At(src)).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0))
+			}
+		})
 
 		// 拖动区：铺满整个画面。控制条后画，所以仍然可点。
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).DragWindow()
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).DragWindow()
 
 		// 底部控制条：半透明长条，和主控制台同一套材质。
 		//
 		// 浏览器的 PiP 由系统托管，里面一个自绘控件都没有；原生版的窗口
 		// 没有系统给的关闭键，所以留最少的两个：播放/暂停、关闭。别的都不放，
 		// 小窗越小越不碍事。
-		bar := ui.Row(c).Absolute().Left(8).Right(8).Bottom(8).Height(36).
-			Padding(4, 8, 4, 8).Radius(12).Gap(8).AlignItems(ui.Center).
-			Background(theme.MediaBarBg).
-			Border(1, theme.MediaHair)
-		op := bar.AnimateTo("mini-bar", boolF(hovered), theme.Micro())
-		bar.Opacity(op)
+		bar := ui.Row().
+			Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Height(36),
+				s.Padding(4, 8, 4, 8), s.Radius(12), s.Gap(8), s.Align(s.Center),
+				s.Background(theme.MediaBarBg), s.BorderWidth(1), s.BorderColor(theme.MediaHair)).
+			Style(s.Opacity(func() float32 { return boolF(hovered.Get()) }),
+				ui.Animate(&ui.Transition{Animation: theme.Micro(), Opacity: true}))
 		// 淡出时既不该还能点到，也不该留在 Tab 序列里：看不见的按钮最烦人，
 		// 而读屏会照样念到它们。IgnoreInput 同时解决这两件。
-		bar.IgnoreInput(!hovered)
+		bar.IgnoreInput(func() bool { return !hovered.Get() })
 
 		bar.Children(func() {
-			playIcon := iconPlay
-			if a.focusPlaying() {
-				playIcon = iconPause
-			}
-			playLabel := "播放"
-			if a.focusPlaying() {
-				playLabel = "暂停"
-			}
-			a.miniBtn(c, playIcon, playLabel, 20, func() {
-				a.setFocusPlaying(!a.focusPlaying())
-			})
+			// 播放/暂停读信号：小窗的视图只建一次，写死成建视图那一刻的
+			// 布尔，按键图标就永远停在进入小窗时的状态。
+			a.miniPlayBtn(20)
 
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 
-			a.miniBtn(c, iconPlayerBack, "关闭小窗", 16, a.closePip)
+			a.miniBtn(iconPlayerBack, "关闭小窗", 16, a.closePip)
 		})
 	})
 
 	// 续帧：播放器停帧不会主动报错，只靠用户操作触发帧会漏掉故障。
-	// 节拍和播放页一致——等首帧时催得紧，出图之后降成健康检查。
-	if p := a.media.eng(); a.focusPlaying() && p != nil && p.Err() == nil {
-		if !a.media.firstFrame() {
-			c.After(firstFramePollInterval)
-		} else {
-			c.After(playbackHealthPollInterval)
-		}
-	}
+	//
+	// 小窗里没有「播放页」可以挂观察：主窗口收起时这一份就是唯一在画的
+	// 表面，所以续帧也挂成每帧的循环，和外壳那条同一个时机。
+	//
+	// 播放意图和首帧预算同样每帧推一次：它们以前在构建里跑，视图只建一次
+	// 之后就成了「进小窗那一帧跑一次」。
+	ui.OnFrame(func(ui.Frame) bool {
+		a.syncPlayer()
+		a.trackFirstFrame()
+		// 播放状态也要投影：主窗口收起时外壳那条帧循环不跑，小窗是唯一
+		// 在画的表面，这一份不推就没人在推。
+		a.publishPlayerState()
+		return true
+	})
 }
 
 // miniBtn 是小窗控制条上的一枚图标按钮：无底色，hover 才亮。
-func (a *App) miniBtn(c *ui.Context, ico *ui.SVG, label string, size float32, on func()) {
-	btn := ui.Box(c).Size(28, 28).Radius(8).Center().
-		Cursor(ui.CursorPointer).Label(label)
-	btn.Background(hoverSurface(btn, "mini-btn-bg", btn.Hovered(), theme.MediaHair))
-	if btn.Clicked() {
+func (a *App) miniBtn(ico *ui.SVG, label string, size float32, on func()) {
+	btn := ui.Box().Style(s.Width(28), s.Height(28), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label)
+	btn.Style(hoverFill(theme.MediaHair))
+	btn.Group()
+	btn.OnClick(func() {
 		on()
-	}
-	col := hoverInk(btn, "mini-btn-ink", btn.Hovered(), theme.MediaTextBody, theme.White)
+	})
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(size).TextColor(col)
+		ui.Icon(ico).Style(s.FontSize(size), hoverInk(theme.MediaTextBody, theme.White))
+	})
+}
+
+// miniPlayBtn 是播放/暂停那一枚：图标、名字、动作都跟着播放状态换代。
+//
+// 元素换不了图标，只能按身份重建这一枚；键是「在不在播」，所以只在状态
+// 真的翻面时重建一次，不是每帧。
+func (a *App) miniPlayBtn(size float32) {
+	ui.DynamicOn(func() bool { return a.pl().playing.Get() }, func(playing bool) {
+		ico, label := iconPlay, "播放"
+		if playing {
+			ico, label = iconPause, "暂停"
+		}
+		a.miniBtn(ico, label, size, func() { a.setFocusPlaying(!playing) })
 	})
 }
 
@@ -255,50 +273,55 @@ var (
 //
 // 全屏时应用自己的标题栏被画面盖住了，最小化 / 最大化 / 关闭得有地方可去。
 // 尺寸 46×32、无底色，hover 一层白 10%，关闭键 hover 转 Win11 的 #C42B1C。
-func (a *App) playerCaption(c *ui.Context) {
-	if !a.playerFullscreen() || a.Win == nil {
+func (a *App) playerCaption() {
+	if a.Win == nil {
 		return
 	}
-	maximized := windowMaximized(a.Win)
-
-	// Key 见 chromeFade：这一排排在控制条之后，前面有兄弟来去时按位置算的
-	// 身份照样会挪，窗口按钮会跟着一帧到位。
-	row := ui.Row(c.Key("player-caption")).Absolute().Top(0).Right(0).Height(32)
-	a.chromeFade(row)
-	row.Children(func() {
-		a.captionBtn(c, captionMin, "最小化", false, func() { a.Win.Minimize() })
-		icon := captionMax
-		if maximized {
-			icon = captionRestore
-		}
-		a.captionBtn(c, icon, "最大化", false, func() {
-			if maximized {
-				a.Win.Unmaximize()
-			} else {
-				a.Win.Maximize()
-			}
+	// 全屏是活状态（窗口全屏 / 系统全屏按钮随时进得去），不能用建视图那一刻
+	// 的 playerFullscreen() 早退：这一排必须常驻、按信号开关。
+	ui.Show(func() bool { return a.pl().winFull.Get() || a.pl().sysFull.Get() }, func() {
+		maxed := a.ensureWinMaximized()
+		// Key 见 chromeFade：这一排排在控制条之后，前面有兄弟来去时按位置算的
+		// 身份照样会挪，窗口按钮会跟着一帧到位。
+		row := ui.Row().Key("player-caption").Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Height(32))
+		a.chromeFade(row)
+		row.Children(func() {
+			a.captionBtn(func() *ui.SVG { return captionMin }, "最小化", false, func() { a.Win.Minimize() })
+			a.captionBtn(func() *ui.SVG {
+				if maxed.Get() {
+					return captionRestore
+				}
+				return captionMax
+			}, "最大化", false, func() {
+				if windowMaximized(a.Win) {
+					a.Win.Unmaximize()
+				} else {
+					a.Win.Maximize()
+				}
+			})
+			a.captionBtn(func() *ui.SVG { return captionClose }, "关闭窗口", true, func() { a.Win.Close() })
 		})
-		a.captionBtn(c, captionClose, "关闭窗口", true, func() { a.Win.Close() })
 	})
 }
 
 // captionBtn 是一枚 caption 按钮。close 决定 hover 是不是 Win11 的关闭红。
-func (a *App) captionBtn(c *ui.Context, ico *ui.SVG, label string, close bool, on func()) {
+func (a *App) captionBtn(ico func() *ui.SVG, label string, close bool, on func()) {
 	w := float32(46)
-	btn := ui.Box(c).Width(w).Height(32).Center().
-		Cursor(ui.CursorPointer).Label(label)
-	hovered := btn.Hovered()
-	switch {
-	case hovered && close:
-		btn.Background(theme.MediaCaptionClose)
-	case hovered:
-		btn.Background(theme.MediaHair)
+	// 关闭键悬停是 Win11 的红，其余是常见的浅底：两档都由样式层的
+	// Hover 承担，不用在视图里问指针。
+	onHover := s.Background(theme.MediaHair)
+	if close {
+		onHover = s.Background(theme.MediaCaptionClose)
 	}
-	if btn.Clicked() {
+	btn := ui.Box().
+		Style(s.Width(w), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+		Style(s.Background(s.Transparent), s.Hover(onHover), inkFade()).
+		Label(label)
+	btn.Group()
+	btn.OnClick(func() {
 		on()
-	}
-	col := hoverInk(btn, "caption-btn-ink", hovered, theme.MediaText, theme.White)
+	})
 	btn.Children(func() {
-		ui.Icon(c, ico).FontSize(10).TextColor(col)
+		ui.Icon(ico).Style(s.FontSize(10), hoverInk(theme.MediaText, theme.White))
 	})
 }

@@ -3,130 +3,151 @@ package ui
 import (
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"alive/internal/theme"
 )
 
-type tagInputState struct {
-	draft   string
-	focused bool
-}
-
 // danmuTagInput 是屏蔽词编辑器：已加的标签是胶囊，后面跟一个输入框。
-// 返回元素和本帧的变更标记。
 //
 // 回车、逗号或失焦提交草稿；点胶囊上的叉删除；重复（忽略大小写）不再添加。
-func danmuTagInput(c *ui.Context, tags *[]string, label, placeholder string) (ui.Element, *bool) {
-	changed := new(bool)
-	t := c.Theme()
-	e := ui.Box(c).MinWidth(0).Radius(t.Radius).Clip()
-	st := *ui.Local(e, "danmu-tag-input", func() *tagInputState { return &tagInputState{} })
+// onChange 在词表真的变了之后跑一次，调用方拿它标脏落盘。
+//
+// 1.0 的视图只建一次：标签列表、草稿、焦点都活在信号里，胶囊用 ui.For 跟，
+// 而不是构建期 for 一遍。tags 仍是应用那份切片（落盘与诊断都读它），这里
+// list 就是状态的唯一来源（App 的 danmuFiltersSig），这里不再另拷一份。
+func danmuTagInput(list *ui.Signal[[]string], label, placeholder string, onChange func()) ui.Element {
+	c := ui.Current()
+	// 读一次：胶囊尺寸按当前窗口主题的度量算。
+	t := ui.Untrack(c.Theme)
 
-	add := func(text string) bool {
+	draft := ui.NewSignal("")
+
+	// 外框的底色、描边和焦点/悬停的强调都在这里：聚焦（FocusWithin）变强调色，
+	// 悬停把边框提亮一档，各走 160ms 颜色过渡。
+	e := ui.Box().Style(style.MinWidth(0), style.Radius(t.Radius), style.Overflow(style.Clip),
+		style.Background(theme.MediaRow),
+		style.BorderWidth(1), style.BorderColor(theme.MediaRowLine),
+		style.Dynamic(func() style.Attr {
+			return style.Of(
+				style.FocusWithin(style.BorderColor(colorNow(theme.Accent))),
+				style.Hover(style.BorderColor(colorNow(theme.MediaRowLine).Mix(colorNow(theme.MediaText), .25))),
+			)
+		}),
+		// 颜色走 Micro，换行引起的高度变化也挂在这条上（同槽只能有一份过渡）。
+		ui.Animate(&ui.Transition{Animation: theme.Micro(), Colors: true, Size: true}))
+
+	// 行高按控件主题字号量（升级前 MeasureText 用的就是这个默认字号），
+	// 不是 TextSM：输入框本身继承的也是主题字号，按小一档量会把整行压矮。
+	line := ui.ShapeText("Ag", style.Of(style.FontSize(t.FontSize)), 0).Height
+	height, inset := line+t.Space(1.5), t.Space(.75)
+
+	commit := func(text string) bool {
 		tag := strings.TrimSpace(text)
 		if tag == "" {
-			return true
-		}
-		if slices.IndexFunc(*tags, func(s string) bool { return strings.EqualFold(s, tag) }) >= 0 {
 			return false
 		}
-		*tags = append(slices.Clip(*tags), tag)
-		*changed = true
+		for _, have := range list.Peek() {
+			if strings.EqualFold(have, tag) {
+				return false
+			}
+		}
+		next := append(slices.Clone(list.Peek()), tag)
+		list.Set(next)
+		onChange()
 		return true
 	}
-	remove := func(tag string) {
-		if i := slices.Index(*tags, tag); i >= 0 {
-			*tags = slices.Concat((*tags)[:i], (*tags)[i+1:])
-			*changed = true
-		}
-	}
 
-	border := t.Border
-	if !e.IsDisabled() {
-		switch {
-		case e.FocusWithin():
-			border = t.Accent
-		case e.Hovered():
-			border = t.Border.Mix(t.Text, 0.25)
-		}
-	}
-	e.Background(t.Surface.Alpha(0.5)).
-		Border(1, e.AnimateColor("border", border, ui.Animation{Duration: 160 * time.Millisecond}))
-	e.Transition(ui.ElementTransition{Animation: &ui.Smooth, Size: true})
-
-	_, line := c.MeasureText(0, ui.Span{Text: "Ag"})
-	height, inset := line+t.Space(1.5), t.Space(.75)
-	var input ui.Element
 	e.Children(func() {
-		row := ui.Row(c).FillWidth().Shrink(0).Wrap().AlignItems(ui.Center).
-			AlignContent(ui.Start).Gap(t.Space(1.5)).Padding(inset).Cursor(ui.CursorText)
-		var removed string
-		row.Children(func() {
-			for _, tag := range *tags {
-				chip := ui.Row(c.Key(tag)).Height(height).MinWidth(0).MaxWidthPercent(100).Shrink(0).
-					AlignItems(ui.Center).Gap(t.Space(.5)).
-					PaddingStart(t.Space(2.25)).PaddingEnd(t.Space(.75)).
-					Radius(height/2).Background(t.Background.Mix(t.Text, .05)).
-					Border(1, t.Border).Cursor(ui.CursorDefault).KeepFocus()
-				chip.Children(func() {
-					ui.Text(c, tag).SingleLine().Ellipsis("…").MinWidth(0).Unselectable()
-					size := t.Space(4)
-					del := ui.ButtonBase(c).Label("移除"+tag).Size(size, size).Shrink(0).
-						Radius(size / 2).Center().KeepFocus().Cursor(ui.CursorPointer)
-					color := t.TextMuted
-					if !del.IsDisabled() && (del.Hovered() || del.FocusVisible()) {
-						del.Background(t.Surface)
-						color = t.Text
-					}
-					del.Children(func() {
-						ui.Icon(c, iconX).Size(t.Space(3), t.Space(3)).TextColor(color)
-					})
-					if del.Clicked() {
-						removed = tag
-					}
-				})
+		row := ui.Row().Style(style.Width(style.Fill), style.NoShrink(true), style.Wrap(true),
+			style.Align(style.Center), style.AlignContent(style.Start),
+			style.Gap(t.Space(1.5)), style.Padding(inset), style.Cursor(style.CursorText))
+		var input *ui.TextInputElement
+		row.OnClick(func() {
+			if input != nil {
+				input.Focus()
 			}
-			input = ui.TextInputBase(c, &st.draft).Grow(1).Basis(t.Space(25)).
-				MinWidth(t.Space(20)).Height(height).Padding(0, t.Space(1.25)).
-				FocusRing(false).OnTextKey(func(k ui.TextKey) bool {
+		})
+		row.Children(func() {
+			ui.For(list, func(tag string) string { return strings.ToLower(tag) }, func(tag string) {
+				chip := ui.Row().Style(style.Height(height), style.MinWidth(0), style.MaxWidth(style.Percent(100)),
+					style.NoShrink(true), style.Align(style.Center), style.Gap(t.Space(.5)),
+					style.PaddingStart(t.Space(2.25)), style.PaddingEnd(t.Space(.75)),
+					style.Radius(height/2), style.Background(func() style.Color {
+						return colorNow(theme.BgPrimary).Mix(colorNow(theme.TextPrimary), .05)
+					}),
+					style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+					style.Cursor(style.CursorDefault)).KeepFocus()
+				chip.Children(func() {
+					ui.Text(tag).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Unselectable()
+					size := t.Space(4)
+					ui.ButtonBase().Label("移除"+tag).
+						Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(size/2),
+							style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
+							style.Background(style.Transparent), style.TextColor(style.Palette.TextMuted),
+							style.Hover(style.Background(style.Palette.Surface), style.TextColor(style.Palette.Text)),
+							style.FocusVisible(style.Background(style.Palette.Surface), style.TextColor(style.Palette.Text))).
+						KeepFocus().
+						OnClick(func() {
+							cur := list.Peek()
+							if i := slices.Index(cur, tag); i >= 0 {
+								next := slices.Concat(cur[:i], cur[i+1:])
+								list.Set(next)
+								onChange()
+							}
+						}).
+						Children(func() {
+							ui.Icon(iconX).Style(style.Width(t.Space(3)), style.Height(t.Space(3)))
+						})
+				})
+			})
+
+			// 逗号是分隔符：出现就说明上一段已经写完。OnChange 在值变了之后跑，
+			// 跟用户键入同一个时机。
+			input = ui.TextInputBase(draft)
+			input.OnTextKey(func(k ui.TextKey) bool {
 				if k.Key != ui.KeyEnter || k.Mods != 0 {
 					return false
 				}
-				if add(st.draft) {
-					st.draft = ""
-					c.Invalidate()
+				if commit(draft.Peek()) {
+					draft.Set("")
 				}
 				return true
 			})
+			input.OnChange(func() {
+				text := draft.Peek()
+				if !strings.Contains(text, ",") {
+					return
+				}
+				parts := strings.Split(text, ",")
+				for _, part := range parts[:len(parts)-1] {
+					commit(part)
+				}
+				draft.Set(parts[len(parts)-1])
+			})
+			input.Style(style.Grow(1), style.Basis(t.Space(25)), style.MinWidth(t.Space(20)),
+				style.Height(height), style.Padding(0, t.Space(1.25)))
+			input.FocusRing(false)
 			input.Label(label)
-			if len(*tags) == 0 && placeholder != "" {
-				input.Placeholder(placeholder)
+			if placeholder != "" {
+				// 有标签时不显示占位提示（和升级前一致）。
+				input.Placeholder(func() string {
+					if len(list.Get()) == 0 {
+						return placeholder
+					}
+					return ""
+				})
 			}
+
+			// 失焦即提交：边沿由引擎给，不再每帧比 focused。
+			input.OnFocusLeave(func() {
+				if commit(draft.Peek()) {
+					draft.Set("")
+				}
+			})
 		})
-		if input.Changed() && strings.Contains(st.draft, ",") {
-			parts := strings.Split(st.draft, ",")
-			for _, part := range parts[:len(parts)-1] {
-				add(part)
-			}
-			st.draft = parts[len(parts)-1]
-		}
-		focused := input.Focused()
-		if st.focused && !focused {
-			if add(st.draft) {
-				st.draft = ""
-			}
-		}
-		st.focused = focused
-		if removed != "" {
-			remove(removed)
-		}
-		if row.Clicked() && !focused {
-			input.Focus()
-		}
-		if *changed {
-			c.Invalidate()
-		}
 	})
-	return e, changed
+	return e
 }

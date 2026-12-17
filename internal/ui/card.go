@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/images"
@@ -60,30 +61,47 @@ func CardHeight(w float32) float32 {
 // 要么已经在新位置上（新一屏），中间没有「淡入」「上浮」这一档。
 // 之前这里带 opacity 0→1 + translateY 10→0，量出来整屏下落 10 DIP、
 // 行内最多错开 6.6 DIP，而封面还在加载——这就是「切换后画面一直在抖」。
-func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleFollow, onWatch func()) ui.Element {
-	coverH := w * 9 / 16
+func Card(s Streamer, w float32, followed func() bool, onOpen, onToggleFollow, onWatch func()) ui.Element {
+	return CardLive(s, func() float32 { return w }, followed, onOpen, onToggleFollow, onWatch)
+}
 
-	card := ui.Column(c).Width(w).Radius(theme.RadiusMD)
+// CardLive 是列宽跟着窗口走的卡片：网格只按「列数」换代，列宽在每个列数
+// 区间里连续变化，宽度走样式绑定、元素身份不动，滚动位置才不会在拖窗口
+// 或最大化时被重置。
+func CardLive(s Streamer, w func() float32, followed func() bool, onOpen, onToggleFollow, onWatch func()) ui.Element {
+	coverH := func() float32 { return w() * 9 / 16 }
+	if followed == nil {
+		followed = func() bool { return false }
+	}
+
+	card := ui.Column().Style(style.Width(w), style.Radius(theme.RadiusMD))
 	// inset 0 1px 0 rgba(255,255,255,.04)：顶部受光边，让平涂表面有厚度
-	card.InsetShadow(0, 1, 0, 0, theme.TopLight)
+	card.Style(style.Shadow(func() style.BoxShadow {
+		return style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: colorNow(theme.TopLight), Inset: true}
+	}))
 
-	hovered := card.Hovered()
-	card.Cursor(ui.CursorPointer)
+	// 悬停是卡片自己的一张状态：封面缩放、关注键与播放键的淡入都读它。
+	// 1.0 里视图只建一次，所以它必须先是信号，再用函数属性去读。
+	hovered := ui.NewSignal(false)
+	card.OnHover(func(in bool) { hovered.Set(in) })
+	card.Style(style.Cursor(style.CursorPointer))
 	// 卡片整块可点：无障碍树里要能读到是哪位主播。
 	card.Label("直播间:" + s.Name)
-	cardBg := theme.BgSecondary
-	if hovered {
-		// 悬停色 color-mix(bg-secondary 88%, bg-tertiary)
-		cardBg = theme.BgSecondary.Mix(theme.BgTertiary, 0.12)
-	}
+	// 悬停色 color-mix(bg-secondary 88%, bg-tertiary)，交给样式层。
 	// 悬停底色和昵称着色同一族动效：底色瞬间跳、文字在弹是两种反馈。
-	card.Background(card.AnimateColor("card-bg", cardBg, theme.HoverInk()))
-	if onOpen != nil && card.Clicked() {
-		onOpen()
+	card.Style(style.Dynamic(func() style.Attr {
+		return style.Of(
+			style.Background(colorNow(theme.BgSecondary)),
+			style.Hover(style.Background(colorNow(theme.BgSecondary).Mix(colorNow(theme.BgTertiary), 0.12))),
+			inkFade(),
+		)
+	}))
+	if onOpen != nil {
+		card.OnClick(onOpen)
 	}
 	card.ContextMenu(func(m *ui.Menu) {
-		if onWatch != nil && m.Item("悲鸣观测").Chosen() {
-			onWatch()
+		if onWatch != nil {
+			m.Item("悲鸣观测").OnClick(onWatch)
 		}
 	})
 
@@ -91,18 +109,23 @@ func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleF
 		// ---------------------------------------------------------- 封面区
 		// 封面只把上两个角切圆：底部负 inset 让封面延伸到信息条底下，
 		// 信息条用同色不透明底封住，等价于 overflow: hidden。
-		cover := ui.Box(c).Width(w).Height(coverH)
-		cover.ClipInset(0, 0, -theme.RadiusMD, 0, theme.RadiusMD)
+		cover := ui.Box().
+			Style(style.Width(w), style.Height(coverH)).
+			Style(style.ClipInset(style.Inset{Bottom: -theme.RadiusMD, Radius: theme.RadiusMD}))
 		cover.Children(func() {
-			// 封面本体单独包一层：悬停时把封面从 1 放大到 1.02
-			//（320ms ease-out），缩放只作用于画面，不带动角标。
-			art := ui.Box(c).Width(w).Height(coverH)
-			target := float32(1)
-			if hovered {
-				target = 1.02
-			}
-			scale := art.AnimateTo("cover", target, theme.Reveal())
-			art.Scale(scale, scale)
+			// 封面本体单独包一层：悬停时把封面从 1 放大到 1.02（320ms
+			// ease-out），缩放只作用于画面，不带动角标。1.0 把这件事写成
+			// 一层样式：常态 1，悬停 1.02，过渡由 inkFade 那支负责。
+			art := ui.Box().
+				Style(style.Width(w), style.Height(coverH)).
+				Style(style.Hover(style.Scale(1.02)),
+					style.Scale(func() float32 {
+						if hovered.Get() {
+							return 1.02
+						}
+						return 1
+					}),
+					ui.Animate(&ui.Transition{Animation: theme.Reveal(), Pose: true}))
 			art.Children(func() {
 				// 真封面优先；还没下载完就先用静止的占位撑住版式，加载完成后
 				// 图片缓存会触发一次 Update，下一帧从这里换成真图。
@@ -111,23 +134,25 @@ func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleF
 				// 换成图。这里曾经套过一层 Transition（Enter 缩放 0.985），
 				// 但占位和图片共用同一个元素身份，Enter 根本不会播——留着
 				// 只会在以后某次结构改动里突然开始播，所以直接去掉。
-				if src := images.Image(c, s.CoverURL, w); src != nil {
-					ui.Image(c, src).Fill().Fit(ui.Cover)
+				// 取图档位在构建时按当下宽度算一次（64px 一档，不会每像素变）。
+				if src := images.Image(s.CoverURL, ui.Untrack(w)); src != nil {
+					ui.Show(images.Shown(src), func() {
+						ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill))
+					}, func() {
+						ui.Box().Style(style.Width(w), style.Height(coverH))
+					})
 				} else {
-					coverArt(c, w, coverH)
+					ui.Box().Style(style.Width(w), style.Height(coverH))
 				}
 			})
 
 			// 封面上没有压暗遮罩，LIVE 角标直接落在画面上。
 
 			// 观看人数胶囊：右上角，高 22，圆角胶囊
-			ui.Row(c).Absolute().Top(10).Right(10).Height(22).
-				Padding(0, 9, 0, 9).Radius(theme.RadiusFull).
-				Background(theme.OverlayInk).Center().
+			ui.Row().Style(style.Position(style.Absolute), style.Top(10), style.Right(10), style.Height(22), style.Padding(0, 9, 0, 9), style.Radius(theme.RadiusFull), style.Background(theme.OverlayInk), style.Align(style.Center), style.Justify(style.Center)).
 				Children(func() {
-					ui.Text(c, viewerText(s.Viewers)).
-						FontSize(theme.Text2XS).FontWeight(600).
-						TextColor(theme.White94).FontFeatures("tnum")
+					ui.Text(viewerText(s.Viewers)).
+						Style(style.FontSize(theme.Text2XS), style.FontWeight(600), style.TextColor(theme.White94), style.FontFeatures("tnum"))
 				})
 
 			// 卡片不显示直播 / 未开播状态：首页拉的直播间天然是在播的
@@ -141,39 +166,57 @@ func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleF
 			// 透明时不接指针、不进 Tab，但读屏仍能找到（docs/ui/input.md 那一节
 			// 点名的就是这个场景）。
 			{
-				shown := hovered || followed
-				follow := ui.Box(c).Absolute().Left(8).Top(8).Size(32, 32).Radius(16).
-					Center().Cursor(ui.CursorPointer)
-				if followed {
-					follow.Label("取消关注:" + s.Name)
-				} else {
-					follow.Label("关注:" + s.Name)
-				}
-				follow.IgnoreInput(!shown)
-				op := float32(1)
-				if !shown {
-					op = 0
-				}
-				follow.Opacity(follow.AnimateTo("card-follow-op", op, theme.Micro()))
-				// 关注键压在封面上：常态 rgba(8,9,11,.72)，悬停再深一档。
-				// 底色和其余控件同一族动效，不瞬间跳。
-				if followed {
-					follow.Background(theme.Accent).Border(1, ui.Transparent)
-				} else {
-					follow.Background(hoverSurface(follow, "card-follow-bg",
-						follow.Hovered(), theme.OverlayInkStrong)).
-						Border(1, theme.White12)
-				}
-				if follow.Clicked() && onToggleFollow != nil {
-					onToggleFollow()
+				shown := func() bool { return hovered.Get() || followed() }
+				follow := ui.Box().Style(style.Position(style.Absolute), style.Left(8), style.Top(8), style.Width(32), style.Height(32), style.Cursor(style.CursorPointer))
+				follow.Label(func() string {
+					if followed() {
+						return "取消关注:" + s.Name
+					}
+					return "关注:" + s.Name
+				})
+				// 透明时候不接指针、不进 Tab，但读屏仍能找到它。
+				follow.IgnoreInput(func() bool { return !shown() })
+				follow.Style(style.Opacity(func() float32 {
+					if shown() {
+						return 1
+					}
+					return 0
+				}), ui.Animate(&ui.Transition{Animation: theme.Micro(), Opacity: true}))
+				if onToggleFollow != nil {
+					follow.OnClick(onToggleFollow)
 				}
 				follow.Children(func() {
-					// 未关注是空心星（白 90%），已关注是实心星（accent 底上的深色）
-					if followed {
-						ui.Icon(c, iconStarFilled).FontSize(15).TextColor(theme.AccentText)
-						return
-					}
-					ui.Icon(c, iconStar).FontSize(15).TextColor(theme.White90)
+					// 底色和边框的 HoverInk 过渡要另挂一层：ui.Animate 是单槽，
+					// 写在同一元素上会把上面的 Opacity Micro 整份替换掉。
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(16), style.Align(style.Center), style.Justify(style.Center)).
+						// 关注键压在封面上：常态 rgba(8,9,11,.72)，悬停再深一档。
+						// 底色和其余控件同一族动效，不瞬间跳。
+						Style(style.Dynamic(func() style.Attr {
+							if followed() {
+								return style.Of(style.Background(colorNow(theme.Accent)), style.BorderWidth(1), style.BorderColor(style.Transparent))
+							}
+							return style.Of(
+								style.Background(style.Transparent),
+								style.Hover(style.Background(colorNow(theme.OverlayInkStrong))),
+								style.BorderWidth(1),
+								style.BorderColor(colorNow(theme.White12)),
+								inkFade(),
+							)
+						})).
+						Children(func() {
+							// 未关注是空心星（白 90%），已关注是实心星（accent 底上的深色）
+							ui.Icon(func() *ui.SVG {
+								if followed() {
+									return iconStarFilled
+								}
+								return iconStar
+							}).Style(style.FontSize(15), style.TextColor(func() style.Color {
+								if followed() {
+									return colorNow(theme.AccentText)
+								}
+								return colorNow(theme.White90)
+							}))
+						})
 				})
 			}
 
@@ -182,30 +225,50 @@ func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleF
 			// 这里曾经是 accent 圆底。首页一屏十几张封面，鼠标扫过去每张都亮一次
 			// 青柠，强调色就不叫强调色了——封面本来就是彩色的，这个圆只需要
 			// 让"点它会播"这件事看得见，不需要品牌色。
-			if hovered {
-				ui.Box(c).Absolute().Left(w/2-23).Top(coverH/2-23).Size(46, 46).Radius(23).
-					Background(theme.OverlayInk).Center().Children(func() {
-					ui.Text(c, "▶").FontSize(15).TextColor(theme.White94)
-				})
-			}
+			// 播放键常驻，靠 hovered 控制透明与是否接指针：与关注键同一套理由
+			//（见上面那段注释），读屏用户也找得到「播放」。
+			play := ui.Box().
+				Style(style.Position(style.Absolute), style.Left(func() float32 { return w()/2 - 23 }), style.Top(func() float32 { return coverH()/2 - 23 }),
+					style.Width(46), style.Height(46), style.Radius(23),
+					style.Background(theme.OverlayInk), style.Align(style.Center), style.Justify(style.Center)).
+				Style(style.Opacity(func() float32 {
+					if hovered.Get() {
+						return 1
+					}
+					return 0
+				}), ui.Animate(&ui.Transition{Animation: theme.Micro(), Opacity: true})).
+				PassThrough(true)
+			play.IgnoreInput(func() bool { return !hovered.Get() })
+			play.Children(func() {
+				ui.Text("▶").Style(style.FontSize(15), style.TextColor(theme.White94))
+			})
 		})
 
 		// ---------------------------------------------------------- 信息条
 		// 同色底 + 圆角：既封住封面底部的那点溢出，又保住卡片底部的两个圆角。
-		ui.Row(c).Padding(13, 12, 15, 12).Gap(10).
-			Background(cardBg).Radius(theme.RadiusMD).Children(func() {
-			avatar(c, s)
-
-			texts := ui.Column(c).Grow(1).Gap(3)
-			texts.Clip()
-			texts.Children(func() {
-				name := ui.Text(c, s.Name).FontSize(theme.TextSM).FontWeight(600).
-					SingleLine().TextColor(theme.TextPrimary)
-				if hovered {
-					name.TextColor(theme.AccentInk)
+		// 底色与昵称都跟卡片的悬停态走（而不是各自元素自己的 Hover）：指针停在
+		// 卡片任意位置（通常是封面）时整张卡一起亮、昵称一起染成强调色。
+		ui.Row().Style(style.Padding(13, 12, 15, 12), style.Gap(10), style.Radius(theme.RadiusMD)).
+			Style(style.Background(func() style.Color {
+				if hovered.Get() {
+					return colorNow(theme.BgSecondary).Mix(colorNow(theme.BgTertiary), 0.12)
 				}
-				ui.Text(c, s.Title).FontSize(theme.TextXS).SingleLine().
-					TextColor(theme.TextTertiary)
+				return colorNow(theme.BgSecondary)
+			}), inkFade()).Children(func() {
+			avatar(s)
+
+			texts := ui.Column().Style(style.Grow(1), style.Gap(3))
+			texts.Style(style.Overflow(style.Clip))
+			texts.Children(func() {
+				ui.Text(s.Name).
+					Style(style.FontSize(theme.TextSM), style.FontWeight(600), style.SingleLine(true)).
+					Style(style.TextColor(func() style.Color {
+						if hovered.Get() {
+							return colorNow(theme.AccentInk)
+						}
+						return colorNow(theme.TextPrimary)
+					}), inkFade())
+				ui.Text(s.Title).Style(style.FontSize(theme.TextXS), style.SingleLine(true), style.TextColor(theme.TextTertiary))
 			})
 
 			// 分类胶囊已去掉：卡片本来就列在该分区下，再标一次是重复信息，
@@ -229,24 +292,26 @@ func Card(c *ui.Context, s Streamer, w float32, followed bool, onOpen, onToggleF
 // cover 四层容器的 background-color 全是 rgba(0,0,0,0)），图没到就露出页面
 // 底色，图到了直接出现：只有两种状态，没有第三种颜色，也就没得闪。
 // 这里对齐它们——不画色，只留盒子。
-func coverArt(c *ui.Context, w, h float32) {
-	ui.Box(c).Width(w).Height(h)
+func coverArt(w, h float32) {
+	ui.Box().Style(style.Width(w), style.Height(h))
 }
 
 // avatar 画圆形头像：先用真头像，没有就退回底色 + 名字首字。
-func avatar(c *ui.Context, s Streamer) {
-	avatarCircle(c, s, 32)
+func avatar(s Streamer) {
+	avatarCircle(s, 32)
 }
 
 // avatarCircle 是任意直径的头像（卡片 32、搜索结果 34、关注面板 40）。
-func avatarCircle(c *ui.Context, s Streamer, size float32) {
-	if src := images.Avatar(c, s.AvatarURL); src != nil {
-		ui.Image(c, src).Size(size, size).Radius(size / 2).Fit(ui.Cover)
+func avatarCircle(s Streamer, size float32) {
+	if src := images.Avatar(s.AvatarURL); src != nil {
+		ui.Show(images.Shown(src), func() {
+			ui.Image(images.At(src)).Fit(ui.Cover).Style(style.Width(size), style.Height(size), style.Radius(size/2))
+		}, func() {
+			avatarFallback(s, size)
+		})
 		return
 	}
-	ui.Box(c).Size(size, size).Radius(size / 2).Background(c.Theme().SurfaceHover).Center().Children(func() {
-		ui.Text(c, avatarInitials(s.Name)).SingleLine().FontSize(max(8, 6+size*.16)).FontWeight(500)
-	})
+	avatarFallback(s, size)
 }
 
 // avatarInitials 取前两个词的首字母，英文大写；与当前头像占位一致。
@@ -278,4 +343,15 @@ func viewerText(n int) string {
 		return fmt.Sprintf("%.1f万", float64(n)/10000)
 	}
 	return fmt.Sprint(n)
+}
+
+// avatarFallback 是头像还没到时的那个初字圆。
+func avatarFallback(s Streamer, size float32) {
+	ui.Box().
+		Style(style.Width(size), style.Height(size), style.Radius(size/2),
+			style.Background(style.Palette.SurfaceHover),
+			style.Align(style.Center), style.Justify(style.Center)).
+		Children(func() {
+			ui.Text(avatarInitials(s.Name)).Style(style.SingleLine(true), style.FontSize(max(8, 6+size*.16)), style.FontWeight(500))
+		})
 }
