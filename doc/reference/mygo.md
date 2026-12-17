@@ -1,6 +1,6 @@
 # 本地这份 MyGo 与上游的差
 
-`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.13` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
+`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.14` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
 
 差了几个文件、分别是哪些，不写在这里：跑 `make fork-diff` 现算（它按 `go.mod` 钉住的版本去模块缓存里跟 `third_party/mygo` 比）。手抄的数字没有一次活到下一次补丁。
 
@@ -11,7 +11,7 @@
 
 `ui.VideoPlayer.Engine()`（`ui/engine_export.go`）也是本地的：应用自己给的引擎要能取回来，才能在留着声音的同时关掉视频轨。1.0 起播放器把引擎存在 `p.eng` 上，这个方法跟着改了一行。
 
-升级时：上游若把 `internal/media`、`internal/scene` 变成可命名的公开类型，删掉 `media/`、`scene/`，把应用与 `ui/engine_export.go` 的 import 换回上游路径；否则保留。（v1.0.0-beta.13 查过：两处仍然是 `internal/`。）
+升级时：上游若把 `internal/media`、`internal/scene` 变成可命名的公开类型，删掉 `media/`、`scene/`，把应用与 `ui/engine_export.go` 的 import 换回上游路径；否则保留。（v1.0.0-beta.13、v1.0.0-beta.14 查过：两处仍然是 `internal/`。）
 
 **发号器不再是本地的。** 0.11 时代本地在 `internal/scene` 里加过一个 `NextSurfaceID()`，因为两个生产者（`plugins/video` 的 mpv、`ui/video` 的 Media Foundation）各自从 1 数会撞号，撞号就是整墙同一画面。1.0 上游自己给了 `scene.NextNativeID()`（`internal/scene/surface.go:5`），注释里写的就是这件事，本地那份已删，`ui/video/mf_windows.go` 与插件改调上游的。
 
@@ -44,17 +44,67 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 本地改成 tick 开头先 `p.cancelTick()`（从定时器回调进来时该定时器已由 `runTimers` 摘掉，
 取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。升级时如果上游已经处理，删掉这处。
 
-## F 组：隐藏页里的 tight 布局盒
+## F 组：隐藏页里的 tight 布局盒（上游已修，补丁已删）
 
 Router 留在后台的页面是 `Hidden` 的。`layoutTight` 遇到 `underHidden(id)` 的 tight box 直接
 `continue`，末尾却把这一轮 `tightDirty` 整段丢掉——页面重新显示时，这个盒子的新内容没有
 再排过，尺寸停在旧值或 0。墙上从播放页返回后底栏高度不对、内容不布局，就是这条。
 
-本地在 `ui/engine.go` 加 `hiddenTight` 记录被跳过的 id，`ui/layout_flex.go` 的 `layoutTight`
-在 `underHidden` 分支存进去，`ui/boundary.go` 的 `setHidden` 与 `ui/engine.go` 的
-`Element.Hidden` 在显示时调用 `showTight` 把它放回 `tightDirty`。回归测试
-`ui/hidden_tight_test.go` 的 `TestShowWhileHiddenLaysOutOnShow` 覆盖「隐藏页里切换内容再返回」。
-升级时如果上游已经修好，整组删掉。
+v1.0.0-beta.14 的上游修法在 `ui/layout_flex.go`：`layoutTight` 的 `underHidden` 分支改调
+`markToHidden(id)`，把 id 到隐藏祖先一路标成 `dirtyLayout<<16`（并记 `dirtyKid`），显示时沿
+正常的脏标记重排。本地原先在 `ui/engine.go` / `ui/boundary.go` 加的 `hiddenTight` / `showTight`
+已删，上游这三个文件保持原样。回归测试 `ui/hidden_tight_test.go` 的
+`TestShowWhileHiddenLaysOutOnShow` 保留，对着上游的修法通过。
+
+## G 组：隐藏页里的弹窗不抢信号
+
+Router 留在后台的页面仍然建着，它的 Popover 与显示中的页面盯的是同一枚应用信号：锚点已经
+隐藏的弹窗若照常打开，会找不见锚点，顺手把显示中的页面刚设上的开关关掉（搜索框关不住就是
+这条）。
+
+本地在 `ui/overlay.go` 的 `popoverBase` 里记下锚点的 id 与 generation，开窗条件加上
+「锚点还活着（`alive`）且显示着（`anchorShown`）」。回归测试
+`ui/popover_hidden_page_test.go` 覆盖「切走再回来，隐藏页的弹窗不关显示页的开关」。
+v1.0.0-beta.14 的上游仍然没有这条，保留。
+
+## H 组：动效量宽按帧时间
+
+`ui/transition.go` 里量宽/摆位的 `e.clock()` 换成 `e.time()`（帧时间，见 `ui/frameclock.go`）。
+显示按帧节奏给时间时，`e.now` 可以落在主机钟后面；`sized` 用 `e.now`（布局量出的宽），
+`arranged` 的盒子却若用主机钟推进轨道，一帧里右对齐的横向子项会把右缘顶出去几个像素，下一帧
+再弹回来。回归测试 `ui/transition_clock_test.go` 的 `TestWidthTransitionUsesFrameTime` 把
+`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.14 的上游仍然用 `e.clock()`，保留。
+
+## 上游 v1.0.0-beta.13 → v1.0.0-beta.14 的变化
+
+这一版对本仓库用到的面，主要是新增能力与几处语义收紧；没有删除 ALIVE 用到的导出接口
+（升级后 `go build ./...`、`go vet ./...`、`go test -tags mock ./...` 全绿）。
+
+- **现代 Go 惯用法成了上游硬规矩**：上游 `AGENTS.md` 新增
+  `go fix -slicesbackward=false -stditerators=false ./...`，CI 对 `go fix -diff` 打出的
+  任何补丁判红。ALIVE 照做（`make fix-check`）：整型 `for ... := range n`、
+  `strings.SplitSeq`、`slices.Contains`、`min`/`max`、`sync.WaitGroup.Go` 等。
+- **Tester 的钟只由帧推进**：除 `Advance` 外，只有 `Frame`（以及每个输入步末尾的那一帧，
+  +16ms）推进 `ui.Tester` 的钟，不再用墙钟。测试里等时间改成按帧/按计数。
+- **Router**：新增 `BeforeNavigate`、`Route.PreventPop`、`Route.Active` / `Route.Location` /
+  `Route.KeepAlive`、单页的 `Route.Transition` / `Route.Animation`、`Router.Reset`、
+  `MaxKeepAlive`，以及浏览器用的 `HistoryMode` / `BasePath`。`ReplaceForward` 与 `Reset`
+  的滑动语义也调了。ALIVE 关掉页面过渡、自己管表面切换，升级后与旧行为一致。
+- **元素与状态**：新增 `ReparentTo` / `ReparentBefore`（搬节点保状态与绑定）、
+  `ui.NewAsyncSource`（应用自己驱动的异步）、`ui.AfterFrame`、`AlwaysBounce`、样式
+  `HitSlop` 一组的命中边沿、泛型 Sidebar、Combobox 内联项，以及 `FocusInOverlay` 等上下文
+  查询。
+- **视频与 GPU**：`VideoPlayer.NativePlayer()` 交出系统播放器对象；`ReaderOptions{Software: true}`
+  走 CPU 解码（Windows/Linux）；Direct3D 首帧等 GPU 画完再 present（`awaitFirst`）、
+  空闲回收改成 `TrimIdle`（连同原生视频纹理）；Metal 每帧退未用纹理。
+- **窗口**：Windows 首帧/DWM 解除 cloaking 的次序调整，隐藏窗口的首帧先画好再显示；
+  Windows 10 无标题可缩放窗口把左右下边框交给客户区（`sideBorders`）、无边框窗口扩
+  1px 投阴影（`SetHasShadow`）；Linux 帧池与主题色覆盖；macOS 鼠标事件顺序（`mouse_order.go`）。
+- **应用、更新与国际化**：`CloseEvent.Quitting` 在退出时为真；
+  `mygo.CompareUpdateVersions` 供应用自己的更新界面比版本；updater 增静默安装失败重试、
+  `LocalizedStrings`，`SetAutomaticDownloads` 会重排定时器；语言包可在运行时
+  `Catalog.Add`/`Set`/`Remove` 并即时刷新；`Secrets` 增选项与 `Prompt`；Android 分享文本走
+  `App.OnOpenShare`；Shell 启动选项与托盘文件拖放。
 
 ## 升级怎么做
 
@@ -67,7 +117,12 @@ Router 留在后台的页面是 `Hidden` 的。`layoutTight` 遇到 `underHidden
 - 本地那个发号文件已删，改用上游的 `scene.NextNativeID()`，见 A 组。
 - `App.Run` 仍然会写崩溃日志，`applog.InstallCrash` 仍挂在 `App.WhenReady` 上，不用改。
 
-升级后 `go tool mygo migrate-ui` 一定要跑（先不带 `-write` 看清单）：1.0 的 migrator 认得 `internal/`、`cmd/`，0.11 那年它在这些目录下一条都不报。它留下的 TODO 逐条要人判断，不是自动能改完的。
+升级后 `go tool mygo migrate-ui` 一定要跑（先不带 `-write` 看清单）：1.0 的 migrator 认得 `internal/`、`cmd/`，0.11 那年它在这些目录下一条都不报。它留下的 TODO 逐条要人判断，不是自动能改完。
+
+v1.0.0-beta.13 → beta.14 那次三路合并只有 `ui/layout_flex.go` 一处冲突（上游刚用
+`markToHidden` 修了 F 组，本地还在 `underHidden` 分支存 `hiddenTight`），取上游、删 F 组补丁、
+跑 `TestShowWhileHiddenLaysOutOnShow` 通过。其余被改的上游文件自动合上，合并后逐处核：
+B、C、D、E、G、H 上游都还没做，全部保留；A 的两处仍是 `internal/`，`media/`、`scene/` 保留。
 
 ## 核对
 

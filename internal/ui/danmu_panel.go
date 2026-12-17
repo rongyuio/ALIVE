@@ -27,7 +27,7 @@ const (
 
 // panelWidth 是钳制到 168–320 之后的面板宽度。
 func (a *App) panelWidth() float32 {
-	w := a.getDanmuPanelW()
+	w := a.ensureDanmuPanelW().Peek()
 	if w < danmuPanelMinW {
 		w = danmuPanelMinW
 	}

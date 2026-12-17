@@ -208,7 +208,7 @@ func TestPlayerChromeFadesTogetherInWindowFullscreen(t *testing.T) {
 // chromeTravel 逐帧量顶栏收起键和控制条播放键的 y，各 20ms 一帧。
 func chromeTravel(t *testing.T, tt *ui.Tester, frames int) (back, play []float32) {
 	t.Helper()
-	for i := 0; i < frames; i++ {
+	for i := range frames {
 		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
 		b, okB := tt.Find("收起播放页")

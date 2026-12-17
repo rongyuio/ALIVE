@@ -53,6 +53,8 @@ export default defineConfig({
 
 图标是 `resources/icon.png`，或配置里的 `icon`：一个正方形 PNG，最好是 1024×1024。`mygo build` 把它做成 macOS 的 `.icns`、Windows 可执行文件的图标资源，以及 Linux 桌面条目的图标。在同一目录下，同名但带 `-dev` 的文件（`resources/icon-dev.png`）如果存在，就是 `mygo dev` 构建的开发版应用的图标，用来在 Dock 或任务栏中与正式应用区分开；它不会随应用发布。
 
+在 Windows 上，可将 `windows.icon` 设为 `.ico` 文件（如 `art/app.ico`），为任务栏单独绘制小尺寸图标。可执行文件、安装器和卸载器会使用其中的图像，替代从 PNG 生成的图标。如果同目录下有 `art/app-dev.ico`，`mygo dev` 会使用它。
+
 在 macOS 上，`macos.icon` 会添加一个资源目录，macOS 会优先使用它而不是 `.icns`：一个是 `actool` 编译出的 `Assets.car`，其中应用图标名为 `AppIcon`（或 `macos.infoPlist` 设置的 `CFBundleIconName`）；另一个是 Icon Composer `.icon`，即 macOS 26 的分层图标，由 `mygo build` 用 Xcode 26 或更高版本的 `actool` 编译，并用 `actool` 从中渲染出的 `.icns` 替代 PNG 生成的那份。在其他系统上构建，或者编译失败时，构建会跳过 `.icon` 并给出提示，应用仍使用 PNG 生成的 `.icns`。`mygo dev` 显示 `.icns`。
 
 `macos.icon` 也可以指定自备的 `.icns`，替代从 PNG 生成的图标。适合为不同尺寸单独绘制图标的情况，例如在 16 点和 32 点尺寸下采用更紧凑的裁剪，再用 `iconutil` 从 `.iconset` 生成图标文件。`mygo dev` 仍使用 PNG 生成的图标。
@@ -326,6 +328,8 @@ export default defineConfig({
 
 `mygo dev` 不带上扩展，所以开发应用不会在“共享”菜单中再添一份。构建出的应用运行过一次后，`pluginkit -m -i com.example.app.share` 可以查看 macOS 是否找到了扩展。
 
+iOS 上的应用扩展——WidgetKit 小组件、ActivityKit 实时活动的 widget 或 Network Extension 的 packet tunnel——是应用 `PlugIns/` 中扁平的包，每个都有自己的描述文件。它们在 [`ios.extensions`](mobile/building.md#应用扩展) 中配置。
+
 ### Mac App Store
 
 App Review 可能会拒绝使用私有 API 的应用。MyGo 只在应用设置了某些选项时才会调用 AppKit 的少数私有方法，所以面向 Mac App Store 的应用不要使用这些选项：
@@ -529,7 +533,7 @@ makepkg -si
 | `url` | package.json 的 `homepage`，否则为 `updates.github` 的仓库 |
 | `license` | mygo.json 中的 `license`，否则 package.json 中的，否则 `LicenseRef-custom` |
 | `depends` | `gtk4>=1:4.14`；除非 `linux.webview` 为 `false`，否则还有 `webkitgtk-6.0`；然后是 `linux.depends.arch`。当 `linux.depends` 是 Debian 包列表时，则是其中每个 Debian 包对应的、MyGo 知道的 Arch Linux 包，如 `libnotify4` 对应 `libnotify`；对于找不到对应 Arch Linux 包的 Debian 包，构建会发出警告并将其省略 |
-| `optdepends` | 应用推荐的包：它的包所推荐的包（冒号后带原因），以及系统密钥环和托盘图标 |
+| `optdepends` | 应用推荐的包：它的包所推荐的包（冒号后带原因），以及系统密钥环 |
 
 `-upload` 不会带上 PKGBUILD：PKGBUILD 打包的是它旁边的归档，而每个架构都有自己的 PKGBUILD。把它连同图标复制到从发布版本中下载的归档旁边，就能为该发布版本打包。
 

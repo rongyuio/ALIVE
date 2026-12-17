@@ -174,7 +174,7 @@ func (d *douyuAuthDriver) safeAuth(ctx context.Context, cookie, did string) ([]*
 	var all []*http.Cookie
 	latest := make(map[string]*http.Cookie) // 同名只留最新的一份
 	reached := false
-	for hop := 0; hop < douyuMaxHops; hop++ {
+	for range douyuMaxHops {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return nil, fmt.Errorf("续期请求构造失败: %w", err)

@@ -312,8 +312,7 @@ func wrapUpstream(p Platform, op string, err error, lim *limiter, cooldown time.
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	var upstream *UpstreamError
-	if errors.As(err, &upstream) {
+	if _, ok := errors.AsType[*UpstreamError](err); ok {
 		return err
 	}
 	return &UpstreamError{Platform: p, Op: op, Message: err.Error()}

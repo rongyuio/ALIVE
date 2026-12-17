@@ -94,7 +94,7 @@ func Layout(items []Item, w, h, gap float32) []Rect {
 	idx := 0
 	for r := 0; r < best.rows; r++ {
 		count := min(best.cols, n-idx)
-		for c := 0; c < count; c++ {
+		for c := range count {
 			a := aspects[idx]
 			vw, vh := containSize(a, best.cellW, best.cellH)
 			x := float32(c)*(best.cellW+gap) + (best.cellW-vw)/2

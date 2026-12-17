@@ -91,6 +91,8 @@ type Options struct {
 	// local shells are unchanged. With Conn, the source must supply OSC 133
 	// markers and redraw its prompt on resize. A command start followed by
 	// a fresh prompt on the main screen also clears any modes the job left on.
+	// The local zsh also reports its working directory (OSC 7) for Dir and
+	// OnDirChange, at each prompt and when it changes.
 	ShellIntegration bool
 	// Conn connects the terminal to something other than a program, such
 	// as a remote shell: what the terminal reads from it shows, and what
@@ -167,6 +169,10 @@ type Options struct {
 	// takes the mouse gets the click instead, unless Shift is held.
 	// SetRightClick changes it.
 	RightClick RightClickAction
+	// ContextMenu lets the app add items after the terminal's own.
+	// It runs on the main thread when the terminal builds its context
+	// menu, after Clear. The app can add a separator with m.Separator().
+	ContextMenu func(m *ui.Menu)
 	// MiddleClickPaste pastes the clipboard on a middle-button press
 	// through the same path as the paste keys and clears the selection.
 	// A program that takes the mouse gets the click unless Shift is held.
@@ -228,6 +234,20 @@ type Options struct {
 	// parsing, on the terminal's reader goroutine or within Feed. Calls to
 	// the terminal are safe in it.
 	OnDirChange func(dir string)
+	// OnShellStatus enables observation of OSC 133 and reports changes to
+	// ShellStatus after an output chunk has been parsed. A chunk may contain
+	// several markers. It runs unlocked on the terminal's reader goroutine
+	// or within Feed. Calls may nest or overlap, so ShellStatus may already
+	// differ from the callback's snapshot. Use OnExit or Done for the end
+	// of the session.
+	OnShellStatus func(status ShellStatus)
+	// OnProgramStatus enables OSC 7501 reports and answers queries from
+	// programs. It receives a copy of ProgramStatuses when the final set
+	// changes after a chunk of output or at session end, empty when the
+	// last record goes away. It runs unlocked as OnShellStatus does.
+	// Calls may nest or overlap, so ProgramStatuses may already differ
+	// from the callback's snapshot.
+	OnProgramStatus func(statuses []ProgramStatus)
 	// OnResize reports changes to the columns or rows returned by Size.
 	// It runs synchronously on the main thread for a view, or in the
 	// caller of Resize or ResizePixels, with the terminal unlocked.
@@ -441,7 +461,7 @@ type RightClickAction int
 
 const (
 	// RightClickContextMenu shows the context menu: Copy, Paste, Select
-	// All and Clear.
+	// All, Clear and any items added by Options.ContextMenu.
 	RightClickContextMenu RightClickAction = iota
 	// RightClickPaste lets go of the selection and pastes.
 	RightClickPaste
@@ -652,6 +672,9 @@ func New(opts Options) (*Terminal, error) {
 	}
 	opts.Font.Features = append([]string(nil), opts.Font.Features...)
 	t := &Terminal{opts: opts, done: make(chan struct{})}
+	if opts.OnProgramStatus != nil {
+		t.prompt.programs = &programTracker{}
+	}
 	t.binds = keybinds(&opts)
 	t.size = gridSize{80, 24, 8, 16}
 	var err error
@@ -891,21 +914,28 @@ func (t *Terminal) write(p []byte) {
 	var ev events
 	var title string
 	var dir string
+	var oldShell, shell ShellStatus
+	var programVersion uint64
 	onDirChange := t.opts.OnDirChange
+	onShellStatus := t.opts.OnShellStatus
 	if t.term != nil {
 		t.resetLeftModes()
 		if runtime.GOOS == "windows" {
 			t.input.track(p)
 		}
-		if t.opts.ShellIntegration {
+		if t.opts.ShellIntegration || onShellStatus != nil || t.prompt.programs != nil {
+			oldShell = t.prompt.status
 			var resume func(int) bool
 			written := 0
-			if t.opts.Conn != nil {
+			writeThrough := func(end int) {
+				t.term.Write(p[written:end])
+				written = end
+			}
+			if t.opts.ShellIntegration && t.opts.Conn != nil {
 				resume = func(end int) bool {
 					// Apply the reset at the mark in the stream. The output
 					// after it can set modes of its own in the same read.
-					t.term.Write(p[written:end])
-					written = end
+					writeThrough(end)
 					if t.term.AltScreen() {
 						return false
 					}
@@ -913,7 +943,16 @@ func (t *Terminal) write(p []byte) {
 					return true
 				}
 			}
-			t.prompt.feed(p, resume)
+			t.prompt.feed(p, resume, func(end int) {
+				// Device attributes and other replies must stay in order
+				// on either side of a program's query.
+				writeThrough(end)
+				t.in.push([]byte(programReply))
+			})
+			if t.prompt.programs != nil {
+				programVersion = t.prompt.programs.changes()
+			}
+			shell = t.prompt.status
 			p = p[written:]
 		}
 		t.term.Write(p)
@@ -933,6 +972,12 @@ func (t *Terminal) write(p []byte) {
 	t.fire(ev, title)
 	if dir != "" {
 		onDirChange(dir)
+	}
+	if onShellStatus != nil && shell != oldShell {
+		onShellStatus(shell)
+	}
+	if programVersion != 0 {
+		t.notifyProgramStatus(programVersion)
 	}
 	t.redraw()
 }
@@ -1010,6 +1055,15 @@ func (t *Terminal) finish() {
 		if t.shellDir != "" {
 			os.RemoveAll(t.shellDir)
 		}
+		if programs := t.prompt.programs; programs != nil {
+			t.mu.Lock()
+			programs.expire()
+			version := programs.changes()
+			t.mu.Unlock()
+			if version != 0 {
+				t.notifyProgramStatus(version)
+			}
+		}
 		close(t.done)
 		t.in.close()
 		if t.opts.OnExit != nil {
@@ -1027,6 +1081,21 @@ func (t *Terminal) Done() <-chan struct{} { return t.done }
 // could not start.
 func (t *Terminal) ExitCode() int { return int(t.code.Load()) }
 
+// ShellStatus returns the last OSC 133 status reported by the shell.
+// Set OnShellStatus to track the markers of any shell; ShellIntegration
+// alone tracks a local zsh or a Conn. The zero status means no activity was
+// reported. Use Done to check whether the terminal's session ended. A
+// terminal fed by a Mirror gets the markers of its drawing, not the
+// shell's: read the status of the terminal the Mirror is of.
+func (t *Terminal) ShellStatus() ShellStatus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.opts.ShellIntegration && t.opts.OnShellStatus == nil {
+		return ShellStatus{}
+	}
+	return t.prompt.status
+}
+
 // Title returns the title the program set (OSC 0, OSC 2).
 func (t *Terminal) Title() string {
 	t.mu.Lock()
@@ -1037,8 +1106,8 @@ func (t *Terminal) Title() string {
 	return t.term.Title()
 }
 
-// Dir returns the working directory the shell reported (OSC 7, which the
-// shells of macOS report), or "".
+// Dir returns the working directory the shell reported (OSC 7, which zsh
+// reports with ShellIntegration), or "".
 func (t *Terminal) Dir() string {
 	t.mu.Lock()
 	pwd := ""

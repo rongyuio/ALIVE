@@ -2,6 +2,7 @@ package ui
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -188,10 +189,13 @@ func (a *App) subscribeRowBody() {
 	// 空订阅不画任何东西：这一行是二级分级，没有分级就没有行。说明由
 	// 内容区的空态承担（subscribeEmpty）——两处各说一遍同一句话，用户读到
 	// 的第一条还是个只占一行、下面立刻重复的横条。
-	if len(a.getSubs()) == 0 {
+	//
+	// 这一行按订阅指纹换代（subscribeRow 的 DynamicOn），这里取当下值建一次。
+	subs := ui.Untrack(a.getSubs)
+	if len(subs) == 0 {
 		return
 	}
-	chips := a.subChips()
+	chips := ui.Untrack(func() []subChip { return a.subChips() })
 	// 选中位越界（导入 / 删订阅之后）由下面 picked() 与 subscribeFeed 的
 	// 读侧夹到合法范围，不在构建体里回写信号。
 
@@ -414,14 +418,14 @@ func (a *App) clampSubIndex() {
 
 // chipPlatforms 是 chip 成员平台名的串联，给读屏用。
 func chipPlatforms(chip subChip) string {
-	out := ""
+	var out strings.Builder
 	for i, s := range chip.Subs {
 		if i > 0 {
-			out += "、"
+			out.WriteString("、")
 		}
-		out += s.Platform
+		out.WriteString(s.Platform)
 	}
-	return out
+	return out.String()
 }
 
 // subscribeEmpty 是还没有任何订阅时的空态。

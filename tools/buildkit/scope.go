@@ -28,7 +28,7 @@ func changedPaths() ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, l := range strings.Split(string(b), "\n") {
+		for l := range strings.SplitSeq(string(b), "\n") {
 			if l = strings.TrimSpace(l); l != "" {
 				out[l] = true
 			}

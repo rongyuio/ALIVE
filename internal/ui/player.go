@@ -332,7 +332,7 @@ func (a *App) playerFullscreen() bool {
 	if a.routePath() != routePlayer {
 		return false
 	}
-	return a.getWinFull() || a.winFullscreen
+	return a.pl().winFull.Peek() || a.winFullscreen
 }
 
 // sysFullscreen 报告窗口是否处于系统原生全屏。

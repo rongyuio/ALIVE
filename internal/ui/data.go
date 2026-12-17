@@ -123,7 +123,7 @@ func (a *App) prefetchFirstPage(platform string) {
 			n := min(len(rooms), prefetchCovers)
 			covers := make([]string, 0, n)
 			avatars := make([]string, 0, n)
-			for i := 0; i < n; i++ {
+			for i := range n {
 				covers = append(covers, rooms[i].CoverURL)
 				avatars = append(avatars, rooms[i].AvatarURL)
 			}
@@ -505,10 +505,7 @@ func (a *App) noteTopUpFailure() {
 	// 移位数必须是正的：Go 里负移位直接 panic。这里靠 topUpFailures
 	// 刚加过 1 才安全，说清楚，别让后来人把两行调换。
 	shift := min(max(a.topUpFailures-1, 0), 4)
-	d := topUpBackoffMin << shift
-	if d > topUpBackoffMax {
-		d = topUpBackoffMax
-	}
+	d := min(topUpBackoffMin<<shift, topUpBackoffMax)
 	a.topUpAfter = time.Now().Add(d)
 }
 

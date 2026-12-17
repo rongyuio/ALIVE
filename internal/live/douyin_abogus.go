@@ -57,7 +57,7 @@ func douyinSM3Gg(j int, x, y, z uint32) uint32 {
 // douyinSM3Compress 压缩一个 64 字节块，就地更新寄存器。
 func douyinSM3Compress(reg *[8]uint32, block []byte) {
 	var w [132]uint32
-	for t := 0; t < 16; t++ {
+	for t := range 16 {
 		i := 4 * t
 		w[t] = uint32(block[i])<<24 | uint32(block[i+1])<<16 | uint32(block[i+2])<<8 | uint32(block[i+3])
 	}
@@ -66,14 +66,14 @@ func douyinSM3Compress(reg *[8]uint32, block []byte) {
 		a = a ^ douyinRotl32(a, 15) ^ douyinRotl32(a, 23)
 		w[j] = a ^ douyinRotl32(w[j-13], 7) ^ w[j-6]
 	}
-	for j := 0; j < 64; j++ {
+	for j := range 64 {
 		w[j+68] = w[j] ^ w[j+4]
 	}
 
 	a, b, c, d := reg[0], reg[1], reg[2], reg[3]
 	e, f, g, h := reg[4], reg[5], reg[6], reg[7]
 
-	for j := 0; j < 64; j++ {
+	for j := range 64 {
 		ss1 := douyinRotl32(douyinRotl32(a, 12)+e+douyinRotl32(douyinSM3Tj(j), uint32(j)), 7)
 		ss2 := ss1 ^ douyinRotl32(a, 12)
 		tt1 := douyinSM3Ff(j, a, b, c) + d + ss2 + w[j+68]
@@ -137,11 +137,11 @@ func douyinSM3Sum(data []byte) []byte {
 // douyinRC4 做 RC4 加密：明文与密钥都按字节处理。
 func douyinRC4(plaintext []byte, key []byte) []byte {
 	s := make([]int, 256)
-	for i := 0; i < 256; i++ {
+	for i := range 256 {
 		s[i] = i
 	}
 	j := 0
-	for i := 0; i < 256; i++ {
+	for i := range 256 {
 		j = (j + s[i] + int(key[i%len(key)])) % 256
 		s[i], s[j] = s[j], s[i]
 	}

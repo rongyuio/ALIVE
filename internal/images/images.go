@@ -162,10 +162,7 @@ func bucket(dip float32) int {
 		return 0
 	}
 	px := float64(dip) * scale
-	side := int(math.Ceil(px/bucketStep)) * bucketStep
-	if side < bucketStep {
-		side = bucketStep
-	}
+	side := max(int(math.Ceil(px/bucketStep))*bucketStep, bucketStep)
 	return side
 }
 

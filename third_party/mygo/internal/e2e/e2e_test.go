@@ -1299,10 +1299,10 @@ func TestFullScreenToolbar(t *testing.T) {
 
 // AppKit lays the title bar out again when the title or the appearance,
 // the application's or the window's own, changes, which must not move the
-// traffic lights back.
+// traffic lights back. The position wins over TitleBarHeight.
 func TestTrafficLightPosition(t *testing.T) {
 	w := newWindow(t, mygo.WindowOptions{Width: 400, Height: 240, TitleBarStyle: mygo.TitleBarHidden,
-		TrafficLightPosition: &mygo.Point{X: 18, Y: 19}})
+		TrafficLightPosition: &mygo.Point{X: 18, Y: 19}, TitleBarHeight: 40})
 	if _, _, ok := trafficLights(w); !ok {
 		t.Skip("only macOS windows have traffic lights")
 	}
@@ -1335,6 +1335,48 @@ func TestTrafficLightPosition(t *testing.T) {
 	placed("after the appearance changed")
 	setWindowAppearance(w, !mygo.Theme.IsDark())
 	placed("after the window took an appearance of its own")
+}
+
+// TitleBarHeight makes the title bar of macOS as tall, with the traffic
+// lights centered in it, where AppKit puts them across.
+func TestTitleBarHeightCentersTrafficLights(t *testing.T) {
+	var btnH float64
+	for _, c := range []struct {
+		style  mygo.TitleBarStyle
+		height int
+	}{
+		{mygo.TitleBarHidden, 40},
+		{mygo.TitleBarHidden, 41},
+		{mygo.TitleBarHidden, 10},
+		{mygo.TitleBarHiddenInset, 60},
+	} {
+		plain := newWindow(t, mygo.WindowOptions{Width: 400, Height: 240, TitleBarStyle: c.style})
+		x0, _, ok := trafficLights(plain)
+		if !ok {
+			t.Skip("only macOS windows have traffic lights")
+		}
+		w := newWindow(t, mygo.WindowOptions{Width: 400, Height: 240, TitleBarStyle: c.style, TitleBarHeight: c.height})
+		w.Page().LoadHTML("<title>Tall title bar</title>", "")
+		eventually(t, "the page's title", func() bool { return w.Title() == "Tall title bar" })
+		v, _ := mygo.EvalAs[[]float64](w.Page(), `(() => {
+			const s = getComputedStyle(document.documentElement);
+			return ["height", "controls-bottom"].map((k) => parseFloat(s.getPropertyValue("--mygo-titlebar-" + k)) || 0);
+		})()`)
+		x, y, _ := trafficLights(w)
+		if len(v) != 2 {
+			t.Fatalf("%v (%d): title bar vars %v", c.style, c.height, v)
+		}
+		if btnH == 0 {
+			btnH = v[1] - y
+		}
+		wantH := max(float64(c.height), btnH)
+		wantY := float64(max(0, (c.height-int(btnH))/2))
+		wantBottom := wantY + btnH
+		if btnH <= 0 || v[0] != wantH || v[1] != wantBottom || x != x0 || y != wantY {
+			t.Errorf("%v (%d): title bar [height, bottom]=%v, close button at (%v, %v): want [%v %v] and (%v, %v)",
+				c.style, c.height, v, x, y, wantH, wantBottom, x0, wantY)
+		}
+	}
 }
 
 // GTK gives frameless windows no resize borders, so the outer pixels of
@@ -2006,6 +2048,16 @@ func TestResizeBelowMinimum(t *testing.T) {
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	wait.Until(t, what, cond)
+}
+
+// afterChange runs change on the main thread and waits for a frame drawn
+// after it, frames counting them (countFrames). It reads the count with
+// the change: read before it, a frame still on its way, as the one a drop
+// leaves, would pass for the one showing the change.
+func afterChange(t *testing.T, what string, frames *atomic.Int32, change func()) {
+	t.Helper()
+	before := onMain(func() int32 { change(); return frames.Load() })
+	eventually(t, what, func() bool { return frames.Load() > before })
 }
 
 // windowStateRuns numbers the runs of TestWindowState: the state file is
@@ -4407,9 +4459,7 @@ func TestContentWindow(t *testing.T) {
 		}
 	}
 
-	before := frames.Load()
-	mygo.RunOnMain(func() { label.Set("after") })
-	eventually(t, "a frame after the label changed", func() bool { return frames.Load() > before })
+	afterChange(t, "a frame after the label changed", &frames, func() { label.Set("after") })
 
 	if !click(w, 100, 50) {
 		t.Skip("click automation not available on this platform")

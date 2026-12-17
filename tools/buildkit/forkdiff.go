@@ -29,7 +29,7 @@ func forkDiffCmd(args []string) error {
 	fmt.Print(status)
 
 	count := map[byte]int{}
-	for _, l := range strings.Split(status, "\n") {
+	for l := range strings.SplitSeq(status, "\n") {
 		if f := strings.Fields(l); len(f) > 0 && f[0] != "" {
 			count[f[0][0]]++
 		}

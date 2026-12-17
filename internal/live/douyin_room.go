@@ -213,7 +213,7 @@ func douyinNormalizeRoomID(input string) string {
 		if j := strings.Index(query, "#"); j >= 0 {
 			query = query[:j]
 		}
-		for _, kv := range strings.Split(query, "&") {
+		for kv := range strings.SplitSeq(query, "&") {
 			for _, key := range []string{"room_id=", "roomId=", "web_rid=", "webId="} {
 				if v, ok := strings.CutPrefix(kv, key); ok {
 					if j := strings.IndexAny(v, "&#"); j >= 0 {

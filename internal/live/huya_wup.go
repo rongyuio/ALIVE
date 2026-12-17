@@ -105,7 +105,7 @@ func huyaWupUnwrap(sbuf []byte) ([]byte, error) {
 	if count <= 0 || count > 8 {
 		return nil, fmt.Errorf("huya wup: attribute 项数异常 %d", count)
 	}
-	for i := 0; i < count; i++ {
+	for range count {
 		key := s.readStringTag(0, "")
 		val, err := s.readBytesTag(1)
 		if err != nil {
@@ -176,7 +176,7 @@ func huyaParseExpressionEmotes(raw []byte) []Emote {
 		return nil
 	}
 	out := make([]Emote, 0, 256)
-	for i := 0; i < count; i++ {
+	for range count {
 		eh, err := r.takeHead()
 		if err != nil || eh.typ != huyaTarsStructBegin {
 			break
@@ -198,7 +198,7 @@ func huyaParseEmoticonVector(r *huyaTarsReader, tag uint8) []Emote {
 		return nil
 	}
 	out := make([]Emote, 0, count)
-	for i := 0; i < count; i++ {
+	for range count {
 		eh, err := r.takeHead()
 		if err != nil || eh.typ != huyaTarsStructBegin {
 			break

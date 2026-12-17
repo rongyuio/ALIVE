@@ -58,7 +58,7 @@ var emoteTables = map[Platform]emoteTable{
 // parseEmoteData 解 `名字<TAB>URL` 一行一条的表。
 func parseEmoteData(data string) emoteTable {
 	table := emoteTable{}
-	for _, line := range strings.Split(data, "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		name, url, ok := strings.Cut(line, "\t")
 		if !ok || name == "" || url == "" {
 			continue

@@ -65,7 +65,6 @@ func (a *App) syncOverlay() {
 	bg.Children(func() {
 		ui.Box().Style(s.Grow(1))
 		panel := ui.Column().Style(s.Width(syncDialogW), s.Radius(theme.RadiusMD), s.Padding(t.Space(5)), s.Gap(t.Space(3)), s.Background(theme.BgElevated), s.BorderWidth(1), s.BorderColor(theme.Border), s.Shadow(func() []s.BoxShadow {
-
 			// --shadow-lg：0 38px 72px -30px rgba(0,0,0,.85)
 			return []s.BoxShadow{
 				{X: 0, Y: 38, Blur: 72, Spread: -30, Color: colorNow(theme.ShadowModal)},
@@ -408,10 +407,7 @@ func (a *App) syncButton(action string, ico *ui.SVG, label string, primary bool,
 // profileStopLabel 是剖析期间按钮上的文字。向上取整：开始显示 30s，最后
 // 不足 1 秒显示 1s，不会出现已经停了却写着 0s 的那一帧。
 func profileStopLabel(start, now time.Time) string {
-	left := int(start.Add(profileWindow).Sub(now).Seconds())
-	if left < 0 {
-		left = 0
-	}
+	left := max(int(start.Add(profileWindow).Sub(now).Seconds()), 0)
 	if start.Add(profileWindow).Sub(now) > time.Duration(left)*time.Second {
 		left++
 	}

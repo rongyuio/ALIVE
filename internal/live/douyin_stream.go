@@ -525,10 +525,7 @@ func douyinOrderForPlayback(streams map[string]*douyinTierStream, ladder []douyi
 		rest := make([]douyinQuality, 0, len(ladder))
 		rest = append(rest, ladder[:i]...)
 		rest = append(rest, ladder[i+1:]...)
-		pos := 1
-		if len(rest) < pos {
-			pos = len(rest)
-		}
+		pos := min(len(rest), 1)
 		rest = append(rest, douyinQuality{})
 		copy(rest[pos+1:], rest[pos:])
 		rest[pos] = q

@@ -235,7 +235,7 @@ func douyinPageCookie(rawURL string) string {
 
 // douyinCookieValue 从 "k=v; k2=v2" 里取指定 key 的值。
 func douyinCookieValue(cookie, key string) string {
-	for _, kv := range strings.Split(cookie, ";") {
+	for kv := range strings.SplitSeq(cookie, ";") {
 		kv = strings.TrimSpace(kv)
 		if v, ok := strings.CutPrefix(kv, key+"="); ok {
 			return v
@@ -650,8 +650,7 @@ func douyinRunGuarded(vm *goja.Runtime, fn func() (goja.Value, error)) (goja.Val
 
 	v, err := fn()
 	if err != nil {
-		var interrupted *goja.InterruptedError
-		if errors.As(err, &interrupted) {
+		if _, ok := errors.AsType[*goja.InterruptedError](err); ok {
 			return nil, errors.New("签名脚本执行超时")
 		}
 		return nil, err
@@ -665,7 +664,7 @@ func douyinQueryValues(query string) map[string]string {
 	if i := strings.Index(query, "#"); i >= 0 {
 		query = query[:i]
 	}
-	for _, kv := range strings.Split(query, "&") {
+	for kv := range strings.SplitSeq(query, "&") {
 		if kv == "" {
 			continue
 		}
@@ -719,10 +718,7 @@ type douyinPBField struct {
 // 两百多兆的切片。真实帧里一条消息上百字节，远在每 8 字节一条之下，小载荷
 // 另留 64 条余量，短消息不会被这条误杀。
 func douyinPBReadFields(data []byte) ([]douyinPBField, error) {
-	limit := len(data) / 8
-	if limit < 64 {
-		limit = 64
-	}
+	limit := max(len(data)/8, 64)
 	var out []douyinPBField
 	i := 0
 	for i < len(data) {

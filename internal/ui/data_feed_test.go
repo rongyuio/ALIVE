@@ -13,7 +13,7 @@ import (
 // roomsN 造 n 个房间，房间号从 base 起。
 func roomsN(base, n int) []live.Room {
 	out := make([]live.Room, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		out = append(out, live.Room{
 			Platform: live.Bilibili, RoomID: fmt.Sprint(base + i),
 			Nickname: fmt.Sprintf("r%d", base+i), Title: "t",
@@ -147,7 +147,7 @@ func TestTopUpBackoffNeverShiftsNegative(t *testing.T) {
 	}()
 	a := newApp()
 	// 直接算若干次，覆盖 0 / 1 / 溢出到封顶
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		a.noteTopUpFailure()
 	}
 	if a.topUpFailures != 12 {

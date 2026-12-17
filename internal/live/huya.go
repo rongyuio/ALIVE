@@ -240,10 +240,7 @@ func huyaWindow(rows []Room, start, size int) ([]Room, bool) {
 	if start < 0 || size <= 0 || start >= len(rows) {
 		return nil, false
 	}
-	end := start + size
-	if end > len(rows) {
-		end = len(rows)
-	}
+	end := min(start+size, len(rows))
 	return rows[start:end], end < len(rows)
 }
 

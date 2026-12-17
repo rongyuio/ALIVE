@@ -84,7 +84,7 @@ func main() {
 	picked := rules
 	if *only != "" {
 		want := map[string]bool{}
-		for _, n := range strings.Split(*only, ",") {
+		for n := range strings.SplitSeq(*only, ",") {
 			if n = strings.TrimSpace(n); n != "" {
 				want[n] = true
 			}
@@ -185,7 +185,7 @@ func modulePath(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if rest, ok := strings.CutPrefix(line, "module "); ok {
 			return strings.TrimSpace(rest), nil

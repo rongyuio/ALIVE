@@ -17,7 +17,7 @@ func TestIslandContentFollowsAnimatedWidth(t *testing.T) {
 
 	tt := ui.NewTester(a.Island, 1280, 800)
 	// 先建几帧时钟态：那时没有焦点，岛是最小宽度。
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		tt.Frame()
 		tt.Advance(100 * time.Millisecond)
 	}
@@ -35,7 +35,7 @@ func TestIslandContentFollowsAnimatedWidth(t *testing.T) {
 		seen     bool
 		minWidth float32
 	)
-	for i := 0; i < 24; i++ {
+	for i := range 24 {
 		tt.Frame()
 		island, ok := tt.Find("灵动岛")
 		if !ok {

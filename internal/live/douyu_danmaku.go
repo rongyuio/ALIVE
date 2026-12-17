@@ -390,7 +390,7 @@ func douyuVoiceBarrages(list string) []Danmu {
 		cur, price, realPrice, acptime, etime = nil, 0, 0, 0, 0
 	}
 
-	for _, item := range strings.Split(list, "@S") {
+	for item := range strings.SplitSeq(list, "@S") {
 		key, value, ok := strings.Cut(item, "@A=")
 		if !ok {
 			continue
@@ -479,7 +479,7 @@ func douyuReadPacket(r io.Reader) ([]byte, error) {
 // 值里的 @S 代表 '/'、@A 代表 '@'（斗鱼自己的转义）。
 func douyuParseSTT(content string) map[string]string {
 	out := make(map[string]string, 16)
-	for _, item := range strings.Split(content, "/") {
+	for item := range strings.SplitSeq(content, "/") {
 		if item == "" {
 			continue
 		}

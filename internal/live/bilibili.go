@@ -323,8 +323,7 @@ const (
 //
 // 没有响应体时按限速处理：误判冻结会让用户的操作陪葬，误判限速只是多打几次。
 func biliVerdictOf(err error) biliVerdict {
-	var httpErr *biblib.HTTPError
-	if errors.As(err, &httpErr) {
+	if httpErr, ok := errors.AsType[*biblib.HTTPError](err); ok {
 		switch httpErr.StatusCode {
 		case 403, 419, 429:
 			return biliVerdictBlocked
@@ -335,8 +334,7 @@ func biliVerdictOf(err error) biliVerdict {
 			return biliVerdictBlocked
 		}
 	}
-	var apiErr biblib.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[biblib.Error](err); ok {
 		switch apiErr.Code {
 		case -352:
 			return biliVerdictBlocked

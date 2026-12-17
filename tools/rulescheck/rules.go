@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -157,12 +158,7 @@ func mentionsOtherPlatform(expr string) bool {
 
 func isOtherPlatform(quoted string) bool {
 	s := strings.Trim(quoted, `"`)
-	for _, p := range otherPlatforms {
-		if s == p {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(otherPlatforms, s)
 }
 
 func isGOOS(e ast.Expr) bool {

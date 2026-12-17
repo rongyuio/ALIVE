@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,20 +24,15 @@ func TestPanelListGrowsWithHistory(t *testing.T) {
 	tt.Frame()
 
 	// 面板已经建好、不会再重建：之后到的弹幕必须自己进来。
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		a.appendDanmuLog(danmuLine{Seq: uint64(100 + i), Text: fmt.Sprintf("后到 %d", i)})
 	}
 	tt.Frame()
 
 	shows := func(want string) bool {
-		for _, s := range tt.Texts() {
-			if s == want {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(tt.Texts(), want)
 	}
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if want := fmt.Sprintf("后到 %d", i); !shows(want) {
 			t.Fatalf("面板没显示 %q：列表还钉在首帧那份切片上", want)
 		}
@@ -55,7 +51,7 @@ func TestPanelLinesAreTrimmed(t *testing.T) {
 	a := newApp()
 	a.clearDanmuLog()
 	total := danmuPanelMaxLines + 20
-	for i := 0; i < total; i++ {
+	for i := range total {
 		a.appendDanmuLog(danmuLine{Seq: uint64(i + 1)})
 	}
 	got := a.panelLines()

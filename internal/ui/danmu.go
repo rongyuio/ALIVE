@@ -570,10 +570,7 @@ func (a *App) drawDanmu() {
 	if stageW <= 0 || stageH <= 0 {
 		return
 	}
-	tracks := int(stageH * a.ensureDanmuArea().Peek() / danmuLaneH(a.ensureDanmuFont().Peek()))
-	if tracks < 1 {
-		tracks = 1
-	}
+	tracks := max(int(stageH*a.ensureDanmuArea().Peek()/danmuLaneH(a.ensureDanmuFont().Peek())), 1)
 	// 记下这一帧的真实轨道数和 stage 宽度：新弹幕入队时按它们分配轨道。
 	// 视图每帧重建，这两个值只是给入队路径用的观测缓存。
 	a.danmuTracks = tracks

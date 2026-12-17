@@ -20,8 +20,8 @@ func TestCardDrawsLoadedCover(t *testing.T) {
 	applyPalette(t, "tech-day")
 
 	red := image.NewRGBA(image.Rect(0, 0, 16, 9))
-	for y := 0; y < 9; y++ {
-		for x := 0; x < 16; x++ {
+	for y := range 9 {
+		for x := range 16 {
 			red.SetRGBA(x, y, color.RGBA{R: 220, G: 20, B: 20, A: 255})
 		}
 	}

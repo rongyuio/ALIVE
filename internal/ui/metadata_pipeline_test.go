@@ -26,7 +26,7 @@ func displayFixture() Streamer {
 
 // 反例：Streamer 加了字段却没人归类——它不会被任何一条写入口搬走。
 func TestDisplayFieldsAreClassified(t *testing.T) {
-	typ := reflect.TypeOf(Streamer{})
+	typ := reflect.TypeFor[Streamer]()
 	for i := range typ.NumField() {
 		name := typ.Field(i).Name
 		if slices.Contains(displayFields, name) || name == "Platform" || name == "RoomID" || name == "Hue" {
