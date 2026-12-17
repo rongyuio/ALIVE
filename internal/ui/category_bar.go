@@ -199,8 +199,14 @@ type catRowKey struct {
 	ver      int64
 }
 
+// catSearchKey 是分区搜索结果的换代：词或分区树变了就重排。
+type catSearchKey struct {
+	q   string
+	ver int64
+}
+
 func (a *App) categoryBar() {
-	if len(a.getGroups()) == 0 {
+	if len(a.ensureGroups().Peek()) == 0 {
 		// 树还没到：Home 那边画的是占位，这里什么都不建。
 		// 占位与面板之间的切换由 Home 的 ui.Show 负责（它读同一枚代次）。
 		return
@@ -223,8 +229,10 @@ func (a *App) categoryBar() {
 
 // primaryRow 是一级分区行：左侧可横滑的分组 tab，右侧分区搜索框。
 func (a *App) primaryRow() {
-	names := make([]string, len(a.getGroups()))
-	for i, g := range a.getGroups() {
+	// 这一层按 catBarKey（平台 + 分区树代次）换代，取当下分组建一次。
+	groups := ui.Untrack(a.getGroups)
+	names := make([]string, len(groups))
+	for i, g := range groups {
 		names[i] = g.Name
 	}
 	// 滑块要有一个跟着内容走的定位基准，所以横滑容器里再套一层 Row：
@@ -240,7 +248,7 @@ func (a *App) primaryRow() {
 				// a.GroupIndex 的话，滑块永远停在第一次建视图时的位置。
 				sliderAt("group-slide", box, func() int { return a.getGroupIndex() },
 					groupTabH, theme.RadiusMD, theme.AccentSoft)
-				for i, g := range a.getGroups() {
+				for i, g := range groups {
 					a.groupTab(i, g.Name, box.w[i])
 				}
 			})
@@ -405,7 +413,9 @@ func (a *App) categorySearch() {
 				}
 			}))
 		ui.Show(func() bool { return !empty() }, func() {
-			ui.DynamicOn(query.Get, func(string) { a.categorySearchPanel() })
+			ui.DynamicOn(func() catSearchKey {
+				return catSearchKey{q: query.Get(), ver: a.catTreeVer()}
+			}, func(catSearchKey) { a.categorySearchPanel() })
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8})
 	ui.Watch(open.Get, func(isOpen, _ bool) {
@@ -495,7 +505,8 @@ func (a *App) pickCategoryHit(h categoryHit) {
 }
 
 func (a *App) categorySearchPanel() {
-	hits := a.categoryHits()
+	// 面板按 catSearchKey（词 + 分区树代次）换代，这里取当下命中建一次。
+	hits := ui.Untrack(a.categoryHits)
 	// 面板本体按词换代（见 categorySearch 的 DynamicOn），所以这里这条
 	// 建视图期分支是安全的：它只在换代时求值一次，而换的就是词。
 	if len(hits) == 0 {
@@ -564,7 +575,8 @@ func (a *App) secondaryRowBody() {
 			a.subscribeWidth() - 2*14 - 2 - 12
 	}
 
-	cats := a.currentCategories()
+	// 这一行按 catRowKey（平台 + 组下标 + 分区树代次）换代，取当下分类建一次。
+	cats := ui.Untrack(a.currentCategories)
 	// 二级分区是这一套里最"重"的一层：滑块是实心的 accent，
 	// 一级和三级都是柔底。层的轻重按它在信息结构里的分量来，不都画成一样。
 	box := measureChips(cats, theme.TextSM, labelWeight, chipPadH, chipGap, chipMaxW)
@@ -704,7 +716,7 @@ func (a *App) moreButton(row ui.Element) {
 func (a *App) morePanelWidth() float32 {
 	// Peek：浮层宽度按当下窗口算一次，跟着窗口走的活值由 style.Width 的函数
 	// 承担（见下面 panel.Style）。
-	winW := ui.Current().Size().Get().Width
+	winW := ui.Current().Size().Peek().Width
 	w := winW - 2*14 // 分区栏面板的左右 padding
 	if w > morePanelMaxW {
 		w = morePanelMaxW
@@ -715,18 +727,17 @@ func (a *App) morePanelWidth() float32 {
 // morePanelCols 是「全部」浮层在当前宽度下能放几列。
 func morePanelCols(w float32) int {
 	inner := w - 2*16 // 浮层自身的 padding
-	cols := int((inner + moreItemGap) / (moreItemMinW + moreItemGap))
-	if cols < 1 {
-		cols = 1
-	}
+	cols := max(int((inner+moreItemGap)/(moreItemMinW+moreItemGap)), 1)
 	return cols
 }
 
 func (a *App) morePanel(cols int) {
-	cats := a.currentCategories()
+	// 浮层里选一项会关掉浮层，这里取当下分组建一次。
+	group := ui.Untrack(a.currentGroup)
+	cats := group.Categories
 
 	ui.Row().Style(style.Padding(0, 4, 10, 4), style.Gap(10), style.Align(style.Baseline)).Children(func() {
-		ui.Text(a.currentGroup().Name).Style(style.FontSize(theme.TextMD), style.FontWeight(600), style.TextColor(theme.TextPrimary), style.Grow(1))
+		ui.Text(group.Name).Style(style.FontSize(theme.TextMD), style.FontWeight(600), style.TextColor(theme.TextPrimary), style.Grow(1))
 		ui.Textf("%d 个分区", len(cats)).Style(style.FontSize(theme.Text2XS), style.TextColor(theme.TextTertiary))
 	})
 
@@ -740,7 +751,7 @@ func (a *App) morePanel(cols int) {
 }
 
 func (a *App) morePanelItem(i int, name string) {
-	active := i == a.getCategoryIndex()
+	active := i == ui.Untrack(a.getCategoryIndex)
 	item := ui.Box().Style(style.Height(moreItemH), style.Padding(0, 10, 0, 10), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 		Label("分类:" + name)
 	item.Group()

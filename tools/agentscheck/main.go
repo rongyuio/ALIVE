@@ -74,7 +74,7 @@ func main() {
 	problems = append(problems, c.checkDocCoverage()...)
 	problems = append(problems, c.checkCIRunsCheck()...)
 
-	for _, d := range strings.Split(*docs, ",") {
+	for d := range strings.SplitSeq(*docs, ",") {
 		if d = strings.TrimSpace(d); d == "" {
 			continue
 		}
@@ -267,7 +267,7 @@ func (c *checker) checkPathsAndSymbols(text string) []string {
 // splitList 把逗号分隔的开关拆开，顺手去掉空白与空项。
 func splitList(s string) []string {
 	var out []string
-	for _, p := range strings.Split(s, ",") {
+	for p := range strings.SplitSeq(s, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
@@ -355,7 +355,7 @@ func (c *checker) checkMakeTargets() []string {
 		return []string{"Makefile 里找不到 define HELP_TEXT 块"}
 	}
 	listed := map[string]bool{}
-	for _, l := range strings.Split(blk[1], "\n") {
+	for l := range strings.SplitSeq(blk[1], "\n") {
 		if m := helpEntryRe.FindStringSubmatch(l); m != nil {
 			listed[m[1]] = true
 		}
@@ -510,7 +510,7 @@ func exportedNames(dir string) (map[string]bool, error) {
 func stripFences(s string) string {
 	var b strings.Builder
 	in := false
-	for _, l := range strings.Split(s, "\n") {
+	for l := range strings.SplitSeq(s, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "```") {
 			in = !in
 			continue

@@ -282,7 +282,8 @@ func (a *App) followsSectionRow() {
 
 // followsSectionRowBody 按当前顺序建一行一级分区 tab。
 func (a *App) followsSectionRowBody() {
-	order := a.followsSectionOrder()
+	// 行按 sectionOrderKey 换代，这里取当下顺序建一次。
+	order := ui.Untrack(a.followsSectionOrder)
 	names := make([]string, len(order))
 	for i, id := range order {
 		names[i] = followsSectionNames[followsSectionOf(id)]
@@ -421,7 +422,8 @@ func (a *App) followsPlatformRow() {
 	// 否则滑块按「找不到匹配项」落回「全部」，列表却还按那个已经不存在
 	// 的平台过滤：一块 accent 滑块压在未选中色的「全部」上，下面是空列表。
 	// 收拢不在视图体里写（1.0 里视图体写信号是错），由删关注的写口做。
-	followsIDs := append([]string{""}, a.followsPlatforms()...)
+	// 这一行按 followsRowKey（分区 + 平台顺序 + 关注平台集）换代，这里取当下值建一次。
+	followsIDs := append([]string{""}, ui.Untrack(a.followsPlatforms)...)
 	followsNames := make([]string, len(followsIDs))
 	for i, id := range followsIDs {
 		followsNames[i] = "全部"
@@ -554,12 +556,14 @@ func (a *App) setFollowsSearchOpen(open bool) {
 
 // subscribeFeed 是「订阅分区」的内容层：当前选中订阅项的房间列表。
 func (a *App) subscribeFeed() {
-	chips := a.subChips()
+	// followsFeed 的键（followsFeedKeyNow）带着分区、选中 chip 与活动平台，
+	// 这里取当下值建一次。
+	chips := ui.Untrack(func() []subChip { return a.subChips() })
 	if len(chips) == 0 {
 		a.subscribeEmpty()
 		return
 	}
-	idx := a.getSubIndex()
+	idx := ui.Untrack(a.getSubIndex)
 	if idx < 0 || idx >= len(chips) {
 		idx = 0
 	}

@@ -695,7 +695,7 @@ func (a *App) shellBody() {
 		// 帧钟每帧写一次：transform/过渡的截止时刻、提示的停留时长都读它，
 		// 只在建视图那一帧写的话，Tester 推的时间永远进不来。
 		a.frameNow = f.Now
-		a.tickShell(c)
+		a.tickShell()
 		return true
 	})
 
@@ -779,13 +779,15 @@ func (a *App) shellBody() {
 func (a *App) Home() {
 	c := ui.Current()
 	if a.LiveMode {
-		a.ensureLiveData()
+		// 视图体只构建一次，数据加载是外部动作：排到主线程处理里做，
+		// 不在构建体里读平台信号、写加载态。
+		c.Post(a.ensureLiveData)
 	}
 	// 首屏还空着的时候，读屏用户看到的是一块没有内容的网格——它不会自己
 	// 念「正在加载」。启动层以前也没管这件事，现在这块由播报补上。
 	//
 	// 只播一次：这个分支每帧都会走到，不设闸门就是复读机。
-	if !a.bootAnnounced && a.getListLoading() && len(a.getRooms()) == 0 {
+	if !a.bootAnnounced && a.ensureListLoading().Peek() && len(a.ensureRooms().Peek()) == 0 {
 		a.bootAnnounced = true
 		c.Announce("正在载入直播间")
 	}
@@ -1056,14 +1058,18 @@ func (a *App) gridStateOf(feed func() []Streamer, view gridView) gridState {
 // gridPlatform 是这一层网格属于哪个平台：首页是顶栏那个 tab，订阅分区是
 // 当前 chip 上选中的那一家。空态的提示文案按它挑。
 func (a *App) gridPlatform(view gridView) string {
-	if view.source != gridSubs {
-		return a.getPlatform()
-	}
-	chips := a.subChips()
-	if a.getSubIndex() < 0 || a.getSubIndex() >= len(chips) {
-		return ""
-	}
-	return a.activeSub(chips[a.getSubIndex()]).PlatformID
+	// 空态文案建一次时取当下值；平台/选中 chip 变了由网格的换代重排。
+	return ui.Untrack(func() string {
+		if view.source != gridSubs {
+			return a.getPlatform()
+		}
+		chips := a.subChips()
+		i := a.getSubIndex()
+		if i < 0 || i >= len(chips) {
+			return ""
+		}
+		return a.activeSub(chips[i]).PlatformID
+	})
 }
 
 // gridMetrics 是网格在某个窗口宽度下的列数与列宽。
@@ -1087,10 +1093,7 @@ func gridMetricsFor(winW float32) gridMetrics {
 	if avail < theme.CardMinWidth {
 		avail = theme.CardMinWidth
 	}
-	cols := int((avail + theme.GridGap) / (theme.CardMinWidth + theme.GridGap))
-	if cols < 1 {
-		cols = 1
-	}
+	cols := max(int((avail+theme.GridGap)/(theme.CardMinWidth+theme.GridGap)), 1)
 	return gridMetrics{cols: cols, cardW: (avail - theme.GridGap*float32(cols-1)) / float32(cols), avail: avail}
 }
 
@@ -1252,7 +1255,7 @@ func (a *App) gridFooter(view gridView, n int, avail func() float32) {
 				case k.hasMore:
 					ui.Text("继续下滑加载更多").Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
 				default:
-					ui.Text(fmt.Sprintf("已显示最近 %d 条", k.total)).Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
+					ui.Textf("已显示最近 %d 条", k.total).Style(s.FontSize(theme.TextXS)).Style(s.LetterSpacing(0.02)).Style(s.TextColor(theme.TextTertiary))
 				}
 			})
 	})
@@ -1473,7 +1476,8 @@ func toastLife(tone string) time.Duration {
 // flushToasts 把队列里的通知交给 MyGo 的 toast 管理器，然后清空。
 //
 // 认领即出队：一次事件可能重建好几帧，后续帧拿到的是空队列，不会重弹。
-func (a *App) flushToasts(c *ui.Context) {
+func (a *App) flushToasts() {
+	c := ui.Current()
 	if len(a.toastQueue) == 0 {
 		return
 	}
@@ -1930,8 +1934,10 @@ func (a *App) platformTabs(tabW float32) {
 // platformTabsBody 按当前顺序建一排 tab。
 func (a *App) platformTabsBody(tabW float32) {
 	type tabItem struct{ id, label string }
-	tabs := make([]tabItem, 0, len(a.tabIDs()))
-	for _, id := range a.tabIDs() {
+	// 顺序住在 platOrder 信号上，platformTabs 按它换代；这一层建一次，取当下值。
+	ids := ui.Untrack(a.tabIDs)
+	tabs := make([]tabItem, 0, len(ids))
+	for _, id := range ids {
 		label := ""
 		if id != "follows" {
 			label = platformLabel(id)
@@ -2067,7 +2073,6 @@ func (a *App) platformTabsBody(tabW float32) {
 					// 停在旧的那一档，而滑块已经滑过来了。
 					ink := pickInk(isSel, theme.TextTertiary, theme.TextPrimary, theme.AccentText)
 					tab.Children(func() {
-
 						switch t.id {
 						case "follows":
 							// 选中时实心星，和滑块一起构成「这里是关注页」
@@ -2174,7 +2179,7 @@ func (a *App) caption(ico *ui.SVG, w float32, label string, danger bool, on func
 // tickShell 是外壳的每帧观察：全尺寸表面的进边沿、呈现尺寸、切平台收尾、
 // 以及后台写盘失败那一次提醒。1.0 里它由 Shell 挂的 ui.OnFrame 驱动，
 // 不再是"视图重建时顺手跑"。
-func (a *App) tickShell(c *ui.Context) {
+func (a *App) tickShell() {
 	// 系统全屏的上一帧状态：handleEscape 用它认「这次 Esc 是不是已经被窗口
 	// 拿去退全屏」。每帧记一次，Esc 处理时读到的是上一帧的值。
 	a.wasOSFullScreen = windowFullScreen(a.Win)
@@ -2185,7 +2190,7 @@ func (a *App) tickShell(c *ui.Context) {
 	a.tickTheme()
 	// 通知队列每帧认领一次：写口在事件处理、后台回包和刷新收尾上，视图只
 	// 建一次，不在帧循环里认领的话，建完视图之后排进来的通知永远不显示。
-	a.flushToasts(c)
+	a.flushToasts()
 	// 进入关注页那一帧的边沿：从别处过来才刷一次，不是每帧问。
 	// 0.x 时外壳每帧重建，写在构建体里就等于每帧跑；1.0 的外壳只建一次，
 	// 这条得留在帧循环里，否则进了关注页永远不会自动刷新。

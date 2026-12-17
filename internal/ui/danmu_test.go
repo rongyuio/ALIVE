@@ -64,7 +64,7 @@ func TestDanmuAdvanceWhileBuffering(t *testing.T) {
 // 在播按墙钟走、暂停停住、恢复又继续——但从不倒退。
 func TestDanmuAdvanceNeverGoesBackwards(t *testing.T) {
 	var clock time.Duration
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		// 中间的 10 拍（30..39）模拟用户按了暂停。
 		playing := i < 30 || i >= 40
 		add := danmuAdvance(danmuTick, playing)
@@ -186,7 +186,7 @@ func TestDanmuImageDoesNotCoverText(t *testing.T) {
 		const interval = 200 * time.Millisecond
 		total := int(20 * time.Second / interval)
 
-		for i := 0; i < total; i++ {
+		for i := range total {
 			now := base.Add(time.Duration(i) * interval)
 			keep := up[:0]
 			for _, b := range up {
@@ -294,11 +294,11 @@ func TestDanmuLoopStateMigratesUnderLock(t *testing.T) {
 		t.Error("状态迁移没有持锁")
 	}
 	// 退出路径必须在锁里再确认 active。
-	i := strings.Index(body, "a.danmu.running = false")
-	if i < 0 {
+	before, _, ok := strings.Cut(body, "a.danmu.running = false")
+	if !ok {
 		t.Fatal("找不到退出路径")
 	}
-	if !strings.Contains(body[:i], "if a.danmu.active.Load() {") {
+	if !strings.Contains(before, "if a.danmu.active.Load() {") {
 		t.Error("退出前没有在锁里再确认 active")
 	}
 

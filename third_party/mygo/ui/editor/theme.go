@@ -31,8 +31,14 @@ type Theme struct {
 	Selection         style.Color
 	InactiveSelection style.Color
 	Cursor            style.Color
+	// StickyBorder separates the scope headers pinned to the top of the
+	// view from the text.
+	StickyBorder style.Color
 	// MatchingBracket outlines the brackets around the caret.
 	MatchingBracket style.Color
+	// Brackets colors the brackets by how deep their pairs nest, starting
+	// over past the fourth, in an editor with BracketColors.
+	Brackets [4]style.Color
 	// Match highlights the matches of the find bar, CurrentMatch the one
 	// chosen; Occurrence other occurrences of the selected text.
 	Match        style.Color
@@ -90,12 +96,14 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		Whitespace:  t.TextMuted.Alpha(0.45),
 	}
 	ct.ActiveLineNumber = t.Text
+	ct.StickyBorder = mixLab(t.Background, t.Text, 0.25)
 	ct.InactiveSelection = t.Selection.Alpha(0.55)
 	ct.ActiveIndentGuide = t.TextMuted.Alpha(0.6)
 	tok := func(k TokenKind, hex string) { ct.Tokens[k].Color = style.Hex(hex) }
 	if t.Dark {
 		ct.ActiveLine = style.RGBA(255, 255, 255, 0.045)
 		ct.MatchingBracket = style.RGBA(255, 255, 255, 0.35)
+		ct.Brackets = [4]style.Color{style.Hex("#e5c07b"), style.Hex("#e06c9f"), style.Hex("#61afef"), style.Hex("#98c379")}
 		ct.Match = style.RGBA(255, 210, 60, 0.22)
 		ct.CurrentMatch = style.RGBA(255, 160, 40, 0.5)
 		ct.Occurrence = style.RGBA(255, 255, 255, 0.1)
@@ -124,6 +132,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 	} else {
 		ct.ActiveLine = style.RGBA(0, 0, 0, 0.035)
 		ct.MatchingBracket = style.RGBA(0, 0, 0, 0.3)
+		ct.Brackets = [4]style.Color{style.Hex("#8a6d00"), style.Hex("#c2185b"), style.Hex("#1565c0"), style.Hex("#2e7d32")}
 		ct.Match = style.RGBA(255, 200, 0, 0.3)
 		ct.CurrentMatch = style.RGBA(255, 140, 0, 0.45)
 		ct.Occurrence = style.RGBA(0, 0, 0, 0.07)
@@ -179,10 +188,14 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.ActiveLine, def.ActiveLine)
 	out.ActiveLineGutter = t.Resolve(out.ActiveLineGutter)
 	out.GutterBorder = t.Resolve(out.GutterBorder)
+	fill(&out.StickyBorder, def.StickyBorder)
 	fill(&out.Selection, def.Selection)
 	fill(&out.InactiveSelection, def.InactiveSelection)
 	fill(&out.Cursor, def.Cursor)
 	fill(&out.MatchingBracket, def.MatchingBracket)
+	for i := range out.Brackets {
+		fill(&out.Brackets[i], def.Brackets[i])
+	}
 	fill(&out.Match, def.Match)
 	fill(&out.CurrentMatch, def.CurrentMatch)
 	fill(&out.Occurrence, def.Occurrence)

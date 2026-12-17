@@ -260,7 +260,7 @@ func TestMorePopoverClosesWhenButtonGoesAway(t *testing.T) {
 	a := newApp()
 	a.setPlatform("douyu")
 	long := make([]string, 0, 40)
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		long = append(long, "英雄联盟"+string(rune('A'+i%26))+string(rune('a'+i/26)))
 	}
 	a.setGroups([]CategoryGroup{{Name: "网游", Categories: long}})

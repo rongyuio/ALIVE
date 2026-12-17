@@ -21,12 +21,22 @@ import (
 // with the colors of their tokens, in the bold and italic faces their
 // styles ask for. An editor has one; a diff one per side.
 type view struct {
-	buf      *Buffer
-	text     rope.Text
-	version  uint64
-	hl       Highlighter // the buffer's, as of the last frame
-	hlGen    int         // counts the highlighters the view had
-	readOnly bool
+	// semantic are the colors given over the highlighter's.
+	semantic  semanticTokens
+	buf       *Buffer
+	text      rope.Text
+	version   uint64
+	hl        Highlighter // the buffer's, as of the last frame
+	hlGen     int         // counts the highlighters the view had
+	hlRev     uint64      // the buffer's hlRev last seen
+	hlPending bool        // Highlight returned false on the last frame
+	readOnly  bool
+	// bracketColors colors the brackets by their depth.
+	bracketColors bool
+	// depths are how deep the brackets nest at the lines, and indents
+	// those of the lines, for the headers of scopes.
+	depths  bracketDepths
+	indents lineIndents
 
 	font       Font
 	style      text.Style
@@ -77,11 +87,14 @@ type view struct {
 	replVersion uint64
 	// blocks are the app's elements between lines, sorted by where they
 	// go (State.SetBlocks), and blockScratch the slice the next are kept
-	// in; nextBlock is the last id given. rows are what they take in the
-	// heights, as of rowsHeight, rowsFolded and rowsRepls, unless block
-	// identity, order, line, placement or effective height changed.
+	// in; nextBlock is the last id given. blockKeys is a scratch map of
+	// the blocks' keys, kept so that setting keyed blocks again allocates
+	// nothing. rows are what they take in the heights, as of rowsHeight,
+	// rowsFolded and rowsRepls, unless block identity, order, line,
+	// placement or effective height changed.
 	blocks, blockScratch appBlocks
 	nextBlock            int
+	blockKeys            map[any]int
 	rows                 []block
 	rowsHeight           float32
 	rowsFolded           []lineSpan // independent snapshot of the fold cache
@@ -125,7 +138,8 @@ type view struct {
 type inlay struct {
 	at       int
 	text     string
-	kind     int // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
+	kind     int  // 0 a hint, 1 a suggestion, inlayNoNewline a diff's mark, inlayTrailing text at a line's end
+	suffix   bool // as Inlay.Suffix
 	ellipsis string
 }
 
@@ -150,8 +164,11 @@ type lineLayout struct {
 	toks  []Token
 	exact bool      // toks from a confirmed state
 	faces []faceRun // the faces of toks, none when all are regular
-	width float32
-	used  uint64
+	// rainbow keeps the colors of the line's brackets, which a long line
+	// has too many of to find each time it paints.
+	rainbow rainbowSpans
+	width   float32
+	used    uint64
 	// owner is the view that laid it out: the editor's, or for a styled
 	// line its style's (styledView), whose metrics its rows have.
 	owner                      *view
@@ -168,7 +185,7 @@ type dispSeg struct {
 	kind     uint8
 	inlay    int
 	rep      int  // the replacement, in lineLayout.reps
-	ghost    bool // a suggestion or trailing text, which a caret at it shows before
+	ghost    bool // a suggestion, trailing text or a suffix hint, which a caret at it shows before
 }
 
 const (
@@ -603,6 +620,12 @@ func (v *view) setBuffer(b *Buffer) {
 	v.buf = b
 	v.text, v.version = b.snapshot()
 	v.hl = nil
+	v.hlRev = 0
+	if b != nil {
+		v.hlRev = b.hlRev.Load()
+	}
+	v.hlPending = false
+	v.depths, v.indents = bracketDepths{}, lineIndents{}
 	v.lines.m = nil
 	v.measured.reset()
 	v.heights.setLines(v.text.LineCount())
@@ -621,6 +644,7 @@ func (v *view) sync(moved func(cs []change)) bool {
 	changes, version, text, ok := v.buf.changesTo(v.version)
 	if version == v.version && ok {
 		v.text = text
+		v.syncHLRev()
 		return true
 	}
 	old := v.text
@@ -636,6 +660,7 @@ func (v *view) sync(moved func(cs []change)) bool {
 		// Too far behind the buffer's log to follow its edits: the
 		// changes of the lines between the text it had and the text.
 		cs := changesBetween(old, text)
+		v.depths, v.indents = bracketDepths{}, lineIndents{}
 		v.heights.setLines(text.LineCount())
 		v.heights.wraps.reset(text.LineCount(), v.wrap)
 		v.wrapAt = 0
@@ -662,6 +687,8 @@ func (v *view) sync(moved func(cs []change)) bool {
 			v.heights.wraps.splice(c.newLine, c.oldEndLine-c.oldLine+1, c.newEndLine-c.newLine+1)
 			v.measured.splice(c.newLine, c.oldEndLine-c.oldLine+1, c.newEndLine-c.newLine+1)
 			v.wrapAt = min(v.wrapAt, c.newLine)
+			v.depths.invalidate(c.newLine)
+			v.indents.invalidate(c.newLine)
 		}
 		for i := range v.inlays {
 			v.inlays[i].at = mapOffset(v.inlays[i].at, cs, biasRight)
@@ -687,10 +714,33 @@ func (v *view) sync(moved func(cs []change)) bool {
 // those the changes touch go, and those after them move, keeping their
 // layouts, which an edit of a line does not change. Their tokens may: the
 // lines from the first changed on ask the highlighter again
-// (lineLayout.exact).
+// (lineLayout.exact), and for a custom Highlighter lines above it do too,
+// as closing a fence, heading underline or tag can recolour earlier lines.
 func (v *view) moveLines(cs []change) {
 	if len(v.lines.m) == 0 || len(cs) == 0 {
 		return
+	}
+	allTokens := v.customHighlighter()
+	// One edit that keeps its line numbers can reuse the cache in place.
+	// A batch can shift lines between edits even if the total is unchanged.
+	if len(cs) == 1 {
+		c := cs[0]
+		if c.oldLine == c.newLine && c.oldEndLine == c.newEndLine {
+			for n, l := range v.lines.m {
+				if n < c.newLine {
+					if allTokens {
+						l.exact = false
+					}
+					continue
+				}
+				if n < c.newEndLine || n == c.newEndLine && !c.keepsEndLine {
+					delete(v.lines.m, n)
+				} else {
+					l.exact = false
+				}
+			}
+			return
+		}
 	}
 	moved := make(map[int]*lineLayout, len(v.lines.m))
 	first := cs[0].newLine
@@ -717,7 +767,7 @@ func (v *view) moveLines(cs []change) {
 			continue
 		}
 		l.n = to
-		if to >= first {
+		if to >= first || allTokens {
 			l.exact = false
 		}
 		moved[to] = l
@@ -743,6 +793,40 @@ func (v *view) settleLines() {
 	}
 }
 
+// customHighlighter reports whether v uses an app-supplied Highlighter
+// rather than plain text or the default line-by-line tokenHighlighter.
+func (v *view) customHighlighter() bool {
+	if v.hl == nil {
+		return false
+	}
+	_, ok := v.hl.(*tokenHighlighter)
+	return !ok
+}
+
+// invalidateTokens marks cached lines so they ask the highlighter for
+// tokens again without discarding their layouts.
+func (v *view) invalidateTokens() {
+	for _, l := range v.lines.m {
+		l.exact = false
+	}
+	for _, child := range v.styleViews {
+		child.invalidateTokens()
+	}
+}
+
+// syncHLRev catches up with any highlighter invalidate calls on v.buf.
+func (v *view) syncHLRev() {
+	if v.buf == nil {
+		return
+	}
+	if rev := v.buf.hlRev.Load(); rev != v.hlRev {
+		v.hlRev = rev
+		v.invalidateTokens()
+		v.hlGen++
+		v.depths = bracketDepths{}
+	}
+}
+
 // advanceSyntax has the buffer's highlighter work toward the tokens of
 // the lines up to upTo, for at most budget, and reports whether they are
 // ready.
@@ -751,7 +835,14 @@ func (v *view) advanceSyntax(upTo int, budget time.Duration) bool {
 		return true
 	}
 	if hl := v.followHighlighter(); hl != nil {
-		return hl.Highlight(upTo, budget)
+		wasPending := v.hlPending
+		ready := hl.Highlight(upTo, budget)
+		v.hlPending = !ready
+		if wasPending && v.customHighlighter() {
+			v.invalidateTokens()
+		}
+		v.syncHLRev()
+		return ready
 	}
 	return true
 }
@@ -764,13 +855,18 @@ func (v *view) followHighlighter() Highlighter {
 		// Another language: the lines laid out with the old one's tokens
 		// go, and what was found of its brackets.
 		v.hl = hl
+		v.hlRev = v.buf.hlRev.Load()
+		v.hlPending = false
 		v.lines.m = nil
 		v.hlGen++
+		v.depths, v.indents = bracketDepths{}, lineIndents{}
 		if v.styled {
 			// Its tokens may show in other faces, of other widths.
 			v.measured.reset()
 		}
+		return hl
 	}
+	v.syncHLRev()
 	return hl
 }
 
@@ -796,13 +892,18 @@ func (v *view) line(n int) *lineLayout {
 		if !l.exact {
 			// A guess: the highlighter may know better now. The layout
 			// depends on the tokens only through their faces.
-			l.toks, l.exact = v.tokens(n, l.text, l.toks[:0])
-			if v.styled {
-				v.faceScratch = v.facesOf(l, v.faceScratch[:0])
-				if !slices.Equal(v.faceScratch, l.faces) {
-					delete(v.lines.m, n)
-					v.measured.forget(n, n)
-					return v.line(n)
+			v.tokScratch, l.exact = v.tokens(n, l.text, v.tokScratch[:0])
+			if !slices.Equal(l.toks, v.tokScratch) {
+				l.toks = append(l.toks[:0], v.tokScratch...)
+				l.rainbow.ok = false
+				v.depths.invalidate(n)
+				if v.styled {
+					v.faceScratch = v.facesOf(l, v.faceScratch[:0])
+					if !slices.Equal(v.faceScratch, l.faces) {
+						delete(v.lines.m, n)
+						v.measured.forget(n, n)
+						return v.line(n)
+					}
 				}
 			}
 		}
@@ -1104,7 +1205,7 @@ func (v *view) display(l *lineLayout) {
 				continue
 			}
 			flush(at)
-			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: at, to: at, kind: segInlay, inlay: ii, ghost: in.kind == 1 || in.kind == inlayTrailing})
+			l.segs = append(l.segs, dispSeg{disp: b.Len(), from: at, to: at, kind: segInlay, inlay: ii, ghost: in.kind == 1 || in.kind == inlayTrailing || in.suffix})
 			b.WriteString(in.text)
 			col += utf8.RuneCountInString(in.text)
 			ii++
@@ -1176,9 +1277,49 @@ func (v *view) inlaysIn(a, b int) []inlay {
 	return v.inlays[i:j]
 }
 
+// dispSpan returns the displayed bytes a source range a to b of l covers:
+// the hints strictly inside it, not those at either end. A replacement a
+// or b is inside is covered whole.
+func (l *lineLayout) dispSpan(a, b int) (int, int) {
+	if a >= b {
+		d := l.toDisp(a, false)
+		return d, d
+	}
+	da, db := l.toDisp(a, false), l.toDisp(b, true)
+	for i, s := range l.segs {
+		if s.kind != segInlay {
+			continue
+		}
+		if s.from == a {
+			da = max(da, s.disp+segLen(l, i))
+		}
+		if s.from == b {
+			db = min(db, s.disp)
+		}
+	}
+	return da, max(da, db)
+}
+
+// endHints returns the displayed byte after the hints at the end of l,
+// which is before trailing text or a suggestion there, 0 for no hint.
+func (v *view) endHints(l *lineLayout) int {
+	i := len(l.segs)
+	for i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].from == len(l.text) {
+		i--
+	}
+	if i == len(l.segs) {
+		return 0
+	}
+	end, inlays := 0, v.inlaysIn(l.start, l.start+len(l.text))
+	for ; i < len(l.segs) && l.segs[i].inlay < len(inlays) && inlays[l.segs[i].inlay].kind == 0; i++ {
+		end = l.segs[i].disp + segLen(l, i)
+	}
+	return end
+}
+
 // toDisp maps a byte of the line to its displayed byte; after places an
-// offset at an inlay after it, and one inside a replacement after what it
-// shows, else before.
+// offset at an inlay after it (or before a ghost inlay), and one inside
+// a replacement after what it shows, else before.
 func (l *lineLayout) toDisp(col int, after bool) int {
 	if l.segs == nil {
 		return col
@@ -1186,6 +1327,11 @@ func (l *lineLayout) toDisp(col int, after bool) int {
 	out := len(l.disp)
 	for i := len(l.segs) - 1; i >= 0; i-- {
 		s := l.segs[i]
+		// Content starting at col yields to a ghost just before it when
+		// placing a caret (after), so the caret stays before the ghost.
+		if after && s.kind != segInlay && col == s.from && i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].ghost && l.segs[i-1].from == col {
+			continue
+		}
 		switch s.kind {
 		case segText:
 			if col >= s.from && col <= s.to {
@@ -1798,6 +1944,16 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 		out.ends = append(out.ends, l.toDisp(t.End, false))
 		out.colors = append(out.colors, v.theme.TokenColor(t.Kind))
 	}
+	if v.bracketColors {
+		v.rainbowBrackets(l, out)
+	}
+	lineEnd := l.start + len(l.text)
+	for _, token := range v.semantic.between(l.start, lineEnd) {
+		start, end := max(token.Start, l.start), min(token.End, lineEnd)
+		if start < end {
+			out.overlay(l.toDisp(start-l.start, false), l.toDisp(end-l.start, false), v.theme.TokenColor(token.Kind))
+		}
+	}
 	for i, sg := range l.segs {
 		switch sg.kind {
 		case segInlay:
@@ -1814,40 +1970,55 @@ func (v *view) colorsOf(l *lineLayout, out *runColors) {
 	}
 }
 
+// colorSpan is displayed bytes a to b, colored c.
+type colorSpan struct {
+	a, b int
+	c    style.Color
+}
+
 // overlay colors displayed bytes a to b c.
 func (cc *runColors) overlay(a, b int, c style.Color) {
-	if a >= b {
+	if a < b {
+		cc.overlayAll([]colorSpan{{a, b, c}})
+	}
+}
+
+// overlayAll colors spans, in order and apart, in one pass over the runs:
+// a long line, as of minified JSON, has thousands of brackets, and a pass
+// for each would take the square of its length.
+func (cc *runColors) overlayAll(spans []colorSpan) {
+	if len(spans) == 0 {
 		return
 	}
-	var ends []int
-	var colors []style.Color
+	ends := make([]int, 0, len(cc.ends)+2*len(spans))
+	colors := make([]style.Color, 0, cap(ends))
 	add := func(e int, c style.Color) {
-		if n := len(ends); n > 0 && ends[n-1] >= e {
+		if n := len(ends); n > 0 && ends[n-1] >= e || e <= 0 {
 			return
 		}
 		ends, colors = append(ends, e), append(colors, c)
 	}
-	prev := 0
+	k, prev := 0, 0
 	for i, e := range cc.ends {
 		col := cc.colors[i]
-		if e <= a || prev >= b {
-			add(e, col)
-		} else {
-			if prev < a {
-				add(a, col)
+		for k < len(spans) && spans[k].a < e {
+			span := spans[k]
+			add(max(span.a, prev), col)
+			add(min(span.b, e), span.c)
+			if span.b > e {
+				break // the rest of it covers the next runs
 			}
-			add(min(e, b), c)
-			if e > b {
-				add(e, col)
-			}
+			k++
 		}
-		prev = e
+		add(e, col)
+		prev = max(prev, e)
 	}
-	if prev < b {
-		if prev < a {
-			add(a, style.Color{})
+	// Spans past the runs color text no run does.
+	for ; k < len(spans); k++ {
+		if span := spans[k]; span.b > prev && span.a < span.b {
+			add(span.a, style.Color{})
+			add(span.b, span.c)
 		}
-		add(b, c)
 	}
 	cc.ends, cc.colors = ends, colors
 }

@@ -15,7 +15,7 @@ func TestFollowStarUpdatesWithoutRebuild(t *testing.T) {
 	a.setStreamers([]Streamer{room})
 
 	tt := ui.NewTester(a.Shell, 1280, 800)
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		tt.Frame()
 	}
 	if _, ok := tt.Find("关注:" + room.Name); !ok {
@@ -45,7 +45,7 @@ func TestIslandFollowStarUpdates(t *testing.T) {
 	a.focus = &roomSession{key: watchKey(room), room: room, loading: true}
 
 	tt := ui.NewTester(a.Island, 1280, 800)
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		tt.Frame()
 	}
 	if _, ok := tt.Find("关注"); !ok {

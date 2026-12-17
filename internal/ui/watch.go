@@ -62,7 +62,8 @@ func (a *App) watchWall() {
 				sized: s.Width > 0 && s.Height > 0,
 			}
 		}, func(k watchWallKey) {
-			rooms := a.getWatchRooms()
+			// 键里带着房间数与房间表代次（watchWallKey），这里取当下值建一次。
+			rooms := ui.Untrack(a.getWatchRooms)
 			if len(rooms) == 0 {
 				a.watchEmpty()
 				return
@@ -436,7 +437,7 @@ func (a *App) watchControlBar(room Streamer, active func() bool, w func() float3
 	// 格子宽度随窗口变，底栏只在跨过尺寸档位时重建（宽/中/窄三档），
 	// 同档内不重挂，拖动窗口时按钮和音量滑条不闪。
 	ui.DynamicOn(func() int { return watchBarTier(w()) }, func(int) {
-		a.watchControlBarBody(room, active, watchBarSizeFor(w()))
+		a.watchControlBarBody(room, active, watchBarSizeFor(ui.Untrack(w)))
 	})
 }
 

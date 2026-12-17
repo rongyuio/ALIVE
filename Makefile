@@ -60,8 +60,9 @@ build               go tool mygo build -platform windows/amd64，出到 build/
 clean               删 build/（字面量，没有变量可拼错）
 
 检查：CI 跑的就是 `make check` 这一条
-check               全部：fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
+check               全部：fix-check fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
                    heavy 是 race + build；改动只有 Markdown 时它自己跳过
+fix-check           现代 Go 惯用法：go fix -diff（关掉 slicesbackward / stditerators），有补丁就红
 fmt-check           只查不改
 fmt                 gofmt -w，判据与 fmt-check 同一份
 vet                 三个构建面（无 tag / mock / e2e）+ go tool mygo vet
@@ -84,7 +85,7 @@ endef
 
 .PHONY: help dev mock mock-offline mock-blocked mock-timeout e2e \
         deps build clean \
-        check fmt-check fmt vet lint test race heavy agents-check skills-check rules-check commit-msg hooks \
+        check fix-check fmt-check fmt vet lint test race heavy agents-check skills-check rules-check commit-msg hooks \
         doctor i18n-check install-skills migrate-ui fork-diff
 
 # 用 $(info) 而不是 echo：define 里的多行文本当 shell 参数会被拆开、
@@ -158,7 +159,10 @@ clean:
 
 # ---------------------------------------------------------------- 检查
 
-check: fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
+check: fix-check fmt-check vet lint agents-check skills-check rules-check commit-msg test heavy
+
+fix-check:
+	@go fix -diff -slicesbackward=false -stditerators=false ./...
 
 fmt-check:
 	@go run ./tools/gofmtcheck

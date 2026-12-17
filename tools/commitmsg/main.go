@@ -126,7 +126,7 @@ func messages(msgFile, rangeSpec string) ([]string, error) {
 		return nil, fmt.Errorf("commitmsg: git log 失败: %w", err)
 	}
 	var msgs []string
-	for _, chunk := range strings.Split(string(out), "\x00") {
+	for chunk := range strings.SplitSeq(string(out), "\x00") {
 		if strings.TrimSpace(chunk) == "" {
 			continue
 		}

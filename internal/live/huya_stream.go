@@ -12,6 +12,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -322,7 +323,7 @@ func huyaAvailableBitrates(profile *huyaStreamProfile) []int32 {
 		}
 	}
 
-	sort.Slice(rates, func(i, j int) bool { return rates[i] < rates[j] })
+	slices.Sort(rates)
 	deduped := rates[:0]
 	for i, rate := range rates {
 		if i == 0 || rate != rates[i-1] {
@@ -563,7 +564,7 @@ func huyaDecodeStringBytesMapReader(r *huyaTarsReader) (map[string][]byte, bool)
 		return nil, false
 	}
 	out := make(map[string][]byte, count)
-	for i := 0; i < count; i++ {
+	for range count {
 		key := r.readStringTag(0, "")
 		value, err := r.readBytesTag(1)
 		if err != nil {
@@ -634,7 +635,7 @@ func huyaBuildAntiCode(streamName string, presenterUID int64, token string) (str
 	if err != nil {
 		return "", fmt.Errorf("fm base64 解码失败: %w", err)
 	}
-	secretPrefix := strings.SplitN(string(fmPlain), "_", 2)[0]
+	secretPrefix, _, _ := strings.Cut(string(fmPlain), "_")
 	if secretPrefix == "" {
 		return "", fmt.Errorf("无法从 fm 推导 wsSecret 前缀")
 	}
@@ -695,8 +696,8 @@ func huyaRotl32By8(value int64) int64 {
 
 // huyaEnforceHTTPS 上游给的是 http://，桌面端统一用 https。
 func huyaEnforceHTTPS(raw string) string {
-	if strings.HasPrefix(raw, "http://") {
-		return "https://" + strings.TrimPrefix(raw, "http://")
+	if after, ok := strings.CutPrefix(raw, "http://"); ok {
+		return "https://" + after
 	}
 	return raw
 }

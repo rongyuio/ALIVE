@@ -299,7 +299,7 @@ func (p *douyuProvider) douyuCookieHeader(did string, login bool) string {
 
 func douyuParseCookieFields(raw string) map[string]string {
 	out := make(map[string]string)
-	for _, part := range strings.Split(raw, ";") {
+	for part := range strings.SplitSeq(raw, ";") {
 		name, value, ok := strings.Cut(strings.TrimSpace(part), "=")
 		name = strings.TrimSpace(name)
 		if !ok || name == "" {

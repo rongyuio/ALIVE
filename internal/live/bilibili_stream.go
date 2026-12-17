@@ -574,11 +574,11 @@ func biliAcceptQNs(playurl *bilibiliLive.GetRoomPlayInfoPlayURL) []int64 {
 // expected_qn=250，实际播出来就是 720P。没有这个参数时返回 0，表示
 // 这条地址没带降档承诺，按 current_qn 处理。
 func biliExpectedQN(raw string) int64 {
-	i := strings.IndexByte(raw, '?')
-	if i < 0 {
+	_, after, ok := strings.Cut(raw, "?")
+	if !ok {
 		return 0
 	}
-	for _, part := range strings.Split(raw[i+1:], "&") {
+	for part := range strings.SplitSeq(after, "&") {
 		if !strings.HasPrefix(part, "expected_qn=") {
 			continue
 		}

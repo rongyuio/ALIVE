@@ -152,6 +152,20 @@ mygo.App.OnOpenFile(func(path string) {
 
 每个窗口各显示一个文件的应用，可以通过[文稿](documents.md)功能实现上述行为，以及文稿类应用的其他功能。
 
+## 在 Android 上接收分享的文本
+
+在[配置](configuration.md)中把 `android.receiveSharedText` 设为 `true`，应用就会出现在纯文本和链接的分享面板中。无需配置 `fileAssociations`。在 `Run` 之前注册回调，即可收到启动应用的那次分享。
+
+```go
+mygo.App.OnOpenShare(func(s mygo.IncomingShare) {
+	fmt.Println(s.Text, s.URL)
+})
+```
+
+每次分享先读 `EXTRA_TEXT`（单段文字或列表），再按顺序读 `ClipData` 的各项。每段不同的非空白文字触发一次回调，`Text` 保留原文和空白。
+
+`URL` 只接收 HTTP 或 HTTPS 链接。只有一段文字时，先从 Intent 的 data 中找有效链接，再从 `ClipData` 中找，取第一个。多段文字各自保留同一项中的链接。如果 `URL` 为空且整段文字是网址，`URL` 就是该网址。其余不同的链接单独触发回调，`Text` 为空。分享链接不会触发 `OnOpenURL`，文件仍由 `OnOpenFile` 单独接收。
+
 ## 最近使用的文稿
 
 记录用户打开的文稿，让应用和系统再次提供它们：
@@ -220,7 +234,7 @@ db := filepath.Join(dir, "notes.db")
 
 ## Dock 与任务栏
 
-- `App.SetBadgeCount(n)` 在应用图标上显示计数：Dock（macOS）、应用窗口的任务栏按钮（Windows，超过 99 显示为 99+），或启动器条目（支持它的 Linux Dock）；零会清除它。
+- `App.SetBadgeCount(n)` 在应用图标上显示计数：Dock（macOS）、应用窗口的任务栏按钮（Windows，超过 99 显示为 99+）、启动器条目（支持它的 Linux Dock），或主屏幕图标（iOS，需允许徽标）；零会清除它。
 - `App.Dock` 控制 macOS 上的 Dock 图标：`SetBadge` 显示任意文本，`Bounce` 请求注意，`SetIcon` 替换图标，`SetMenu` 向它的菜单添加项（见 [Dock 菜单](menus.md#dock-菜单)），`Hide` 和 `Show` 移除并恢复它。
 - `App.SetActivationPolicy(mygo.ActivationPolicyAccessory)` 移除驻留菜单栏的应用的 Dock 图标，见[托盘图标](menus.md#托盘图标)；它的窗口仍可显示。`App.ActivationPolicy` 返回该策略。
 - `App.Focus` 把应用带到前面，`App.IsActive` 报告它是否在前面：活动应用，或在 Windows 和 Linux 上拥有焦点窗口的应用。在 macOS 上，`App.Hide` 和 `App.Show` 隐藏并显示它的所有窗口，`App.ShowAboutPanel` 显示标准的关于面板。

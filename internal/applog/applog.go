@@ -581,7 +581,7 @@ func parseComponents(v string) map[string]struct{} {
 		return nil
 	}
 	out := make(map[string]struct{})
-	for _, part := range strings.Split(v, ",") {
+	for part := range strings.SplitSeq(v, ",") {
 		if p := strings.TrimSpace(part); p != "" {
 			out[p] = struct{}{}
 		}

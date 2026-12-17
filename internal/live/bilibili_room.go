@@ -49,10 +49,7 @@ func (p *bilibiliProvider) RoomBasics(ctx context.Context, roomIDs []string) (ma
 
 	out := make(map[string]Room, len(ids))
 	for start := 0; start < len(ids); start += biliBaseInfoBatch {
-		end := start + biliBaseInfoBatch
-		if end > len(ids) {
-			end = len(ids)
-		}
+		end := min(start+biliBaseInfoBatch, len(ids))
 		items, err := p.roomBaseInfo(ctx, ids[start:end])
 		if err != nil {
 			return out, err

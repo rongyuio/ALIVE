@@ -151,7 +151,7 @@ func biliAllDigits(s string) bool {
 // biliQueryParam 从 query 串里取一个参数值；空串表示没有。
 func biliQueryParam(query, key string) string {
 	query = strings.TrimPrefix(query, "?")
-	for _, part := range strings.Split(query, "&") {
+	for part := range strings.SplitSeq(query, "&") {
 		name, value, ok := strings.Cut(part, "=")
 		if ok && name == key {
 			return value
@@ -225,7 +225,7 @@ func biliParseMaster(body []byte) (tiers []biliMasterTier, pathways []string) {
 			continue
 		case strings.HasPrefix(line, "#EXT-X-CONTENT-STEERING:"):
 			attr := biliParseAttrList(strings.TrimPrefix(line, "#EXT-X-CONTENT-STEERING:"))
-			for _, host := range strings.Split(attr["BILI-PATHWAY-PRIORITY"], ",") {
+			for host := range strings.SplitSeq(attr["BILI-PATHWAY-PRIORITY"], ",") {
 				if host = strings.TrimSpace(host); host != "" {
 					pathways = append(pathways, host)
 				}
@@ -328,7 +328,7 @@ func biliPlayURLFromTier(t biliMasterTier) biliPlayURL {
 // CODECS 里音频（mp4a）可能排在前面，只认第一个能识别的视频编码；全都认不
 // 出来时返回空串，交给 biliMasterCodec 按地址兜底。
 func biliMasterCodecFromCodecs(codecs string) string {
-	for _, raw := range strings.Split(codecs, ",") {
+	for raw := range strings.SplitSeq(codecs, ",") {
 		name := strings.ToLower(strings.TrimSpace(raw))
 		switch {
 		case strings.HasPrefix(name, "avc1"), strings.HasPrefix(name, "avc3"):

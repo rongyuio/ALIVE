@@ -32,10 +32,7 @@ func checkChangelogVersion(root string) ([]Finding, error) {
 		return nil, rerr
 	}
 	if notes, line := changelogSection(string(raw), version); notes == "" {
-		at := 0
-		if line > 0 {
-			at = line // 标题在、内容是空的
-		}
+		at := max(line, 0) // 标题在、内容是空的
 		return []Finding{{"changelog-version", name, at,
 			fmt.Sprintf("没有 %s 的说明：加一节 `## %s`，写清这一版用户能感觉到的变化", version, version)}}, nil
 	}

@@ -488,11 +488,11 @@ func statusInk(l, c, h float32, worst style.Color, min float64, dark bool) style
 	if !dark {
 		step = -step
 	}
-	for i := 0; i < 90; i++ {
+	for range 90 {
 		col := oklch(l, c, h)
 		if wcag(col, worst) >= min {
 			ok := true
-			for k := 0; k < 3; k++ {
+			for k := range 3 {
 				if wcag(cvdSim(col, k), cvdSim(worst, k)) < 4.5 {
 					ok = false
 					break
@@ -580,7 +580,7 @@ func labL(c style.Color) float64 {
 func midpointL(ground, card, groundC, cardC, h float32) float32 {
 	want := (labL(oklch(ground, groundC, h)) + labL(oklch(card, cardC, h))) / 2
 	lo, hi := ground, card
-	for i := 0; i < 24; i++ {
+	for range 24 {
 		mid := (lo + hi) / 2
 		if labL(oklch(mid, cardC, h)) < want {
 			lo = mid
@@ -611,7 +611,7 @@ func withContrast(l, c, h float32, ground style.Color, min float64, dark bool) s
 	if !dark {
 		step = -step
 	}
-	for i := 0; i < 90; i++ {
+	for range 90 {
 		col := oklch(l, c, h)
 		if wcag(col, ground) >= min {
 			return col

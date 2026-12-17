@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/internal/diff"
@@ -72,6 +73,9 @@ type Buffer struct {
 	// to read the text's indentation again: an edit does not change how a
 	// text is written, and a text set does.
 	sets uint64
+	// hlRev counts invalidate calls from the buffer's highlighter, so
+	// every view of the buffer asks for cached lines' tokens again.
+	hlRev atomic.Uint64
 }
 
 // Edit replaces the bytes Start to End of a Buffer's text with Text.
@@ -1031,6 +1035,14 @@ func (b *Buffer) invalidate() {
 	}
 }
 
+// invalidateHighlighter is the invalidate callback passed to a Language's
+// HighlighterFunc: it bumps hlRev so views refresh even cached lines
+// previously reported final, then wakes every watcher.
+func (b *Buffer) invalidateHighlighter() {
+	b.hlRev.Add(1)
+	b.invalidate()
+}
+
 // span is a range of a text an edit outside the history replaced, bytes
 // start to end, and the length of what replaced it: all moving the
 // history past it needs. A text's spans are in order and do not overlap.
@@ -1051,6 +1063,7 @@ func rebase(steps []transaction, c []span, redo bool) ([]transaction, bool) {
 	c = slices.Clone(c) // c and next take turns holding the spans
 	var start, next []span
 	var moved []Edit
+	var cs []change
 	dropped := false
 	for i := len(steps) - 1; i >= 0; i-- {
 		tx := &steps[i]
@@ -1085,7 +1098,8 @@ func rebase(steps []transaction, c []span, redo bool) ([]transaction, bool) {
 		if redo {
 			at, made = made, at
 		}
-		*at, *made = moveSaved(*at, start), moveSaved(*made, c)
+		cs = moveSaved(*at, start, cs)
+		cs = moveSaved(*made, c, cs)
 	}
 	if !dropped {
 		return steps, true
@@ -1166,23 +1180,33 @@ func composeSpans(a, b []span) []span {
 }
 
 // moveSaved moves the selections an editor saved with a step through
-// spans of their text.
-func moveSaved(saved any, c []span) any {
+// spans of their text, in place: the step owns them, and who takes them
+// from it copies them with the buffer locked. cs is scratch space for
+// the spans' changes, returned to use again.
+func moveSaved(saved any, c []span, cs []change) []change {
 	s, ok := saved.([]sel)
-	if !ok || s == nil {
-		return saved
+	if !ok || len(s) == 0 || len(c) == 0 {
+		return cs
 	}
-	cs := make([]change, len(c))
-	d := 0
-	for i, x := range c {
-		cs[i] = change{oldStart: x.start, oldEnd: x.end, newStart: x.start + d, newEnd: x.start + d + x.n}
-		d += x.n - (x.end - x.start)
+	var one [1]change
+	var changes []change
+	if len(c) == 1 {
+		x := c[0]
+		one[0] = change{oldStart: x.start, oldEnd: x.end, newStart: x.start, newEnd: x.start + x.n}
+		changes = one[:]
+	} else {
+		cs = cs[:0]
+		d := 0
+		for _, x := range c {
+			cs = append(cs, change{oldStart: x.start, oldEnd: x.end, newStart: x.start + d, newEnd: x.start + d + x.n})
+			d += x.n - (x.end - x.start)
+		}
+		changes = cs
 	}
-	out := make([]sel, len(s))
 	for i := range s {
-		out[i] = mapSel(s[i], cs)
+		s[i] = mapSel(s[i], changes)
 	}
-	return out
+	return cs
 }
 
 // bias says which side of an insertion at an offset the offset moves

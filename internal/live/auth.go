@@ -451,8 +451,7 @@ func (a *qrAuth) renewOnce(ctx context.Context) {
 		defer cancel()
 		cookies, token, changed, err := applyRenew(c, a.renewer, sess)
 		if err != nil {
-			var skip errNoRenewNeeded
-			if errors.As(err, &skip) {
+			if _, ok := errors.AsType[errNoRenewNeeded](err); ok {
 				return nil
 			}
 			// 续期失败只记日志：续不上就下次再试，绝不删存下来的会话。

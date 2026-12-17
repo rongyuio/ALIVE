@@ -72,7 +72,7 @@ func arcTo(path *ui.Path, cx, cy, rad float32, start, sweep float64) {
 	steps := int(math.Ceil(sweep / (math.Pi / 2)))
 	delta := sweep / float64(steps)
 	k := float32(4.0/3*math.Tan(delta/4)) * rad
-	for i := 0; i < steps; i++ {
+	for i := range steps {
 		a, b := start+float64(i)*delta, start+float64(i+1)*delta
 		x0, y0 := point(a)
 		x1, y1 := point(b)

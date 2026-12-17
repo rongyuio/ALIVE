@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,9 +264,7 @@ func (a *App) stateSnapshot() ([]byte, uint64, bool) {
 	// marshal」才没炸——谁把 marshal 挪进 goroutine 就是数据竞争。
 	platformOrder := append([]string(nil), a.getPlatformOrder()...)
 	roomChoices := make(map[string]roomChoice, len(a.roomChoices))
-	for k, v := range a.roomChoices {
-		roomChoices[k] = v
-	}
+	maps.Copy(roomChoices, a.roomChoices)
 	colorful := a.getDanmuColorful()
 	danmu := danmuPrefs{
 		Font:     a.getDanmuFont(),

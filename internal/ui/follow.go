@@ -381,16 +381,14 @@ func (a *App) refreshFollows(report bool, reason string) {
 		var updated, failed, blocked atomic.Int32
 		queue := make(chan FollowRecord)
 		var wg sync.WaitGroup
-		for i := 0; i < refreshWorkers; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for range refreshWorkers {
+			wg.Go(func() {
 				for r := range queue {
 					a.refreshOne(win, r, &updated, &failed, &blocked)
 					// 一条处理完（无论成败）就推进一格，圆环跟着走
 					a.scheduleOnMain(win, func() { a.setfollowRefreshDone(a.getfollowRefreshDone() + 1) })
 				}
-			}()
+			})
 		}
 		// 有批量接口的平台先一次拿全，命中的直接写回，剩下的才进队列。
 		for _, r := range a.prefetchFollows(win, snapshot, &updated) {

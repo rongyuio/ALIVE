@@ -33,7 +33,7 @@ func checkIgnoredBuildDirs(root string) ([]Finding, error) {
 		return []Finding{{"build-dir-ignored", name, 0, "读不到：" + err.Error()}}, nil
 	}
 	have := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		have[strings.TrimSpace(line)] = true
 	}
 	var out []Finding

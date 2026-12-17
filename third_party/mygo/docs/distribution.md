@@ -82,6 +82,11 @@ Beside it, the same name with `-dev` (`resources/icon-dev.png`) is the icon
 of the development app that `mygo dev` builds, when it exists, to tell it
 from the app in the Dock or the taskbar; it does not ship with the app.
 
+On Windows, set `windows.icon` to an `.ico` file, such as `art/app.ico`, to
+draw the small taskbar sizes separately. The executable, installer and
+uninstaller use its images in place of the ones rendered from the PNG.
+`mygo dev` uses `art/app-dev.ico` beside it when present.
+
 On macOS, `macos.icon` adds an asset catalog, which macOS prefers to the
 `.icns`: an `Assets.car` compiled with `actool`, whose app icon is named
 `AppIcon` (or what `macos.infoPlist` sets as `CFBundleIconName`), or an
@@ -523,23 +528,36 @@ adds a second copy of them to the Share menu. Once the built app has run,
 `pluginkit -m -i com.example.app.share` shows whether macOS found the
 extension.
 
+On iOS, app extensions — a WidgetKit widget, an ActivityKit Live Activity's
+widget or a Network Extension's packet tunnel — are flat bundles in the
+app's `PlugIns/`, each with a provisioning profile of its own. They go in
+[`ios.extensions`](mobile/building.md#app-extensions).
+
 ### The Mac App Store
 
-App Review may reject an app that uses private API. MyGo reaches a few of
-AppKit's private methods only for options an app sets, so an app for the
-Mac App Store leaves these alone:
+Build with the `mygo_appstore` Go tag to leave MyGo's private AppKit and
+WebKit selectors out of the executable. With the CLI, run this from your
+app's directory:
 
-- `WindowOptions.CornerRadius` on a titled window, whose corners AppKit
-  draws: MyGo overrides the private `_getCachedWindowCornerRadii`,
-  `_getCachedDefaultWindowCornerRadius` and `_adjustedCornerRadii:` of
-  AppKit's window frame, in classes it defines only when it creates the
-  first titled window with a radius. A frameless window's `CornerRadius`
-  uses public API alone, and an app that gives no titled window a radius
-  defines none of these classes, though the methods' names are in its
-  executable all the same.
-- `Window.SetActiveAppearance(true)`, which keeps a window drawn as active
-  through a private AppKit call (see
-  [size, position and state](windows.md#size-position-and-state)).
+```sh
+GOFLAGS=-tags=mygo_appstore mygo build
+```
+
+The tag changes the macOS backend only. Signing, sandbox entitlements and
+submission are separate steps. Check any native code your app adds too.
+
+- Titled windows keep the system corners and report an estimated radius.
+  Frameless windows still honor `CornerRadius`. AppKit controls the active
+  appearance. Cursors without a public equivalent fall back to the arrow.
+- WebKit manages its page cache and background throttling, and pages loaded
+  from `file://` URLs can't read other local files. Use Safari to inspect an
+  inspectable page. MyGo can't open the inspector itself.
+- WebKit process IDs, audio playback state, mute controls, display capture
+  state and picture-in-picture controls are unavailable. Camera and
+  microphone capture state still work. `Page.UserAgent()` can be empty
+  until WebKit returns the default `navigator.userAgent` asynchronously.
+- Navigation uses the navigation type to infer user actions. WebKit
+  handles scroll restoration after back and forward navigation.
 
 ## Windows
 
@@ -878,7 +896,7 @@ the archive holds the original. Its fields come from the configuration:
 | `url` | `homepage` in package.json, else the repository of `updates.github` |
 | `license` | `license` in mygo.json, else in package.json, else `LicenseRef-custom` |
 | `depends` | `gtk4>=1:4.14` and, unless `linux.webview` is `false`, `webkitgtk-6.0`, then `linux.depends.arch`, or when `linux.depends` is a list of Debian packages, the Arch Linux packages of those MyGo knows, as `libnotify` of `libnotify4`; the build warns about a Debian package it knows no Arch Linux package for, and leaves it out |
-| `optdepends` | the packages the app recommends: those its own packages recommend, with the reason after a colon, and the system keyring and the tray icon |
+| `optdepends` | the packages the app recommends: those its own packages recommend, with the reason after a colon, and the system keyring |
 
 `-upload` leaves the PKGBUILD out: it packages the archive next to it, and
 every architecture has its own. Copy it, with the icons, next to the

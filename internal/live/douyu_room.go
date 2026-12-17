@@ -210,10 +210,10 @@ func douyuRoomPageError(body []byte) error {
 // douyuRoomPageMessage 从提示页里抠出人话，取不到就给一句兜底。
 func douyuRoomPageMessage(body []byte) string {
 	const openTag, closeTag = "<span><p>", "</p>"
-	if i := bytes.Index(body, []byte(openTag)); i >= 0 {
-		rest := body[i+len(openTag):]
-		if j := bytes.Index(rest, []byte(closeTag)); j >= 0 {
-			if msg := strings.TrimSpace(string(rest[:j])); msg != "" {
+	if _, after, ok := bytes.Cut(body, []byte(openTag)); ok {
+		rest := after
+		if before, _, ok := bytes.Cut(rest, []byte(closeTag)); ok {
+			if msg := strings.TrimSpace(string(before)); msg != "" {
 				return msg
 			}
 		}

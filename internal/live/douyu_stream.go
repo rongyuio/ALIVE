@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -643,7 +644,7 @@ func (p *douyuProvider) douyuPlayData(ctx context.Context, roomID string, rate i
 // 「换票重试 → 游客兜底 → 逐线路回退」这条自愈链卡在冷却上）。
 func (p *douyuProvider) douyuPlayAttempts(ctx context.Context, roomID string, rate int, cdn string, login bool) (*douyuPlayData, error) {
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		form, did, err := p.douyuSign(ctx, roomID, rate, cdn, attempt > 0, login)
 		if err != nil {
 			lastErr = err
@@ -1068,12 +1069,7 @@ func douyuAnyString(v any) string {
 }
 
 func douyuContains(list []string, value string) bool {
-	for _, item := range list {
-		if item == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, value)
 }
 
 // 编译期确认斗鱼实现了取流接口。

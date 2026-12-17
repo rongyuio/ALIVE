@@ -271,7 +271,7 @@ func (r *huyaTarsReader) int64FromHead(head huyaTarsHead, def int64) int64 {
 			return def
 		}
 		var v uint64
-		for i := 0; i < 8; i++ {
+		for i := range 8 {
 			v = v<<8 | uint64(r.buf[r.pos+i])
 		}
 		r.pos += 8

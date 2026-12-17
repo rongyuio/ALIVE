@@ -216,6 +216,10 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 		}
 		return false
 	}
+	// A press on the scope headers pinned over the text goes to their line.
+	if ed.region != regionVScroll && ed.region != regionHScroll && ed.pressSticky(ev.Y) {
+		return true
+	}
 	switch ed.region {
 	case regionVScroll:
 		return ed.scrollbarPress(ev, false)
@@ -296,7 +300,7 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 // textAt returns the offset of the text at a point of the element, or -1
 // past the end of a line, below the last, or off the text.
 func (ed *editor) textAt(x, y float32) int {
-	if ed.regionAt(x, y) != regionText {
+	if ed.regionAt(x, y) != regionText || y < ed.stickyHeight() {
 		return -1
 	}
 	cx, cy := ed.toContent(x, y)
@@ -709,7 +713,7 @@ func (ed *editor) foldPlaceholderAt(x float32, y float64) (int, bool) {
 	end := last.indent + last.width
 	g := v.heights.geometry(line)
 	rowTop := g.rows + float64(len(l.rows)-1)*float64(l.rowHeight)
-	if y >= rowTop && x >= end+4 && x <= end+4+v.charWidth*3+8 {
+	if y >= rowTop && y < rowTop+float64(l.rowHeight) && x >= end+4 && x <= end+4+v.charWidth*3+8 {
 		return line, true
 	}
 	return 0, false

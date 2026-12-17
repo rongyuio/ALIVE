@@ -483,7 +483,7 @@ func huyaLevelFromPayload(payload []byte) int {
 	if count <= 0 || count > 20 {
 		return 0
 	}
-	for i := 0; i < count; i++ {
+	for range count {
 		eh, err := r.takeHead()
 		if err != nil || eh.typ != huyaTarsStructBegin {
 			return 0
@@ -570,7 +570,7 @@ func huyaMedalFromPayload(payload []byte) Medal {
 	if count <= 0 || count > 20 {
 		return Medal{}
 	}
-	for i := 0; i < count; i++ {
+	for range count {
 		eh, err := r.takeHead()
 		if err != nil || eh.typ != huyaTarsStructBegin {
 			return Medal{}
@@ -944,7 +944,7 @@ func (r *huyaTarsReader) skipField(typ uint8) error {
 		return nil
 	case huyaTarsList:
 		count := int(r.readInt32(0, 0))
-		for i := 0; i < count; i++ {
+		for range count {
 			head, err := r.takeHead()
 			if err != nil {
 				return err

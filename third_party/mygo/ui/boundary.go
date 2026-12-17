@@ -62,6 +62,8 @@ func sameError(a, b error) (same bool) {
 func (c *Context) contentGroups() (content, fallback Element) {
 	c.in(c.group().id, 0, func() {
 		content, fallback = c.group(), c.group()
+		c.e.n(content.id).grp |= groupBoundary
+		c.e.n(fallback.id).grp |= groupBoundary
 	})
 	return content, fallback
 }
@@ -80,32 +82,11 @@ func (e *engine) setHidden(id nodeID, on bool) {
 		}
 	} else {
 		n.flags &^= flagHidden
-		e.showTight(id)
 	}
 	e.moved++
 	e.mark(n.parent, dirtyLayout|dirtyPaint|dirtyAccess)
 	e.mark(id, dirtyLayout|dirtyPaint)
 	e.syncLayers()
-}
-
-// showTight puts back in tightDirty the tight boxes under id that
-// layoutTight skipped while they were hidden.
-func (e *engine) showTight(id nodeID) {
-	if len(e.hiddenTight) == 0 {
-		return
-	}
-	k := e.hiddenTight[:0]
-	for _, x := range e.hiddenTight {
-		if !e.within(x, id) {
-			k = append(k, x)
-			continue
-		}
-		xn := e.n(x)
-		if xn.flags&flagRemoved == 0 && xn.laid && !xn.deferred && xn.dirty&(dirtyLayout|dirtyLayout<<16) != 0 {
-			e.tightDirty = append(e.tightDirty, x)
-		}
-	}
-	e.hiddenTight = k
 }
 
 // mutable are the flags of a layer that take input, which a layer hidden
@@ -323,8 +304,10 @@ func Errored(fallback func(err error, reset func()), content func()) {
 		})
 		if thrown != nil {
 			// Made in vain: nothing runs a body again by itself.
-			owner.Dispose()
-			e.clearGroup(cg)
+			func() {
+				defer owner.Dispose()
+				e.clearGroup(cg)
+			}()
 		}
 		update()
 	}
@@ -346,9 +329,11 @@ func Errored(fallback func(err error, reset func()), content func()) {
 			return
 		}
 		thrown = nil
-		owner.Dispose() // its failures go with it
 		failures = nil
-		e.clearGroup(cg)
+		func() {
+			defer owner.Dispose() // its failures go with it
+			e.clearGroup(cg)
+		}()
 		mount()
 	}
 	mount()

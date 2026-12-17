@@ -168,7 +168,7 @@ func danmuColorView(value *ui.Signal[style.Color], onChange func()) ui.Element {
 			set(x.color(value.Peek().A))
 		})
 		colorChannel(h, colorVer, 360, "色相", func(p *ui.Painter, r ui.Rect) {
-			for i := 0; i < 6; i++ {
+			for i := range 6 {
 				a := hsvColor{h: float64(i) * 60, s: 1, v: 1}.color(255)
 				b := hsvColor{h: float64(i+1) * 60, s: 1, v: 1}.color(255)
 				p.FillGradient(ui.Rect{X: r.X + r.W*float32(i)/6, Y: r.Y, W: r.W/6 + .5, H: r.H},
@@ -194,7 +194,6 @@ func danmuColorView(value *ui.Signal[style.Color], onChange func()) ui.Element {
 			fbtn := ui.ButtonBase().Style(style.Padding(0)).Label("颜色格式")
 			fbtn.Menu(func(m *ui.Menu) {
 				for i, label := range labels {
-					i := i
 					m.Item(label).Checked(format.Peek() == i).OnClick(func() {
 						format.Set(i)
 						syncDrafts()
@@ -215,7 +214,6 @@ func danmuColorView(value *ui.Signal[style.Color], onChange func()) ui.Element {
 			})
 			copyBtn.Menu(func(m *ui.Menu) {
 				for _, f := range []string{"RGBA", "HSBA", "HSLA", "HEX"} {
-					f := f
 					m.Item(f).OnClick(func() { c.WriteClipboard(colorCopyText(value.Peek(), f)) })
 				}
 			})
