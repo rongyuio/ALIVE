@@ -3,7 +3,7 @@
 // 这个包存在的理由是一次真实事故：applog、ui、live 原来各自拼
 // os.UserConfigDir()/os.UserCacheDir() + "alive"，于是 mygo build 出的正式版和
 // go run 出的开发版写同一个目录——%APPDATA%\ALIVE 和 %APPDATA%\alive 在 Windows
-// 上是同一个文件夹。开发版跑一次就把用户的 state.json、登录态和日志写掉了，
+// 上是同一个文件夹。开发版跑一次就把用户的 state.json（含登录态）和日志写掉了，
 // 两个进程还能同时跑（单例锁的 key 不同），互相覆盖。
 //
 // 现在只有这里算一次，main 在启动最早期调 Init。两个目录都走 MyGo 的
@@ -37,7 +37,7 @@ func Init() error {
 	return nil
 }
 
-// User 是 state.json 和会话文件的目录。Init 之前或失败时是空串，调用方跳过落盘。
+// User 是 state.json（含登录态）的目录。Init 之前或失败时是空串，调用方跳过落盘。
 func User() string { return user }
 
 // Logs 是日志目录。

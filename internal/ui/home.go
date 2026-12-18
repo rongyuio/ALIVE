@@ -292,6 +292,11 @@ type App struct {
 	// authQR / authQRSeq 是按平台缓存的二维码纹理：换码才重新解码。
 	authQR    map[string]*ui.Bitmap
 	authQRSeq map[string]int
+	// auth 是各平台登录态的聚合存储（state.json 的 auth 表），也是 live
+	// 当前的 SessionStore。
+	auth *authStore
+	// authLive 是已绑定的平台登录入口，导入会话时按平台找它 ApplySession。
+	authLive map[live.Platform]live.Authenticator
 
 	// 「关注」页是一等页面（顶栏 tab 组第一格），和首页同级。
 	// 这些字段是它自己的筛选状态，切走再回来还留着。
@@ -501,6 +506,8 @@ func newApp() *App {
 		liveLoaded:           map[string]bool{},
 		feedCache:            map[string]feedEntry{},
 		authAvatarPrefetched: map[string]string{},
+		auth:                 newAuthStore(),
+		authLive:             map[live.Platform]live.Authenticator{},
 	}
 	// 顶栏这些 tab 是同一层级的横向页面，没有谁是「进入谁的下一层」。
 	// Router 按路径层级决定往哪边滑，在这套结构上只会滑出三种不一样的结果，
@@ -518,6 +525,9 @@ func NewApp() *App {
 	// 目前只有 B 站接入了真实数据，默认落在这里。
 	a.setPlatform("bilibili")
 	a.restore()
+	// 登录态现在住 state.json：先把 store 装上，ProviderFor 构造 qrAuth 时
+	// restore 才能读到刚恢复的会话。
+	live.SetSessionStore(a.auth)
 	a.bindAuth()
 	// 菜单画在窗口里还是交给系统。
 	//
@@ -554,6 +564,7 @@ func (a *App) bindAuth() {
 func (a *App) bindPlatformAuth(p live.Platform, auth live.Authenticator) {
 	key := string(p)
 	a.authLogged[key] = auth.Auth().LoggedIn
+	a.authLive[p] = auth
 	auth.SetAuthListener(func() {
 		a.onAuthChange(p, auth)
 	})
@@ -2278,6 +2289,11 @@ func (a *App) tickShell() {
 	a.syncAuthAvatars()
 	a.publishProfSecs()
 	a.pollWatchVolumes()
+	// 扫码成功、续期、退出这些后台写会话只置 auth 的 dirty 位；在这里
+	// 排进合并落盘，和设置改动走同一条写盘路。
+	if a.auth != nil && a.auth.dirty.Load() {
+		a.markDirty()
+	}
 	if a.stateSaveFailed.CompareAndSwap(true, false) && !a.stateSaveWarned {
 		a.stateSaveWarned = true
 		a.toastTone("设置没能保存，重启后可能丢失", toastError)

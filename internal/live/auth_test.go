@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 // 同一时刻只许一次续期在网上飞。
@@ -46,6 +47,102 @@ func TestRenewFlightJoinsInFlight(t *testing.T) {
 	called := false
 	if err := a.renewFlight(context.Background(), false, func() error { called = true; return nil }); err != nil || !called {
 		t.Fatalf("上一次续期之后通道没清干净: %v", err)
+	}
+}
+
+// fakeQRDriver 是 TestApplySession 用的最小驱动：只记会话相关的调用。
+type fakeQRDriver struct {
+	loaded  string
+	token   string
+	cookies string
+}
+
+func (d *fakeQRDriver) beginQR(context.Context) ([]byte, string, time.Duration, error) {
+	return nil, "", 0, errors.New("not used")
+}
+
+func (d *fakeQRDriver) pollQR(context.Context, string) (qrPoll, error) {
+	return qrPoll{}, errors.New("not used")
+}
+
+func (d *fakeQRDriver) finishQR(context.Context) (authUser, error) {
+	return authUser{}, errors.New("not used")
+}
+
+func (d *fakeQRDriver) verifyQR(context.Context) (authUser, error) {
+	return authUser{}, errors.New("not used")
+}
+
+func (d *fakeQRDriver) logoutQR() {}
+
+func (d *fakeQRDriver) loadCookies(raw string) {
+	d.loaded = raw
+	d.cookies = raw
+}
+
+func (d *fakeQRDriver) cookieString() string { return d.cookies }
+
+func (d *fakeQRDriver) setRefreshToken(token string) { d.token = token }
+
+func (d *fakeQRDriver) refreshToken() string { return d.token }
+
+// fakeSessionStore 是内存版 SessionStore。
+type fakeSessionStore struct {
+	sessions map[Platform]AuthSession
+}
+
+func (s *fakeSessionStore) LoadAuthSession(p Platform) (AuthSession, bool) {
+	sess, ok := s.sessions[p]
+	return sess, ok
+}
+
+func (s *fakeSessionStore) SaveAuthSession(p Platform, sess AuthSession) {
+	s.sessions[p] = sess
+}
+
+func (s *fakeSessionStore) DeleteAuthSession(p Platform) {
+	delete(s.sessions, p)
+}
+
+// 导入登录态立刻生效：取消在飞的扫码、推进代次、换驱动 cookie、写 store、
+// 点亮登录状态。空 cookie 是坏条目，整份不动。
+func TestApplySession(t *testing.T) {
+	store := &fakeSessionStore{sessions: map[Platform]AuthSession{}}
+	SetSessionStore(store)
+	t.Cleanup(func() { SetSessionStore(nil) })
+
+	drv := &fakeQRDriver{}
+	a := newQRAuth(Bilibili, drv)
+	// 模拟一轮扫码在飞、还没落地。
+	cancelled := false
+	a.mu.Lock()
+	a.seq = 7
+	a.cancel = func() { cancelled = true }
+	a.mu.Unlock()
+
+	sess := AuthSession{Cookies: "SESSDATA=1", UID: "9", Name: "甲", Avatar: "https://a", RefreshToken: "rt"}
+	a.ApplySession(sess)
+
+	if !cancelled {
+		t.Error("在飞的扫码没有被取消")
+	}
+	if a.currentSeq() != 8 {
+		t.Error("代次没有推进：旧轮次的回调仍会写回来")
+	}
+	st := a.Auth()
+	if !st.LoggedIn || st.Name != "甲" || st.Avatar != "https://a" {
+		t.Error("状态没有切到导入的账号")
+	}
+	if drv.loaded != sess.Cookies || drv.token != sess.RefreshToken {
+		t.Error("驱动没有换上导入的会话")
+	}
+	if got, ok := store.LoadAuthSession(Bilibili); !ok || got != sess {
+		t.Error("会话没有写进 store")
+	}
+
+	a.ApplySession(AuthSession{})
+	if a.Auth().Name != "甲" || a.currentSeq() != 8 {
+		t.Error("空会话不该改动当前登录态")
 	}
 }
 

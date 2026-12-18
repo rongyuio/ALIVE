@@ -1,6 +1,6 @@
 // Package support 收集诊断证据：日志、最近事件、崩溃现场、环境指纹和指标。
 //
-// 它只打包已经脱敏的产物，绝不读取 state.json 或登录态文件。support bundle
+// 它只打包已经脱敏的产物，绝不读取 state.json（登录态也在里面）。support bundle
 // 是给用户/支持人员的一份 zip：解开就能看到 run、构建、指标和原始日志。
 package support
 

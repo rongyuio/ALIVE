@@ -42,7 +42,7 @@ const (
 var douyuRenewJWTs = []string{"acf_jwt_token", "acf_dmjwt_token"}
 
 // douyuRenew 实现 cookieRenewer。
-func (d *douyuAuthDriver) renew(ctx context.Context, sess authSession) (string, string, error) {
+func (d *douyuAuthDriver) renew(ctx context.Context, sess AuthSession) (string, string, error) {
 	if due, why := douyuRenewDue(sess.Cookies, time.Now()); !due {
 		return "", "", errNoRenewNeeded{why}
 	}
@@ -53,12 +53,12 @@ func (d *douyuAuthDriver) renew(ctx context.Context, sess authSession) (string, 
 //
 // 取流接口会在 JWT 还没到 exp 时就判票据失效（服务端作废），本地时间
 // 看不出来；这时只能强制走一遍 safeAuth 换新票据。
-func (d *douyuAuthDriver) forceRenew(ctx context.Context, sess authSession) (string, string, error) {
+func (d *douyuAuthDriver) forceRenew(ctx context.Context, sess AuthSession) (string, string, error) {
 	return d.renewAuth(ctx, sess)
 }
 
 // renewAuth 是两条续期路径共用的主体。
-func (d *douyuAuthDriver) renewAuth(ctx context.Context, sess authSession) (string, string, error) {
+func (d *douyuAuthDriver) renewAuth(ctx context.Context, sess AuthSession) (string, string, error) {
 	cookies := douyuParseCookieFields(sess.Cookies)
 	did := cookies["dy_did"]
 	issued := false

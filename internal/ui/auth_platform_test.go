@@ -16,6 +16,8 @@ type fakeAuth struct {
 	begin    int
 	refresh  int
 	logout   int
+	// applied 记下导入登录态时传进来的会话。
+	applied []live.AuthSession
 }
 
 func (f *fakeAuth) Platform() live.Platform { return f.platform }
@@ -25,6 +27,12 @@ func (f *fakeAuth) RefreshQRCode()          { f.refresh++ }
 func (f *fakeAuth) Logout() {
 	f.logout++
 	f.state.LoggedIn = false
+}
+func (f *fakeAuth) ApplySession(sess live.AuthSession) {
+	f.applied = append(f.applied, sess)
+	if sess.Cookies != "" {
+		f.state = live.AuthState{Platform: f.platform, LoggedIn: true, Name: sess.Name, Avatar: sess.Avatar}
+	}
 }
 func (f *fakeAuth) SetAuthListener(func()) {}
 

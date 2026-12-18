@@ -2,22 +2,19 @@ package live
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
-	"alive/internal/appdir"
 	"alive/internal/diag"
 )
 
 // 扫码登录。
 //
 // 各平台的账号是独立的：B 站的会话拿不到斗鱼的清晰度，切平台就得换账号。
-// 所以登录态按平台拆开，每个平台一份状态、一份会话文件、一个 Authenticator。
+// 所以登录态按平台拆开，每个平台一份状态、一份会话（都住在 state.json 的
+// auth 表里，live 不直接写文件）、一个 Authenticator。
 //
 // 平台之间真正不同的只有三件事：怎么出码、怎么问「扫了没」、确认之后怎么
 // 落地会话。状态机（轮询节奏、失效处理、界面状态、落盘）是一样的，抽在
@@ -52,6 +49,8 @@ type Authenticator interface {
 	// RefreshQRCode 换一张新码（码过期后点刷新）。
 	RefreshQRCode()
 	Logout()
+	// ApplySession 用一份现成的会话立刻覆盖当前登录态（数据同步导入用）。
+	ApplySession(AuthSession)
 	// SetAuthListener 注册状态变化回调。回调在后台 goroutine 上跑，
 	// 界面侧必须自己切回主线程。
 	SetAuthListener(func())
@@ -106,13 +105,13 @@ type qrDriver interface {
 }
 
 // cookieRenewer 是能续期登录 cookie 的驱动。可选实现：不支持续期的平台
-// 不实现它，qrAuth 就不会碰会话文件。
+// 不实现它，qrAuth 就不会碰会话。
 //
 // renew 成功时返回新的 cookie 串与可选的刷新凭据（B 站的 refresh_token），
 // 调用方负责落盘；失败原样返回，绝不覆盖存下来的会话——续不上就下次再试，
 // 把好会话删掉才是灾难。
 type cookieRenewer interface {
-	renew(ctx context.Context, sess authSession) (cookies, refreshToken string, err error)
+	renew(ctx context.Context, sess AuthSession) (cookies, refreshToken string, err error)
 }
 
 // cookieForceRenewer 是能跳过「还不到期」闸门、立刻续期的驱动。
@@ -120,7 +119,7 @@ type cookieRenewer interface {
 // 平台可能比本地 exp 更早判定票据失效（服务端作废），到期时间看不出来；
 // 取流被平台以「鉴权失败」拒绝时，需要一条强制续期的路径。
 type cookieForceRenewer interface {
-	forceRenew(ctx context.Context, sess authSession) (cookies, refreshToken string, err error)
+	forceRenew(ctx context.Context, sess AuthSession) (cookies, refreshToken string, err error)
 }
 
 // 扫码节奏：B 站和斗鱼都是 3 秒一次。
@@ -224,6 +223,37 @@ func (a *qrAuth) Logout() {
 
 	a.drv.logoutQR()
 	removeAuthSession(a.platform)
+	a.notify()
+}
+
+// ApplySession 用一份现成的会话立刻覆盖当前登录态（数据同步导入用）。
+//
+// 和 Logout 走同一个代次闸门：取消在飞的扫码、seq++，旧轮次的迟到回调
+// 整份作废。落盘和状态更新放在同一把锁里，和 commitVerify 同一个形状。
+func (a *qrAuth) ApplySession(sess AuthSession) {
+	if sess.Cookies == "" {
+		return
+	}
+	a.stopRenew()
+	a.mu.Lock()
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
+	a.seq++
+	a.drv.loadCookies(sess.Cookies)
+	if r, ok := a.drv.(interface{ setRefreshToken(string) }); ok {
+		r.setRefreshToken(sess.RefreshToken)
+	}
+	a.writeSession(sess)
+	a.state = AuthState{
+		Platform: a.platform,
+		LoggedIn: true,
+		Name:     sess.Name,
+		Avatar:   sess.Avatar,
+	}
+	a.mu.Unlock()
+	a.scheduleRenew()
 	a.notify()
 }
 
@@ -373,7 +403,7 @@ func (a *qrAuth) verifyAt(seq int) {
 // commitVerify 把校验成功的结果写回状态；代次变了就整份丢弃。
 //
 // 落盘和状态更新放在同一把锁里：Logout 要么发生在这之前（seq++，这里直接
-// 退出，不会再写回已被删掉的会话），要么发生在这之后（它会把刚写的文件
+// 退出，不会再写回已被删掉的会话），要么发生在这之后（它会把刚写的会话
 // 再删掉）。两步分在锁外做，中间那条缝就是「退出后又亮回来」。
 func (a *qrAuth) commitVerify(seq int, user authUser) bool {
 	a.mu.Lock()
@@ -444,7 +474,7 @@ func (a *qrAuth) renewOnce(ctx context.Context) {
 			return nil
 		}
 		// 捕获代次：续期请求在飞的时候用户可能退出登录（Logout 会 seq++ 并删
-		// 会话文件）。回来时不再核对，就会把服务端仍有效的票据重新写回磁盘，
+		// 会话）。回来时不再核对，就会把服务端仍有效的票据重新写回 state.json，
 		// 下次启动 restore 又把账号点亮——和 verify 那条是同一个形状。
 		seq := a.currentSeq()
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -472,7 +502,7 @@ func (a *qrAuth) renewOnce(ctx context.Context) {
 
 // renewFlight 让同一时刻只有一次续期在网上飞，后到的调用等这一次的结果。
 //
-// 定时续期和 RenewNow 读的是同一份会话快照（会话文件 + 驱动当前的 cookie），
+// 定时续期和 RenewNow 读的是同一份会话快照（存的会话 + 驱动当前的 cookie），
 // 两边各打一次上游时，晚回来的那份响应会把先到的新票据覆盖掉：commitRenew
 // 只核对登录代次 seq，而两份续期之间 seq 没变，谁新谁旧它认不出来。
 //
@@ -525,7 +555,7 @@ func (a *qrAuth) renewFlight(ctx context.Context, force bool, fn func() error) e
 // 检查、写驱动、落盘放在同一把锁里：Logout 也要拿这把锁推进代次，所以
 // 要么续期先完成、随后 Logout 把会话删掉；要么 Logout 先完成、这里整份
 // 丢弃。两种顺序都不会留下「界面已登出、磁盘上还躺着有效会话」的裂缝。
-func (a *qrAuth) commitRenew(seq int, cookies, token string, sess authSession) bool {
+func (a *qrAuth) commitRenew(seq int, cookies, token string, sess AuthSession) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.seq != seq {
@@ -560,9 +590,9 @@ func (a *qrAuth) RenewNow(ctx context.Context) error {
 	return a.renewFlight(ctx, true, func() error {
 		seq := a.currentSeq()
 
-		// 有会话文件就沿用（带 UID / 昵称 / refresh token），cookie 以驱动
-		// 当前持有的为准——它可能比文件新。
-		sess := authSession{Cookies: a.drv.cookieString()}
+		// 有存的会话就沿用（带 UID / 昵称 / refresh token），cookie 以驱动
+		// 当前持有的为准——它可能比存的更新。
+		sess := AuthSession{Cookies: a.drv.cookieString()}
 		if stored, ok := loadAuthSession(a.platform); ok {
 			sess = stored
 			sess.Cookies = a.drv.cookieString()
@@ -588,25 +618,15 @@ func (a *qrAuth) RenewNow(ctx context.Context) error {
 	})
 }
 
-// writeSession 用现成的 authSession 覆盖会话文件（temp + rename）。
-func (a *qrAuth) writeSession(sess authSession) { writeAuthSession(a.platform, sess) }
+// writeSession 用现成的 AuthSession 覆盖当前会话。
+func (a *qrAuth) writeSession(sess AuthSession) { writeAuthSession(a.platform, sess) }
 
-// writeAuthSession 是各登录实现共用的会话落盘。
-func writeAuthSession(p Platform, sess authSession) {
-	path := authSessionPath(p)
-	if path == "" {
-		return
+// writeAuthSession 是各登录实现共用的会话落盘：交给当前 SessionStore
+// （生产里是 state.json 的 auth 表）。没装 store 就只当没落盘。
+func writeAuthSession(p Platform, sess AuthSession) {
+	if s := currentSessionStore(); s != nil {
+		s.SaveAuthSession(p, sess)
 	}
-	data, err := json.Marshal(sess)
-	if err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		diag.L().Warn().Str("platform", string(p)).Dict(diag.ErrField, diag.Err(err)).Msg("保存登录态失败")
-		return
-	}
-	_ = os.Rename(tmp, path)
 }
 
 func (a *qrAuth) currentSeq() int {
@@ -655,89 +675,74 @@ func (a *qrAuth) notify() {
 	}
 }
 
-// ---------------------------------------------------------------- 会话落盘
+// ---------------------------------------------------------------- 会话存取
 
-// authSession 是登录态的落盘形状。每个平台一个文件，互不覆盖。
+// AuthSession 是登录态的落盘形状。键是平台 id，各平台一份，互不覆盖。
 //
-// cookie 只写 %APPDATA%，不进日志、不进仓库。
-type authSession struct {
+// cookie 只写用户配置目录（state.json），不进日志、不进仓库。
+type AuthSession struct {
 	Cookies string `json:"cookies"`
 	UID     string `json:"uid,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Avatar  string `json:"avatar,omitempty"`
 	// RefreshToken 是 B 站 cookie 刷新的持久化凭据；其他平台留空。
-	// 它不是 cookie、绝不能进日志或界面，只跟着会话文件落盘。
+	// 它不是 cookie、绝不能进日志或界面，只跟着 state.json 里的会话落盘。
 	RefreshToken string `json:"refresh_token,omitempty"`
 }
 
-func authSessionPath(p Platform) string {
-	dir := appdir.User()
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, string(p)+".json")
+// SessionStore 是登录态的存取口。live 不直接碰磁盘：生产里由 UI 把
+// state.json 的 auth 表包成实现传进来，测试里换成内存实现。
+type SessionStore interface {
+	LoadAuthSession(Platform) (AuthSession, bool)
+	SaveAuthSession(Platform, AuthSession)
+	DeleteAuthSession(Platform)
 }
 
-func loadAuthSession(p Platform) (authSession, bool) {
-	path := authSessionPath(p)
-	if path == "" {
-		return authSession{}, false
+var (
+	sessionStoreMu sync.RWMutex
+	sessionStore   SessionStore
+)
+
+// SetSessionStore 换掉当前会话存储（NewApp 在 bindAuth 之前装上）。
+// 传 nil 恢复成空存储，供测试清理。
+func SetSessionStore(s SessionStore) {
+	sessionStoreMu.Lock()
+	sessionStore = s
+	sessionStoreMu.Unlock()
+}
+
+func currentSessionStore() SessionStore {
+	sessionStoreMu.RLock()
+	defer sessionStoreMu.RUnlock()
+	return sessionStore
+}
+
+func loadAuthSession(p Platform) (AuthSession, bool) {
+	if s := currentSessionStore(); s != nil {
+		return s.LoadAuthSession(p)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return authSession{}, false
-	}
-	var sess authSession
-	if json.Unmarshal(data, &sess) != nil {
-		return authSession{}, false
-	}
-	return sess, true
+	return AuthSession{}, false
 }
 
 func (a *qrAuth) saveSession(user authUser) {
-	path := authSessionPath(a.platform)
-	if path == "" {
-		return
-	}
 	// refresh token 存在驱动侧（扫码时写入），不放在 user 里：
 	// 它不是展示信息，只有落盘这一个去处。
 	token := ""
 	if r, ok := a.drv.(interface{ refreshToken() string }); ok {
 		token = r.refreshToken()
 	}
-	data, err := json.Marshal(authSession{
+	writeAuthSession(a.platform, AuthSession{
 		Cookies:      a.drv.cookieString(),
 		UID:          user.UID,
 		Name:         user.Name,
 		Avatar:       user.Avatar,
 		RefreshToken: token,
 	})
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
-	// 先写临时文件再 rename：写到一半退出也不会留下半个 JSON。
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		diag.L().Warn().Str("platform", string(a.platform)).Dict(diag.ErrField, diag.Err(err)).Msg("保存登录态失败")
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		diag.L().Warn().Str("platform", string(a.platform)).Dict(diag.ErrField, diag.Err(err)).Msg("登录态落盘失败")
-		return
-	}
-	diag.L().Info().Str("platform", string(a.platform)).Str("path", path).Msg("登录态已落盘")
 }
 
 func removeAuthSession(p Platform) {
-	path := authSessionPath(p)
-	if path == "" {
-		return
-	}
-	if err := os.Remove(path); err == nil {
-		diag.L().Info().Str("platform", string(p)).Str("path", path).Msg("登录态已删除")
+	if s := currentSessionStore(); s != nil {
+		s.DeleteAuthSession(p)
 	}
 }
 
@@ -779,8 +784,8 @@ var errSessionInvalid = fmt.Errorf("%w：会话无效", ErrAuth)
 // applyRenew 是一次续期的纯逻辑：调驱动、判断有无变化、拼新会话。
 //
 // 单独抽出来是为了测试「失败 / 没变化时不返回新会话」这个不变量——
-// renewOnce 直接读写 %APPDATA%，测试里碰不得真实会话文件。
-func applyRenew(ctx context.Context, r cookieRenewer, sess authSession) (cookies, token string, changed bool, err error) {
+// renewOnce 走的是当前 SessionStore，测试里碰不得真实登录态。
+func applyRenew(ctx context.Context, r cookieRenewer, sess AuthSession) (cookies, token string, changed bool, err error) {
 	cookies, token, err = r.renew(ctx, sess)
 	if err != nil {
 		return "", "", false, err

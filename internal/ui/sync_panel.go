@@ -207,6 +207,7 @@ func (a *App) syncTab(t syncTabItem, w float32, active func() bool) {
 func (a *App) syncExportBody() {
 	ui.Column().Style(s.Padding(theme.Space3, theme.Space4, theme.Space4, theme.Space4), s.Gap(theme.Space3)).Children(func() {
 		a.syncSnapshot()
+		a.syncHint("导出文件包含已登录平台的登录态，请妥善保管。")
 		a.syncFeedback()
 		ui.Row().Style(s.Justify(s.End)).Children(func() {
 			a.syncButton(syncActExport, iconUpload, "保存到文件", true, a.exportConfig, nil)

@@ -72,7 +72,7 @@ type douyuProvider struct {
 	auth *qrAuth
 
 	// forceRenew 是「票据被服务端判失效」时的强制续期入口，默认接
-	// 扫码登录的 RenewNow；测试里换成假的，免得碰真实会话文件。
+	// 扫码登录的 RenewNow；测试里换成假的，免得碰真实登录态。
 	forceRenew func(context.Context) error
 	// renewMu 串行化强制续期：一次取流会并发打「档位 × 线路」十几个请求，
 	// 票据失效时它们会同时吃 403，不能各自去撞一遍 passport。

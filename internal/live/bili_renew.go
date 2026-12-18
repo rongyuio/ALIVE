@@ -18,7 +18,7 @@ import (
 // 完整三步（cookie/info → correspond 页取 csrf → cookie/refresh），这里接上。
 //
 // refresh_token 在扫码确认时由 qrDriver 存下来（见 biliAuthDriver.refreshTok），
-// 跟着会话文件落盘。没有它就没法续——静默跳过，等用户重新扫码后才有。
+// 跟着会话写进 state.json。没有它就没法续——静默跳过，等用户重新扫码后才有。
 //
 // 闸门读 SESSDATA 第二段的服务端到期时刻（和 ryDailyCheckin 同一套解析）：
 // 剩不到 7 天才刷。B 站签发 180 天，所以正常节奏是一年刷两次。
@@ -29,7 +29,7 @@ const biliRenewBefore = 7 * 24 * time.Hour
 var errNoBiliRefreshToken = errNoRenewNeeded{"会话里没有 refresh_token"}
 
 // biliRenew 实现 cookieRenewer。
-func (d *biliAuthDriver) renew(ctx context.Context, sess authSession) (string, string, error) {
+func (d *biliAuthDriver) renew(ctx context.Context, sess AuthSession) (string, string, error) {
 	if sess.RefreshToken == "" {
 		return "", "", errNoBiliRefreshToken
 	}
