@@ -5,6 +5,20 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [doc/conventions/release.md](doc/conventions/release.md)。
 
+## 0.2.23
+
+### 优化
+
+**观测墙多路直播更省内存。** 以前墙上每一格各起一路播放引擎，每一路都自己建一份 Direct3D 11 设备。现在所有路共用一只设备：12 格、8 路在播时进程私有内存从约 1.9 GB 降到约 1.3 GB，GPU 专用显存从约 1.3 GB 降到约 1.0 GB，GPU 共享内存从 245 MB 降到 33 MB。画面、进播放页和回墙的体验、直播稳定性不变。
+
+### 安装
+
+下载 `alive-setup-0.2.23-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.2.22
 
 ### 修复
