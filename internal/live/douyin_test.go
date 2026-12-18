@@ -30,6 +30,9 @@ func TestDouyinRunGuardedClearsInterruptWhenTimerWins(t *testing.T) {
 		t.Fatalf("第一次调用不该失败: %v", err)
 	}
 
+	// 第二段是验证 VM 恢复，不是再测超时；1ms 的兜底会让慢 runner 上的
+	// RunString 被自己的定时器打断，看起来像上一段残留了标记。
+	douyinSignTimeout = old
 	v, err := douyinRunGuarded(vm, func() (goja.Value, error) {
 		return vm.RunString("1+1")
 	})
