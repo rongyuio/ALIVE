@@ -12,7 +12,7 @@
 | 探针输出（要真网络/真流的实验） | `.tmp/probes/<包名>/` | 探针程序 | 手动删 |
 | 构建输入：libmpv 的运行库 | `resources/libmpv-2.dll` | `make deps`（从上游的 7z 抽出） | 手动删，下次构建重取 |
 | 下载缓存：上游的 7z | `.tmp/mpv/` | 同上 | 手动删 |
-| 用户数据：`state.json`、登录态 | `%APPDATA%\ALIVE`，开发版 `%APPDATA%\ALIVE Dev`，e2e `%APPDATA%\ALIVE E2E` | 运行时 | 卸载 |
+| 用户数据：`state.json`（含登录态） | `%APPDATA%\ALIVE`，开发版 `%APPDATA%\ALIVE Dev`，e2e `%APPDATA%\ALIVE E2E` | 运行时 | 卸载 |
 | 日志、崩溃现场 | `%APPDATA%\ALIVE\logs` | 运行时 | 卸载 |
 
 ## 打包产物只落 build/

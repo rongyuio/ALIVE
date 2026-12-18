@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 
+	"alive/internal/live"
 	"alive/internal/theme"
 	"alive/internal/watch"
 )
@@ -22,7 +23,7 @@ import (
 // 数据同步文件。
 //
 // 顶层直接是我们的领域划分——主题、平台顺序、关注、订阅、观测墙、房间播放
-// 选择、播放器、弹幕。没有 kind / version / source / data 这类包一层的信封，
+// 选择、播放器、弹幕、登录态。没有 kind / version / source / data 这类包一层的信封，
 // 也没有版本号：软件还没发过版，不存在要按版本拒绝的旧文件；字段对不上时
 // 解析会直接失败，不会悄悄丢配置。
 //
@@ -56,6 +57,9 @@ type configFile struct {
 	// Danmu 是指针：区分「文件里没有弹幕段」和「写了一段弹幕设置」。
 	// 值类型时缺段解出来是全零，导入会把开关关掉、颜色清成全透明。
 	Danmu *fileDanmu `json:"danmu"`
+
+	// Auth 是各平台的登录态，键是平台 id。带上它导入后立刻生效。
+	Auth map[string]live.AuthSession `json:"auth,omitempty"`
 }
 
 type fileTheme struct {
@@ -120,6 +124,7 @@ func (a *App) buildConfigFile() configFile {
 		WatchWall:       wall,
 		Rooms:           rooms,
 		Player:          filePlayer{Volume: &volume},
+		Auth:            a.auth.snapshot(),
 		Danmu: &fileDanmu{
 			On:       a.getDanmuOn(),
 			Font:     a.getDanmuFont(),
@@ -178,6 +183,9 @@ type importPlan struct {
 	// Rooms 是本机没有或取值不同的房间记录；WallVolumes 同理，只收会变的格。
 	Rooms       map[string]roomChoice
 	WallVolumes map[string]float32
+
+	// Auth 是会覆盖本机登录态的平台会话，键是平台 id。
+	Auth map[string]live.AuthSession
 
 	PaletteID string   // "" = 不变
 	ThemeMode string   // "" = 不变
@@ -381,6 +389,21 @@ func (a *App) planImport(name string, f configFile) importPlan {
 		}
 	}
 
+	// 登录态：整份覆盖。空 cookie 和陌生平台名是坏条目，直接丢掉；
+	// 和本机一模一样的会话不算改动。
+	for id, sess := range f.Auth {
+		if !validPlatformID(id) || sess.Cookies == "" {
+			continue
+		}
+		if cur, ok := a.auth.LoadAuthSession(live.Platform(id)); ok && cur == sess {
+			continue
+		}
+		if p.Auth == nil {
+			p.Auth = make(map[string]live.AuthSession, len(f.Auth))
+		}
+		p.Auth[id] = sess
+	}
+
 	if f.Player.Volume != nil {
 		v := min(1, max(0, *f.Player.Volume))
 		if math.Abs(float64(v-a.focusVolume())) >= 0.001 {
@@ -481,6 +504,18 @@ func (a *App) planLines(p *importPlan, before danmuAfter) (adds string, overwrit
 	}
 	if p.PlatformOrder != nil || p.Sections != nil {
 		overwrites = append(overwrites, "顶栏与关注分区顺序")
+	}
+	if len(p.Auth) > 0 {
+		ids := make([]string, 0, len(p.Auth))
+		for id := range p.Auth {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		names := make([]string, 0, len(ids))
+		for _, id := range ids {
+			names = append(names, platformLabel(id))
+		}
+		overwrites = append(overwrites, "登录态 "+strings.Join(names, "、"))
 	}
 	if d := danmuChanges(before, p.Danmu); len(d) > 0 {
 		if len(d) > 3 {
@@ -643,6 +678,16 @@ func (a *App) applyImportPlan(p importPlan) importSummary {
 		a.setDanmuColorful(d.Colorful)
 	}
 	a.setDanmuFilters(append(a.getDanmuFilters(), p.Filters...))
+
+	// 导入的会话立刻生效：先写进 state.json 的 auth 表，再让已绑定的
+	// 平台登录入口换上这份 cookie 并重挂续期。
+	for id, sess := range p.Auth {
+		platform := live.Platform(id)
+		a.auth.SaveAuthSession(platform, sess)
+		if auth := a.authLive[platform]; auth != nil {
+			auth.ApplySession(sess)
+		}
+	}
 
 	return p.summary()
 }

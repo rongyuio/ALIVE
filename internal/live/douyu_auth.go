@@ -258,6 +258,8 @@ func (p *douyuProvider) RefreshQRCode() { p.auth.RefreshQRCode() }
 
 func (p *douyuProvider) Logout() { p.auth.Logout() }
 
+func (p *douyuProvider) ApplySession(sess AuthSession) { p.auth.ApplySession(sess) }
+
 func (p *douyuProvider) SetAuthListener(fn func()) { p.auth.SetAuthListener(fn) }
 
 // ---------------------------------------------------------------- cookie 工具

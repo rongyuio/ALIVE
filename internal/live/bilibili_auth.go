@@ -42,7 +42,7 @@ type biliAuthDriver struct {
 	prov *bilibiliProvider
 	lg   *bilibiliLogin.Client
 	// refreshToken 是扫码确认时服务端下发的持久化刷新凭据。
-	// 它只跟着会话文件落盘，不进 AuthState、不进日志。
+	// 它只跟着会话写进 state.json，不进 AuthState、不进日志。
 	refreshTok string
 }
 
@@ -173,6 +173,8 @@ func (p *bilibiliProvider) BeginLogin() { p.auth.BeginLogin() }
 func (p *bilibiliProvider) RefreshQRCode() { p.auth.RefreshQRCode() }
 
 func (p *bilibiliProvider) Logout() { p.auth.Logout() }
+
+func (p *bilibiliProvider) ApplySession(sess AuthSession) { p.auth.ApplySession(sess) }
 
 func (p *bilibiliProvider) SetAuthListener(fn func()) { p.auth.SetAuthListener(fn) }
 

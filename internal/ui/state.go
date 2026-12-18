@@ -14,6 +14,7 @@ import (
 
 	"alive/internal/appdir"
 	"alive/internal/diag"
+	"alive/internal/live"
 	"alive/internal/theme"
 )
 
@@ -42,7 +43,8 @@ func colorFromBytes(r, g, b, a uint8) style.Color {
 	return style.RGBA(r, g, b, float32(a)/255)
 }
 
-// persisted 是落地到 appdir.User()/state.json 的 UI 状态。
+// persisted 是落地到 appdir.User()/state.json 的 UI 状态。登录态也在这个
+// 文件里（auth 表），不再按平台分文件落盘。
 // （目录名由 mygo.App.Name() 定：正式版 %APPDATA%\ALIVE，go run 是 %APPDATA%\ALIVE Dev。）
 //
 // 键名就是下面这些 json tag，全部是 alive 自己的形状。改 tag 等于改文件
@@ -82,6 +84,9 @@ type persisted struct {
 	DanmuPanelOn *bool       `json:"danmuPanelOn,omitempty"`
 	Danmu        *danmuPrefs `json:"danmu,omitempty"`
 	DanmuFilters *[]string   `json:"danmuFilters,omitempty"`
+	// Auth 是各平台的登录态，键是平台 id（bilibili / douyu 等）。
+	// 登录态也在这个文件里，不再按平台分文件落盘。
+	Auth map[string]live.AuthSession `json:"auth,omitempty"`
 }
 
 // statePath 是状态文件的位置；拿不到用户配置目录时返回空串，调用方跳过落盘。
@@ -141,7 +146,7 @@ var (
 	stateWriteSeq uint64
 )
 
-func (a *App) writeState(seq uint64, data []byte) {
+func (a *App) writeState(seq uint64, data []byte) bool {
 	path := statePath()
 	if path == "" {
 		// 拿不到配置目录：静默返回等于「设置改了却永远不落盘」，用户在下一次
@@ -150,7 +155,7 @@ func (a *App) writeState(seq uint64, data []byte) {
 		diag.L().Warn().Str(diag.Event, diag.EvStateSaveFail).
 			Str(diag.Stage, "path").Msg("拿不到配置目录，状态不会落盘")
 		a.warnStateSave()
-		return
+		return false
 	}
 	stateMu.Lock()
 	defer stateMu.Unlock()
@@ -160,7 +165,7 @@ func (a *App) writeState(seq uint64, data []byte) {
 	// （MkdirAll/WriteFile 期间被抢占）就会后写盘，state.json 回退到旧状态：
 	// 用户看到的是"刚改的设置重启后没了"。序号比大小，旧的那份直接丢。
 	if seq < stateWriteSeq {
-		return
+		return false
 	}
 	stateWriteSeq = seq
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -168,14 +173,16 @@ func (a *App) writeState(seq uint64, data []byte) {
 			Str(diag.Stage, "mkdir").Str("path", filepath.Base(path)).
 			Dict(diag.ErrField, diag.Err(err)).Msg("建状态目录失败")
 		a.warnStateSave()
-		return
+		return false
 	}
 	if err := writeFileAtomic(path, data); err != nil {
 		diag.L().Warn().Str(diag.Event, diag.EvStateSaveFail).
 			Str(diag.Stage, "write").Str("path", filepath.Base(path)).
 			Dict(diag.ErrField, diag.Err(err)).Msg("写状态失败")
 		a.warnStateSave()
+		return false
 	}
+	return true
 }
 
 // writeFileAtomic 先写临时文件再 rename。
@@ -239,7 +246,11 @@ func (a *App) stateSnapshot() ([]byte, uint64, bool) {
 		a.stateTimer.Stop()
 		a.stateTimer = nil
 	}
-	if !a.stateDirty {
+	// 先取走登录态的 dirty 位再拍 auth 快照：两次之间若有后台写入，dirty
+	// 会重新立起来，下一轮再写一次；反过来先拍后取会把那次写进来的改动
+	// 当成已写而丢掉。
+	authDirty := a.auth.takeDirty()
+	if !a.stateDirty && !authDirty {
 		return nil, 0, false
 	}
 	// **先序列化，成功了才清 dirty。** 原来的顺序是先清后 marshal：
@@ -295,9 +306,13 @@ func (a *App) stateSnapshot() ([]byte, uint64, bool) {
 		DanmuPanelOn:        &panelOn,
 		Danmu:               &danmu,
 		DanmuFilters:        &filters,
+		Auth:                a.auth.snapshot(),
 	}
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
+		if authDirty {
+			a.auth.dirty.Store(true)
+		}
 		diag.L().Warn().Str(diag.Event, diag.EvStateSaveFail).
 			Str(diag.Stage, "marshal").
 			Dict(diag.ErrField, diag.Err(err)).Msg("序列化状态失败，这一轮改动保留待下次再写")
@@ -322,7 +337,11 @@ func (a *App) FlushState() {
 // restore 把落盘的状态盖回新 App 的默认值上；文件不存在或坏掉就保持默认。
 func (a *App) restore() {
 	p, ok := loadState()
+	// 登录态和 UI 状态在同一个文件里；文件不在时也要把旧版按平台分的会话
+	// 文件并进来。
+	a.auth.restore(p.Auth)
 	if !ok {
+		a.restoreLegacyAuth()
 		return
 	}
 	if p.Palette != "" && theme.Find(p.Palette) != nil {
@@ -447,6 +466,55 @@ func (a *App) restore() {
 		if p.Danmu.Colorful != nil {
 			a.setDanmuColorful(*p.Danmu.Colorful)
 		}
+	}
+	a.restoreLegacyAuth()
+}
+
+// restoreLegacyAuth 把旧版按平台分的 <platform>.json 并进 state.json 的
+// auth 表。
+//
+// 只有并进去的那一份真的写进 state.json 之后才删旧文件：写盘失败时旧文件
+// 留在原地、stateDirty 立着，关窗的 FlushState 会再写一次。state.json 里
+// 已有该平台的会话就不动，文件里的那份旧会话不会盖掉它。
+func (a *App) restoreLegacyAuth() {
+	dir := appdir.User()
+	if dir == "" {
+		return
+	}
+	var legacy []string
+	for _, p := range []live.Platform{live.Bilibili, live.Douyu} {
+		path := filepath.Join(dir, string(p)+".json")
+		if _, ok := a.auth.LoadAuthSession(p); ok {
+			// state.json 里已经有这一家：旧文件只是升级前留下的过期副本，
+			// 不再读它，顺手清掉。
+			_ = os.Remove(path)
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var sess live.AuthSession
+		if json.Unmarshal(data, &sess) != nil || sess.Cookies == "" {
+			continue
+		}
+		a.auth.SaveAuthSession(p, sess)
+		legacy = append(legacy, path)
+	}
+	if len(legacy) == 0 {
+		return
+	}
+	a.stateDirty = true
+	data, seq, ok := a.stateSnapshot()
+	if !ok {
+		return
+	}
+	if !a.writeState(seq, data) {
+		a.stateDirty = true
+		return
+	}
+	for _, path := range legacy {
+		_ = os.Remove(path)
 	}
 }
 
