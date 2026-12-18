@@ -650,9 +650,17 @@ func (a *App) watchShow(rects map[string]watch.Rect) {
 			closed++
 			continue
 		}
-		if wasHidden && s.offline {
-			// 墙刚回到屏上：离线格立刻探一次，不用等离开前攒下的退避。
+		if wasHidden && s != a.focus {
+			// 墙刚回到屏上：隐藏期间墙层看门狗停摆（见 watchTick），
+			// 离开前攒下的退避和隐藏的那段时长都不能带回来。离线格
+			// 立刻探一次、失败格立刻重开；首帧预算与缓冲计时从这一刻
+			// 重新起算，不把隐藏的那段算进去。
 			s.retryAt = time.Time{}
+			s.lastPos = 0
+			s.stillSince = time.Time{}
+			if s.player == nil || !s.player.Ready() {
+				s.openedAt = time.Now()
+			}
 		}
 	}
 	if wasHidden || opened > 0 || closed > 0 {
@@ -689,12 +697,11 @@ func (a *App) WatchHidden() {
 }
 
 // WatchShown 是它的反向：窗口回来了，标记清掉。
-// 墙真的重建时会由 watchShow 再清一次，这里只是让"最小化 → 恢复"这段
-// 不留下一个过期的 hiddenSince。
+// hiddenSince 不在这里清：最小化/小窗换下去也是墙看不见，墙回到屏上时
+// 由 watchShow 按 wasHidden 收尾（重置退避与计时）再清掉。
 func (a *App) WatchShown() {
 	a.windowHidden = false
 	a.watch.init()
-	a.watch.hiddenSince = time.Time{}
 }
 
 // watchPark 在真正离开观测墙时停掉墙上的预览。
@@ -1411,6 +1418,13 @@ func (a *App) watchTick(now time.Time) {
 		//
 		// 所以焦点会话在**没有活轮次**时交给墙层看门狗，有轮次时仍然让媒体层。
 		if s == a.focus && a.media.ctx != nil {
+			continue
+		}
+		// 墙看不见（在播放页上 / 最小化）时，墙格的 Video 不在屏上、没人
+		// 请求帧：新开的引擎等不到 Ready，停住的流也不会自己恢复。隐藏
+		// 期间不判首帧超时和断流，也不重开；回到墙上时 watchShow 重新
+		// 起算计时与退避。
+		if !a.watch.hiddenSince.IsZero() && s != a.focus {
 			continue
 		}
 		a.forwardWallMpv(s)
