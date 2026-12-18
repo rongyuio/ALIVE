@@ -29,6 +29,8 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 
 `libmpv-2.dll` 为什么不在这个插件里：mpv 官方不发 Windows 二进制，第三方构建（shinchiro）只发整个 `.7z`，而 `mygo-plugin.json` 只能吃一个文件 + sha256。所以我们取包、验包、抽单文件（`tools/buildkit` 的 `fetch-mpv`），产物是应用资源 `resources/libmpv-2.dll`；运行时只听 `App.Path(PathResources)`。
 
+零拷贝 device 共用（2026-12-18）：`plugins/video/d3d11_windows.go` 的 `acquireDecoderDevice` / `releaseDecoderDevice` 用引用计数管一只进程共用的 D3D11 device，所有 `gpuTarget` 共用它；`decoderDevRenderMu` 串行化这只 device 的 immediate context（各路的 `mpv_render_*`、`renderFree` 与 `readPixels` 的 `CopyResource`）。依据是上游 mpv 0.42 的 D3D11 render 后端收宿主 device 并在其上开多线程保护。实测（RX 9070 XT，1080p，零拷贝）每条引擎空载比各自一只 device 省约 20MB 工作集。升级时上游若做了共享 device，删这份补丁。
+
 升级时：这批文件是本地新增，冲突面在 `ui.NewEngineVideoPlayer` 的签名和 `media.Engine` 接口；签名一变它们会一起编译失败，这就是最好的提醒。视频文档在 `third_party/mygo/docs/ui/video.md`，示例在 `third_party/mygo/examples/video/`；README 原有两处失效链接已改到这两条实际路径。
 
 ## D 组：安装器文案走 LangString

@@ -10,19 +10,21 @@
 // 这条路径让 mpv 直接渲进一块**共享** D3D11 纹理，MyGo 的渲染器用自己
 // 的 device 打开它，零拷贝。
 //
-// 为什么是"各自一个 device"而不是共用一个：mpv 的 render_d3d11.h 写着
-// 「mpv renders with the immediate context of the device ... Other threads
-// must not use the immediate context while an mpv_render_* function runs」。
-// 共用 device 等于共用一个非线程安全的 immediate context，而我们和渲染器
-// 分别在两个线程上画——2026-11-23 实测出来就是整格纯黑。
+// device 是所有零拷贝引擎共用的一只（decoderDevice，见下）：上游 mpv 0.42
+// 的 D3D11 render 后端收宿主给的 device 并给 device 开多线程保护，d3d11va
+// 在它上面解码。共用的是 device，不是 immediate context——render_d3d11.h
+// 写着「mpv_render_* 进行中别的线程不准用 immediate context」，所以所有
+// mpv_render_* / renderFree 与我们的 CopyResource 都走 decoderDevRenderMu
+// 串行化（2026-11-23 没串行化时共用 device 实测整格纯黑）。
 //
-// 所以：插件自己建 device 解码 + 渲染 → 共享纹理（NT handle + keyed
-// mutex）→ 渲染器用它的 device 打开。这正是 MyGo 自己的
+// 帧的去向：mpv 渲进一块共享纹理（NT handle + keyed mutex），MyGo 的渲染器
+// 用**它自己的** device 打开这块纹理。这正是 MyGo 自己的
 // internal/gpu/d3d11/video_test.go 验证过的形态。
 package video
 
 import (
 	"fmt"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -126,13 +128,65 @@ var (
 	}
 )
 
-// newDecoderDevice 建一个用于解码与渲染的 D3D11 device。
+// decoderDevice 是进程里所有零拷贝引擎共用的一只 D3D11 device。
 //
 // 用 MyGo 的 device.NewForVideo：带视频支持位，硬解可用；建不出硬件
 // device 时它会退回 WARP（软件光栅），那时零拷贝没有意义，调用方
 // 应当退回 SW 渲染。
-func newDecoderDevice() (dev, ctx uintptr, software bool, err error) {
-	return device.NewForVideo()
+//
+// 以前每个引擎（gpuTarget）各建一只：实测（2026-12-18，RX 9070 XT，1080p，
+// 零拷贝路径）每条引擎空载要多占约 40MB 工作集，共用后每多一条约 20MB。
+// 上游 mpv 0.42 的 D3D11 render 后端收宿主给的 device，并给 device 开多线程
+// 保护（d3d11va 在它上面解码），共用是受支持的用法。
+//
+// 引用计数：最后一条引用还回来才释放真 device。
+var (
+	decoderDevMu   sync.Mutex
+	decoderDevRefs int
+	decoderDev     uintptr
+	decoderDevCtx  uintptr
+	decoderDevSoft bool
+	decoderDevErr  error
+)
+
+// decoderDevRenderMu 串行化所有用这只 device immediate context 的调用：
+// 各路的 mpv_render_* 之间，以及我们自己的 CopyResource。
+// render_d3d11.h 写明 mpv_render_* 进行中别的线程不准用 immediate context。
+var decoderDevRenderMu sync.Mutex
+
+func acquireDecoderDevice() (dev, ctx uintptr, software bool, err error) {
+	decoderDevMu.Lock()
+	defer decoderDevMu.Unlock()
+	if decoderDevRefs == 0 {
+		decoderDev, decoderDevCtx, decoderDevSoft, decoderDevErr = device.NewForVideo()
+	}
+	if decoderDevErr != nil {
+		return 0, 0, false, decoderDevErr
+	}
+	decoderDevRefs++
+	return decoderDev, decoderDevCtx, decoderDevSoft, nil
+}
+
+func releaseDecoderDevice() {
+	decoderDevMu.Lock()
+	defer decoderDevMu.Unlock()
+	if decoderDevRefs == 0 {
+		return
+	}
+	decoderDevRefs--
+	if decoderDevRefs > 0 {
+		return
+	}
+	if decoderDevCtx != 0 {
+		releaseCom(decoderDevCtx)
+		decoderDevCtx = 0
+	}
+	if decoderDev != 0 {
+		releaseCom(decoderDev)
+		decoderDev = 0
+	}
+	decoderDevSoft = false
+	decoderDevErr = nil
 }
 
 // newSharedTexture 在 dev 上建一块 w×h 的共享纹理，返回纹理、keyed mutex

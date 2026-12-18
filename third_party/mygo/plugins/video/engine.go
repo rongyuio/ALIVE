@@ -535,7 +535,11 @@ func (n *native) close() {
 	routes.Delete(n.renderID)
 	if n.renderer != 0 {
 		n.e.renderWake(n.renderer, 0, 0)
+		// 共用 device 的 immediate context：renderFree 也可能碰它，
+		// 和各路的 render 同一把锁（没共用 device 时这把锁是空的，不影响）。
+		decoderDevRenderMu.Lock()
 		n.e.renderFree(n.renderer)
+		decoderDevRenderMu.Unlock()
 		n.renderer = 0
 	}
 	if n.handle != 0 {
