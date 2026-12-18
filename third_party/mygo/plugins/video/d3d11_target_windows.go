@@ -11,8 +11,9 @@ import (
 	"github.com/egoist/mygo/internal/scene"
 )
 
-// gpuTarget 是零拷贝路径的渲染目标：自己一个 device、一块共享纹理，
-// mpv 往里渲，MyGo 的渲染器用另一个 device 打开它。
+// gpuTarget 是零拷贝路径的渲染目标：一块共享纹理（device 是进程共用的那一只，
+// 见 d3d11_windows.go 的 decoderDevice），mpv 往里渲，MyGo 的渲染器用另一个
+// device 打开它。
 type gpuTarget struct {
 	device, context uintptr
 	renderer        uintptr
@@ -37,15 +38,13 @@ func newGPUTarget(want bool) *gpuTarget {
 	if !want {
 		return nil
 	}
-	dev, ctx, software, err := newDecoderDevice()
-	if err != nil || software {
+	dev, ctx, software, err := acquireDecoderDevice()
+	if err != nil {
+		return nil
+	}
+	if software {
 		// WARP 是 CPU 光栅，零拷贝没有意义。
-		if dev != 0 {
-			releaseCom(dev)
-		}
-		if ctx != 0 {
-			releaseCom(ctx)
-		}
+		releaseDecoderDevice()
 		return nil
 	}
 	return &gpuTarget{device: dev, context: ctx}
@@ -53,6 +52,8 @@ func newGPUTarget(want bool) *gpuTarget {
 
 // createRenderer 用 D3D11 建 mpv 的 render context。
 func (t *gpuTarget) createRenderer(e *engine, handle uintptr) error {
+	decoderDevRenderMu.Lock()
+	defer decoderDevRenderMu.Unlock()
 	init := d3d11InitParams{Device: t.device}
 	api := append([]byte("d3d11"), 0)
 	params := []renderParam{
@@ -103,18 +104,18 @@ func (t *gpuTarget) release() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.freeTexture()
-	if t.context != 0 {
-		releaseCom(t.context)
-		t.context = 0
-	}
 	if t.device != 0 {
-		releaseCom(t.device)
+		// device/context 是进程共用的，只还这一路那份引用。
+		releaseDecoderDevice()
 		t.device = 0
+		t.context = 0
 	}
 }
 
 // render 让 mpv 把当前画面渲进共享纹理，返回这一帧的句柄与标识。
 func (t *gpuTarget) render(e *engine, w, h int) (uintptr, uint64, error) {
+	decoderDevRenderMu.Lock()
+	defer decoderDevRenderMu.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err := t.ensure(w, h); err != nil {
@@ -147,6 +148,8 @@ func (t *gpuTarget) render(e *engine, w, h int) (uintptr, uint64, error) {
 // 读的必须是这一帧的那块纹理：id 对不上说明纹理已经重建，返回 nil，让上层
 // 当作没有像素，而不是把另一帧交出去。
 func (t *gpuTarget) readPixels(id uint64, w, h int, dst []byte) []byte {
+	decoderDevRenderMu.Lock()
+	defer decoderDevRenderMu.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.tex == 0 || t.id != id || t.w != w || t.h != h || w <= 0 || h <= 0 {
