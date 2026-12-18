@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/media"
 	"github.com/egoist/mygo/ui"
 	"github.com/rs/zerolog"
 
@@ -229,5 +230,102 @@ func TestWatchLayoutUsesUniformAspect(t *testing.T) {
 			t.Errorf("第 %d 格比例 %.3f，和第 0 格 %.3f 不同：比例不是统一的",
 				i, got, rects[0].W/rects[0].H)
 		}
+	}
+}
+
+// silentEngine 是一路已经就绪、但还没出图的引擎：Frame 说没有画面。
+// 墙上隐藏的格子就是这样：Video 不在屏上、Tick 不跑，Ready() 一直是假。
+type silentEngine struct{}
+
+func (silentEngine) SetWake(func()) {}
+func (silentEngine) Frame(time.Time) (media.Picture, bool, bool) {
+	return media.Picture{}, false, false
+}
+func (silentEngine) Interval() time.Duration     { return 0 }
+func (silentEngine) State() (media.State, error) { return media.Ready, nil }
+func (silentEngine) Size() (int, int)            { return 0, 0 }
+func (silentEngine) Duration() time.Duration     { return 0 }
+func (silentEngine) Position() time.Duration     { return time.Second }
+func (silentEngine) Play()                       {}
+func (silentEngine) Pause()                      {}
+func (silentEngine) Seek(time.Duration)          {}
+func (silentEngine) SetLoop(bool)                {}
+func (silentEngine) SetRate(float64)             {}
+func (silentEngine) SetVolume(float64)           {}
+func (silentEngine) SetMuted(bool)               {}
+func (silentEngine) Close() error                { return nil }
+
+// 墙看不见时，墙层看门狗不能判死看不见的格子。
+//
+// 在播放页上墙被隐藏，会话按「暂离」语义保留，但墙上的 Video 不在屏上、
+// 不 tick，新开的引擎永远等不到 Ready()。watchTick 照常按首帧预算判死，
+// 健康的流每 20 秒被记一次失败，退避涨到 2 分钟，回墙还要继续等。
+func TestHiddenWallDoesNotJudgeItsTiles(t *testing.T) {
+	a := newApp()
+	room := Streamer{Platform: "p", RoomID: "1", Name: "房"}
+	s := &roomSession{key: "p|1", room: room, playing: true}
+	s.attachPlayer(ui.NewEngineVideoPlayer(silentEngine{}))
+	a.watch.init()
+	a.watch.sessions[s.key] = s
+	now := time.Now()
+	s.openedAt = now.Add(-time.Minute)
+	a.watchHide() // 墙不可见
+
+	a.watchTick(now)
+
+	if s.failures != 0 || s.reconnecting || s.player == nil {
+		t.Fatalf("隐藏的墙格被看门狗判死：failures=%d reconnecting=%v player=%v",
+			s.failures, s.reconnecting, s.player != nil)
+	}
+
+	// 回到屏上，同一格照常受首帧预算约束：这条修复不能把看门狗整个关掉。
+	a.watch.hiddenSince = time.Time{}
+	a.watchTick(now)
+	if s.failures == 0 || !s.reconnecting {
+		t.Fatalf("墙回到屏上后首帧超时没有触发：failures=%d reconnecting=%v",
+			s.failures, s.reconnecting)
+	}
+}
+
+// 墙回到屏上时，隐藏期间攒下的退避和计时都要重新起算。
+func TestWallShowClearsHiddenTimers(t *testing.T) {
+	a := newApp()
+	room := Streamer{Platform: "p", RoomID: "1", Name: "房"}
+	a.setWatchRooms([]Streamer{room})
+	s := &roomSession{key: "p|1", room: room, playing: true}
+	s.attachPlayer(ui.NewEngineVideoPlayer(silentEngine{}))
+	a.watch.init()
+	a.watch.sessions[s.key] = s
+	hiddenAt := time.Now().Add(-time.Minute)
+	a.watch.hiddenSince = hiddenAt
+	s.openedAt = hiddenAt
+	s.stillSince = hiddenAt
+	s.lastPos = time.Hour
+	s.retryAt = time.Now().Add(time.Minute)
+
+	a.watchShow(map[string]watch.Rect{s.key: {}})
+
+	if !s.retryAt.IsZero() {
+		t.Errorf("回墙后还留着隐藏期间攒下的退避：%v", time.Until(s.retryAt))
+	}
+	if !s.stillSince.IsZero() || s.lastPos != 0 {
+		t.Errorf("回墙后缓冲计时没清零：stillSince=%v lastPos=%v", s.stillSince, s.lastPos)
+	}
+	if d := time.Since(s.openedAt); d > time.Second {
+		t.Errorf("回墙后首帧预算还从隐藏前算起：openedAt 在 %v 前", d)
+	}
+	if !a.watch.hiddenSince.IsZero() {
+		t.Error("watchShow 没有清掉 hiddenSince")
+	}
+}
+
+// 最小化再恢复也是「隐藏 → 可见」：hiddenSince 要留给 watchShow 消费，
+// WatchShown 不能先把它清掉，否则回墙时认不出墙离开过。
+func TestWatchShownLeavesHiddenForWatchShow(t *testing.T) {
+	a := newApp()
+	a.WatchHidden()
+	a.WatchShown()
+	if a.watch.hiddenSince.IsZero() {
+		t.Fatal("WatchShown 提前清掉了 hiddenSince：watchShow 认不出隐藏过")
 	}
 }
