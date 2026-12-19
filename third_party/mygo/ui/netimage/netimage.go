@@ -214,9 +214,9 @@ const (
 	diskLimit = 256 << 20
 	// workers download at a time.
 	workers = 6
-	// abandoned is how long after its last showing a picture still waiting
-	// is given up: a fling went past it.
-	abandoned = 2 * time.Second
+	// preloadWorkers bounds how much of that budget a preload may take, so a
+	// list's pictures never wait behind pictures only being warmed for later.
+	preloadWorkers = 2
 	// onScreen is how long after its last showing a picture may still show.
 	onScreen = 2 * time.Second
 	// maxBytes and maxPixels bound what one picture may ask of the phone.
@@ -249,8 +249,9 @@ type entry struct {
 	// fresh says the disk's copy showed at once, not after a wait: no fade.
 	fresh bool
 	// preload goes to disk alone, and isn't given up; forgotten was let go of as
-	// it downloads, and keeps nothing.
-	preload, forgotten bool
+	// it downloads, and keeps nothing. detached says the views that asked for it
+	// went before a worker took it.
+	preload, forgotten, detached bool
 	// waiters are the views waiting for it.
 	waiters []*waiter
 }
@@ -258,14 +259,19 @@ type entry struct {
 type cache struct {
 	mu      sync.Mutex
 	entries map[key]*entry
-	queue   []*entry
-	running int
-	held    int64
-	client  *http.Client
-	dir     string
-	pruned  bool
-	once    sync.Once
-	now     func() time.Time
+	// queue holds loads in the order asked for: a list makes its rows from the
+	// top down, so FIFO is the order its pictures should come in. preloads
+	// wait until no load waits, and take at most preloadWorkers workers.
+	queue      []*entry
+	preloads   []*entry
+	running    int
+	preloading int
+	held       int64
+	client     *http.Client
+	dir        string
+	pruned     bool
+	once       sync.Once
+	now        func() time.Time
 	// disk is held while files are put where they're read, and while what's
 	// forgotten is removed: before mu, and not by what the views wait for.
 	disk sync.Mutex
@@ -304,8 +310,11 @@ func (m *cache) request(url string, side int, w *waiter) (ui.ImageSource, time.D
 		}
 		return e.src, age, nil
 	}
-	if w != nil && !slices.Contains(e.waiters, w) {
-		e.waiters = append(e.waiters, w)
+	if w != nil {
+		if !slices.Contains(e.waiters, w) {
+			e.waiters = append(e.waiters, w)
+		}
+		e.detached = false
 	}
 	if !e.loading && (e.err == nil || now.Sub(e.failed) >= retryAfter) {
 		e.loading = true
@@ -336,6 +345,9 @@ func (m *cache) leave(url string, side int, w *waiter) {
 		if i := slices.Index(e.waiters, w); i >= 0 {
 			e.waiters = slices.Delete(e.waiters, i, i+1)
 		}
+		if len(e.waiters) == 0 && !e.preload {
+			e.detached = true
+		}
 	}
 }
 
@@ -349,30 +361,50 @@ func (m *cache) preload(url string) {
 	}
 	e := &entry{key: k, preload: true, loading: true, used: m.now()}
 	m.entries[k] = e
-	m.queue = append(m.queue, e)
+	m.preloads = append(m.preloads, e)
 	m.startLocked()
 }
 
-// startLocked gives workers what waits, the last asked for first: what's on
-// screen now. What no view waits for any more, and wasn't asked for a while,
-// is gone by its turn, and leaves.
+// startLocked gives workers what waits, the first asked for first: a list
+// makes its rows from the top down, so its pictures come in that order. What
+// no view waits for any more is gone by its turn, and leaves. Preloads wait
+// until no load waits, and take at most preloadWorkers workers.
 func (m *cache) startLocked() {
 	var told []*waiter
-	for m.running < workers && len(m.queue) > 0 {
-		e := m.queue[len(m.queue)-1]
-		m.queue = m.queue[:len(m.queue)-1]
+	for m.running < workers {
+		e := m.nextLoadLocked()
+		for e != nil {
+			if e.forgotten {
+				told = append(told, e.waiters...)
+				e.waiters = nil
+				e = m.nextLoadLocked()
+				continue
+			}
+			if e.detached && len(e.waiters) == 0 {
+				e.loading = false
+				if m.entries[e.key] == e {
+					delete(m.entries, e.key)
+				}
+				e = m.nextLoadLocked()
+				continue
+			}
+			break
+		}
+		if e == nil {
+			break
+		}
+		m.running++
+		go m.bring(e)
+	}
+	for m.running < workers && m.preloading < preloadWorkers {
+		e := m.nextPreloadLocked()
+		if e == nil {
+			break
+		}
 		if e.forgotten {
-			told = append(told, e.waiters...)
-			e.waiters = nil
 			continue
 		}
-		if !e.preload && len(e.waiters) == 0 && m.now().Sub(e.used) > abandoned {
-			e.loading = false
-			told = append(told, e.waiters...)
-			e.waiters = nil
-			delete(m.entries, e.key)
-			continue
-		}
+		m.preloading++
 		m.running++
 		go m.bring(e)
 	}
@@ -392,6 +424,26 @@ func (m *cache) startLocked() {
 			}
 		}()
 	}
+}
+
+// nextLoadLocked takes the first load waiting.
+func (m *cache) nextLoadLocked() *entry {
+	if len(m.queue) == 0 {
+		return nil
+	}
+	e := m.queue[0]
+	m.queue = m.queue[1:]
+	return e
+}
+
+// nextPreloadLocked takes the first preload waiting.
+func (m *cache) nextPreloadLocked() *entry {
+	if len(m.preloads) == 0 {
+		return nil
+	}
+	e := m.preloads[0]
+	m.preloads = m.preloads[1:]
+	return e
 }
 
 func (m *cache) bring(e *entry) {
@@ -440,6 +492,9 @@ func (m *cache) bring(e *entry) {
 	}
 	waiters := e.waiters
 	e.waiters = nil
+	if e.preload {
+		m.preloading--
+	}
 	m.running--
 	m.startLocked()
 	m.mu.Unlock()

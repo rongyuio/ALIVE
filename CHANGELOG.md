@@ -5,6 +5,20 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [doc/conventions/release.md](doc/conventions/release.md)。
 
+## 0.3.1
+
+### 修复
+
+**切换平台和分区时，直播间封面按视口从上到下加载。** 以前图片等待队列后进先出，列表从顶部往下建卡片，最底下的 overscan 行先开始下载，看起来像封面从下往上冒；平台预取还可能和可见封面抢 worker。现在普通取图按请求顺序处理，视口外的图片只做低优先级预取。
+
+### 安装
+
+下载 `alive-setup-0.3.1-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.3.0
 
 ### 变化

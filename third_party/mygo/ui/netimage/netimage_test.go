@@ -339,8 +339,8 @@ func TestEvicts(t *testing.T) {
 	}
 }
 
-// The last asked for goes first, and what a fling left behind not at all.
-func TestLastFirst(t *testing.T) {
+// The first asked for goes first, and what a fling left behind not at all.
+func TestFirstAskedFirst(t *testing.T) {
 	data := picture(t, 8, 8)
 	turn := make(chan struct{}, workers+3)
 	arrived := make(chan string, workers+3)
@@ -350,19 +350,20 @@ func TestLastFirst(t *testing.T) {
 		w.Write(data)
 	}))
 	defer s.Close()
-	m, clock := testCache(t)
+	m, _ := testCache(t)
 	for i := range workers {
 		m.request(fmt.Sprintf("%s/b%d", s.URL, i), 100, nil)
 	}
 	for range workers {
 		wait.For(t, "the workers to be busy", arrived)
 	}
-	m.request(s.URL+"/gone", 100, nil)
-	*clock = clock.Add(abandoned + time.Second)
+	gone := &waiter{}
+	m.request(s.URL+"/gone", 100, gone)
+	m.leave(s.URL+"/gone", 100, gone)
 	m.request(s.URL+"/older", 100, nil)
 	m.request(s.URL+"/newest", 100, nil)
 	// One worker at a time frees up, each taking the next.
-	for _, want := range []string{"/newest", "/older"} {
+	for _, want := range []string{"/older", "/newest"} {
 		turn <- struct{}{}
 		if got := wait.For(t, "a download", arrived); got != want {
 			t.Errorf("downloading %s, want %s", got, want)
@@ -377,13 +378,74 @@ func TestLastFirst(t *testing.T) {
 	}
 }
 
+// A list's rows are made from the top down, so their pictures must be asked
+// for in that same order: the first row first, not the last row first.
+func TestImageListFirstAskedFirst(t *testing.T) {
+	data := picture(t, 8, 8)
+	arrived := make(chan string, 64)
+	turn := make(chan struct{}, 64)
+	var once sync.Once
+	release := func() {
+		once.Do(func() { close(turn) })
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- r.URL.Path
+		<-turn
+		w.Write(data)
+	}))
+	defer func() {
+		release()
+		s.Close()
+	}()
+	m, _ := testCache(t)
+	was := shared
+	shared = m
+	defer func() { shared = was }()
+	rows := make([]int, 12)
+	for i := range rows {
+		rows[i] = i
+	}
+	tt := ui.NewTester(func() {
+		ui.List(rows, func(i int) int { return i }, func(row int, _ ui.ListRow) {
+			ui.Row().Style(style.Gap(2)).Children(func() {
+				for col := range 4 {
+					Image(fmt.Sprintf("%s/%02d-%02d", s.URL, row, col)).
+						Style(style.Width(30), style.Height(30))
+				}
+			})
+		}).RowHeight(32).Style(style.Width(200), style.Height(100))
+	}, 200, 100)
+	tt.Frame()
+	wait.Until(t, "six pictures to wait for a worker", func() bool { return len(arrived) >= 6 })
+	// The first workers take the first six requests together; their arrival
+	// order is up to the network. What matters is which requests come next.
+	for range 6 {
+		<-arrived
+	}
+	var got []string
+	for range 10 {
+		turn <- struct{}{}
+		got = append(got, <-arrived)
+	}
+	want := []string{
+		"/01-02", "/01-03",
+		"/02-00", "/02-01", "/02-02", "/02-03",
+		"/03-00", "/03-01", "/03-02", "/03-03",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("next pictures asked for %v, want %v", got, want)
+		}
+	}
+}
+
 // idle waits for the workers to finish.
 func idle(t *testing.T, m *cache) {
 	t.Helper()
 	wait.Until(t, "the workers to finish", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return m.running == 0
+		return m.running == 0 && m.preloading == 0
 	})
 }
 
