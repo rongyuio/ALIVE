@@ -77,6 +77,14 @@ v1.0.0-beta.14 的上游仍然没有这条，保留。
 再弹回来。回归测试 `ui/transition_clock_test.go` 的 `TestWidthTransitionUsesFrameTime` 把
 `host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.14 的上游仍然用 `e.clock()`，保留。
 
+## I 组：netimage 按请求顺序取图
+
+`ui/netimage` 上游的等待队列是后进先出：`startLocked` 每次取 `queue` 的最后一个，注释把它解释成“what's on screen now”。列表一次从顶部往下建一整批卡片时，最后请求的是最底下的 overscan 行，于是封面从下往上加载。浏览器处理同级图片是按发现顺序取的，列表的发现顺序就是从上到下。
+
+本地把普通取图队列改成先进先出，预取单独排队，最多占 `preloadWorkers` 个 worker；已经离开视口的请求在轮到时直接丢弃，不再等固定宽限期。回归测试是 `ui/netimage/netimage_test.go` 的 `TestImageListFirstAskedFirst` 和 `TestFirstAskedFirst`。
+
+升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。
+
 ## 上游 v1.0.0-beta.13 → v1.0.0-beta.14 的变化
 
 这一版对本仓库用到的面，主要是新增能力与几处语义收紧；没有删除 ALIVE 用到的导出接口
