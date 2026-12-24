@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/media"
 	"github.com/egoist/mygo/ui"
 	"github.com/rs/zerolog"
 
@@ -238,22 +237,22 @@ func TestWatchLayoutUsesUniformAspect(t *testing.T) {
 type silentEngine struct{}
 
 func (silentEngine) SetWake(func()) {}
-func (silentEngine) Frame(time.Time) (media.Picture, bool, bool) {
-	return media.Picture{}, false, false
+func (silentEngine) Frame(time.Time) (ui.VideoPicture, bool, bool) {
+	return ui.VideoPicture{}, false, false
 }
-func (silentEngine) Interval() time.Duration     { return 0 }
-func (silentEngine) State() (media.State, error) { return media.Ready, nil }
-func (silentEngine) Size() (int, int)            { return 0, 0 }
-func (silentEngine) Duration() time.Duration     { return 0 }
-func (silentEngine) Position() time.Duration     { return time.Second }
-func (silentEngine) Play()                       {}
-func (silentEngine) Pause()                      {}
-func (silentEngine) Seek(time.Duration)          {}
-func (silentEngine) SetLoop(bool)                {}
-func (silentEngine) SetRate(float64)             {}
-func (silentEngine) SetVolume(float64)           {}
-func (silentEngine) SetMuted(bool)               {}
-func (silentEngine) Close() error                { return nil }
+func (silentEngine) Interval() time.Duration       { return 0 }
+func (silentEngine) State() (ui.VideoState, error) { return ui.VideoReady, nil }
+func (silentEngine) Size() (int, int)              { return 0, 0 }
+func (silentEngine) Duration() time.Duration       { return 0 }
+func (silentEngine) Position() time.Duration       { return time.Second }
+func (silentEngine) Play()                         {}
+func (silentEngine) Pause()                        {}
+func (silentEngine) Seek(time.Duration)            {}
+func (silentEngine) SetLoop(bool)                  {}
+func (silentEngine) SetRate(float64)               {}
+func (silentEngine) SetVolume(float64)             {}
+func (silentEngine) SetMuted(bool)                 {}
+func (silentEngine) Close() error                  { return nil }
 
 // 墙看不见时，墙层看门狗不能判死看不见的格子。
 //

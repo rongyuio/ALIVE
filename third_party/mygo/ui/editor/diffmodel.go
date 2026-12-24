@@ -1005,6 +1005,11 @@ func (d *diffModel) hunkEdit(h diff.Hunk, old, nw rope.Text) Edit {
 			return Edit{Start: nw.LineEnd(h.B0 - 1), End: nw.Len()}
 		}
 		return Edit{Start: 0, End: nw.Len()}
+	case nw.Len() == 0:
+		// The target is empty, so the whole source goes in as it is: a
+		// source ending with a newline has an empty last line that
+		// pairLastLines omits from the hunk.
+		return Edit{Start: 0, End: 0, Text: old.String()}
 	case h.B0 < n:
 		at := nw.LineStart(h.B0)
 		return Edit{Start: at, End: at, Text: text + "\n"}

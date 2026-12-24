@@ -73,6 +73,58 @@ Offsets count bytes of UTF-8, and a `Pos` is a 0-based line and byte column:
 read the text. `Set` replaces the text as an undoable edit, and `Reset`
 replaces it without history.
 
+Typing in a row is one step of undo, until the caret moves or a pause of
+300 ms; `EndGroup` ends the step where the app ends a burst of typing
+itself, as when it saves. `EditJoined` makes edits part of the step the
+last edit went into, which undo takes back with it, as a closing tag
+renamed with the opening one typed in; once undo, redo, `EndGroup`,
+`Reset` or a caret moved by the user has closed that step, they make one
+of their own. A save that writes a `Snapshot` while typing goes on passes
+it to `MarkSavedAt`, so that the text typed since leaves the buffer
+modified:
+
+```go
+s := buf.Snapshot()
+go func() {
+	if err := save(s); err == nil {
+		win.Update(func() { buf.MarkSavedAt(s) })
+	}
+}()
+```
+
+`OnEdit` tells a function of each version of the text, in order, as a
+language server kept in step needs: the text before and after it, and the
+ranges it replaced, whatever made it (an editor, undo, `Reset` or
+`EditRemote`). It is told after the edit, one call at a time, by the
+goroutine that made it, an editor's once the command or the typing that
+made it is done, before the edit's method returns. When another goroutine
+is telling the buffer's functions already, that one tells it as soon as
+it is made: before or after the edit's method returns, and between two
+edits of an editor's command. It may edit the buffer, which it hears of
+once it returns:
+
+```go
+off := buf.OnEdit(func(old, new editor.Snapshot, changes []editor.Change) {
+	server.DidChange(new.Version(), changes, new)
+})
+defer off()
+```
+
+Each step of undo has a name for an Edit menu's "Undo Typing", as
+NSUndoManager's action names: `UndoName` and `RedoName` return it, and ""
+for a step without one. The editor names the steps it makes in the
+window's language (Typing, Paste, Cut, Move Lines, Indent, Replace,
+Completion, …). An app names its own with `NameStep`, in `Transact` or
+after an `Edit`:
+
+```go
+buf.Transact(func() {
+	buf.NameStep("Rename Symbol")
+	buf.Edit(edits...)
+})
+undo.SetLabel("Undo " + buf.UndoName())
+```
+
 `EditRemote` applies edits made elsewhere (such as from another device or a
 merge) outside the undo history. Undo and redo keep working on the buffer's
 own steps on top of those edits:
@@ -207,10 +259,19 @@ st.OnInput = func(ev editor.InputEvent) bool {
   after a line's first start: as far in as the line (`WrapIndentSame`, the
   default), at the left edge (`WrapIndentNone`), or a level deeper
   (`WrapIndentDeeper`).
+- `TextAlign` places the rows of lines in that width: `style.Start` (the
+  default), `style.Center` or `style.End`, as a word processor aligns
+  paragraphs; `style.SpaceBetween` justifies them, widening the spaces
+  between the words of each row of a wrapped line but its last, and not of
+  a row with right-to-left text. The spaces a row ends with do not count, a row wider than the room stays at the
+  start, and indent guides show only at the start.
 - `LineNumbers` (`LineNumbersOn`, `LineNumbersRelative`, `LineNumbersOff`),
   `GutterDigits` (3 when zero), `GutterPadding` (the space between the
   gutter and the text: 4 DIPs with a gutter and 8 without when zero, none
-  when negative), `GutterMarks`, and `OnGutterClick`.
+  when negative), `GutterMarks`, and `OnGutterClick`. A `GutterMark` is a
+  dot in its `Color`, or with `Icon` set to `GutterError`, `GutterWarning`
+  or `GutterInfo` that icon, for which the gutter widens; its `Tooltip`
+  shows as an element's tooltip does while the pointer rests on the mark.
 - In `View`, `Theme.ActiveLineGutter` fills the gutter on lines with a caret,
   including wrapped rows. `DiffView` uses its diff gutter styling even when
   `DiffState.Editable` is enabled. `Theme.GutterBorder` draws a separator
@@ -259,6 +320,9 @@ st.OnInput = func(ev editor.InputEvent) bool {
   keeping its thumb and the marks of changes, matches, and diagnostics.
 - `Font` (`editor.Font`) and `LineHeight` (13 DIP monospace, 1.5× by default).
 - `CursorShape` (`CursorBar`, `CursorBlock`, `CursorUnderline`, `CursorNone`).
+- `SmoothCaret` glides focused carets to nearby positions reached with the
+  keys. Edits, selection drags, scrolling jumps, and reduced motion place
+  the caret immediately.
 - `DiffBase` (`*editor.Buffer`) shows added/changed/deleted markers in the
   gutter (Cmd+F8 next change, Cmd+Alt+Z revert change).
 - `ChangeColumn` keeps room for those markers while `DiffBase` is not set, so

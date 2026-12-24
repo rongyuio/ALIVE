@@ -5,7 +5,6 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/internal/l10n"
-	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -46,6 +45,7 @@ func DiffView(d *DiffState) ui.Element {
 		d.eds[i].beforeParts = nil
 	}
 	d.findMirrored = false
+	d.pointerIn = false
 	opts := func(i int) func() options {
 		return func() options {
 			o := d.sideOptions(i == 0)
@@ -137,6 +137,17 @@ func DiffView(d *DiffState) ui.Element {
 		}
 		return d.eds[1].onScroll(dx, dy)
 	})
+	// Hover anywhere over the viewer (either side, the divider, a separator
+	// or a bar) keeps its shared scroll bars visible.
+	root.OnHover(func(in bool) {
+		if d.mounts != mount || d.pointerIn == in {
+			return
+		}
+		d.pointerIn = in
+		for i := range d.eds {
+			d.eds[i].update()
+		}
+	})
 	ui.OnCleanup(func() {
 		if d.mounts != mount {
 			return
@@ -145,6 +156,7 @@ func DiffView(d *DiffState) ui.Element {
 			d.unwatch()
 			d.unwatch = nil
 		}
+		d.pointerIn = false
 		d.c, d.root = nil, ui.Element{}
 		// The parts' owners go with the one they were made under.
 		d.elems, d.owner = nil, nil
@@ -208,6 +220,9 @@ func (p *diffPlacer) Place(w, h float32) {
 	d.shareWidth()
 	ws := d.split.widths(w)
 	gap := d.split.gapW()
+	d.placingSizes = [2][2]float32{{ws[0], h}, {ws[1], h}}
+	d.placingBoth = true
+	defer func() { d.placingBoth = false }()
 	d.sideEls[0].Place(0, 0, ws[0], h)
 	// The line in the middle of the gap, over the bridge of connectors.
 	d.bridge.Place(ws[0], 0, gap, h)
@@ -245,17 +260,22 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		}
 		return
 	}
-	size := func(e *editor) (float32, float32) {
+	size := func(i int, e *editor) (float32, float32) {
 		if e == ed {
 			return w, h
+		}
+		if d.placingBoth {
+			return d.placingSizes[i][0], d.placingSizes[i][1]
 		}
 		return e.r.W, e.r.H
 	}
 	for i := range d.eds {
 		if e := &d.eds[i]; e != ed && e.c != nil && e.r.W > 0 {
-			e.sync()
-			ew, eh := size(e)
-			e.layout(ew, eh, scale)
+			ew, eh := size(i, e)
+			if ew > 0 {
+				e.sync()
+				e.layout(ew, eh, scale)
+			}
 		}
 	}
 	if d.Wrap && (d.eds[0].view.wrapWidth != d.eds[1].view.wrapWidth || d.model.ignoreWhitespace) {
@@ -264,11 +284,16 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		}
 	}
 	before := d.blocksV
+	hideBefore := [2]int{d.sides[0].hideV, d.sides[1].hideV}
 	d.prepare()
-	for i := range d.eds {
-		if e := &d.eds[i]; e.c != nil && (e == ed || e.r.W > 0) {
-			ew, eh := size(e)
-			e.layout(ew, eh, scale)
+	if d.blocksV != before || hideBefore != [2]int{d.sides[0].hideV, d.sides[1].hideV} {
+		for i := range d.eds {
+			if e := &d.eds[i]; e.c != nil && (e == ed || e.r.W > 0) {
+				ew, eh := size(i, e)
+				if e == ed || ew > 0 {
+					e.layout(ew, eh, scale)
+				}
+			}
 		}
 	}
 	if !d.FitContent {
@@ -430,7 +455,8 @@ func (d *DiffState) mountGrip() ui.Element {
 			return style.Of(style.Position(style.Absolute), style.Left((dividerGrip-1)/2), style.Top(0), style.Bottom(0), style.Width(1), style.Background(bg))
 		}))
 	})
-	return grip.OnPointer(func(ev ui.PointerEvent) {
+	// A finger drags it across, not what drags that way around it.
+	return grip.DragAxis(style.Horizontal).OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
 			grab = ev.Window.X
@@ -576,7 +602,7 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 			s.Lines, s.First, s.Last, s.a = b.to-b.from, g.before, g.after, g.a
 			key = fmt.Sprint("separator ", g.a, " ", s.Lines, " ", s.First, s.Last)
 		case blockHeader:
-			s.Header, _ = b.id.(string)
+			s.Header = b.id
 			// Made again as the line between the sides moves, which cuts
 			// its text.
 			key = fmt.Sprint("header ", b.hunk, " ", s.Header, " ", s.oldWidth)
@@ -608,7 +634,7 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 				}
 				e.Role(ui.RoleGroup).Label(tx.UnmodifiedLines(s.Lines))
 				if desc != "" {
-					e.Access(func(n *platform.AccessNode) { n.Description = desc })
+					e.Description(desc)
 				}
 			default:
 				e.Role(ui.RoleGroup).Label(s.Header)

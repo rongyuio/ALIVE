@@ -5,6 +5,22 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [doc/conventions/release.md](doc/conventions/release.md)。
 
+## 0.3.2
+
+### 修复
+
+**界面框架升到 MyGo 1.0.0-beta.15。** 这一版框架修了列表与滚动的边界、输入法在失焦时的提交、窗口从最小化恢复后的位置，以及封面缓存过期与并发清理的几处竞态；Windows 上的触摸指针、剪贴板快捷键和 GPU 绘制也一并对齐。ALIVE 的播放引擎接到 1.0 的公开引擎接口上，直播首帧、暂停、音量、截图的行为不变。
+
+升级不用重新登录，也不会重建配置。
+
+### 安装
+
+下载 `alive-setup-0.3.2-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.3.1
 
 ### 修复

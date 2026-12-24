@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/media"
 	"github.com/egoist/mygo/plugins/video"
-	"github.com/egoist/mygo/scene"
+	"github.com/egoist/mygo/ui"
+	uivideo "github.com/egoist/mygo/ui/video"
 
 	"alive/internal/diag"
 )
@@ -139,7 +139,7 @@ type Options struct {
 	MPVLog string
 }
 
-// Engine 是一路直播的播放引擎，实现 media.Engine。
+// Engine 是一路直播的播放引擎，实现 ui.VideoEngine。
 type Engine struct {
 	p    player
 	done chan struct{}
@@ -155,6 +155,12 @@ type Engine struct {
 	mu     sync.Mutex
 	serial uint64
 	frames uint64
+	// shared/tex 缓存交给渲染器的共享纹理：同一枚纹理只 ShareTexture 一次，
+	// 纹理的 id 才跨帧不变，渲染器按 id 只打开一次。句柄和 id 任一变了才换。
+	sharedMu     sync.Mutex
+	sharedHandle uintptr
+	sharedID     uint64
+	sharedTex    *uivideo.SharedTexture
 	// calls 是 Frame 被调用的次数。和 frames（真正产出了新画面的次数）一起
 	// 用，才能分清「视图根本没在取帧」和「取了帧但解码器没给新画面」——
 	// 直播画面停住时这两种完全不同，不能靠猜。
@@ -510,17 +516,17 @@ func (e *Engine) SetWake(wake func()) {
 // changed 表示这是新的一帧（mpv 的渲染序号变了）。ok 为 false 表示还没有画面，
 // 或者画面已经到了但音频还没起步（见 audioGate）：后者让加载态多压一会儿，
 // 换来「画面出现时声音同时出现」。
-// 返回的 NV12 平面指向 mpv 引擎内部轮换的缓冲，三帧之后才会被覆写。
-func (e *Engine) Frame(t time.Time) (media.Picture, bool, bool) {
+// 返回的画面指向 mpv 引擎内部轮换的缓冲，三帧之后才会被覆写。
+func (e *Engine) Frame(t time.Time) (ui.VideoPicture, bool, bool) {
 	e.mu.Lock()
 	e.calls++
 	e.mu.Unlock()
 	f, serial := e.p.Frame()
 	if f == nil {
-		return media.Picture{}, false, false
+		return ui.VideoPicture{}, false, false
 	}
 	if !e.allowFrame() {
-		return media.Picture{}, false, false
+		return ui.VideoPicture{}, false, false
 	}
 	e.mu.Lock()
 	changed := serial != e.serial
@@ -538,41 +544,40 @@ func (e *Engine) Frame(t time.Time) (media.Picture, bool, bool) {
 	// 回读只在有人真要像素时发生（截图、CPU 光栅化），不在渲染热路径上；
 	// 拿不到就返回空，让截图显示底色，而不是拿错帧。
 	if f.Shared != 0 {
-		surface := &scene.Surface{
-			Format:   scene.SurfaceBGRA,
-			Native:   f.Shared,
-			NativeID: f.SharedID,
-		}
 		readback := f.ReadBack
-		return media.Picture{
-			Surface: surface,
-			W:       w,
-			H:       h,
-			RGBA: func(dst []byte) []byte {
-				if readback == nil {
-					return dst[:0]
-				}
-				if pix := readback(dst); pix != nil {
-					return pix
-				}
+		return uivideo.PictureD3D11(e.sharedTexture(f.Shared, f.SharedID), w, h, func(dst []byte) []byte {
+			if readback == nil {
 				return dst[:0]
-			},
-		}, changed, true
+			}
+			if pix := readback(dst); pix != nil {
+				return pix
+			}
+			return dst[:0]
+		}), changed, true
 	}
 	// mpv 的软件渲染只吐 RGB（render.h 里只认 "bgr0"/"rgb0"/"rgb24" 这类
 	// 单平面 RGB），所以这里是 BGRA 单平面，不是 NV12。
-	surface := &scene.Surface{
-		Format: scene.SurfaceBGRA,
-		Planes: [2]scene.Plane{
-			{Pix: f.Luma, Stride: f.Stride},
-		},
+	//
+	// bgr0 的第四个字节 mpv 不保证是什么（文档写着 uninitialized garbage），
+	// 而 1.0 的 BGRA 帧按预乘 alpha 上屏：alpha 为 0 就是整块透明。上屏的
+	// 着色器不看 alpha，但 CPU 光栅器（截图、Tester）看——所以这里把 alpha
+	// 一律写成不透明。只有 mpv 软件渲染这条路走得到，一行四字节，不是热路径。
+	for i := 3; i < len(f.Luma); i += 4 {
+		f.Luma[i] = 255
 	}
-	return media.Picture{
-		Surface: surface,
-		W:       w,
-		H:       h,
-		RGBA:    func(dst []byte) []byte { return rgbaOpaque(dst, f) },
-	}, changed, true
+	return uivideo.PictureBGRA(f.Luma, f.Stride, w, h), changed, true
+}
+
+// sharedTexture 把共享纹理的句柄换成 ui/video 的 SharedTexture，同一枚纹理
+// 复用一枚，纹理 id 才跨帧稳定。句柄号可能被系统复用，所以 id 一起对。
+func (e *Engine) sharedTexture(handle uintptr, id uint64) *uivideo.SharedTexture {
+	e.sharedMu.Lock()
+	defer e.sharedMu.Unlock()
+	if e.sharedTex == nil || e.sharedHandle != handle || e.sharedID != id {
+		e.sharedTex = uivideo.ShareTexture(handle)
+		e.sharedHandle, e.sharedID = handle, id
+	}
+	return e.sharedTex
 }
 
 // Interval 是呈现端的取帧节拍。
@@ -586,23 +591,23 @@ func (e *Engine) allowFrame() bool {
 }
 
 // State 报告加载与播放状态。
-func (e *Engine) State() (media.State, error) {
+func (e *Engine) State() (ui.VideoState, error) {
 	s := e.p.State()
 	switch s.Phase {
 	case video.Closed, video.Ended:
-		return media.Ended, nil
+		return ui.VideoEnded, nil
 	case video.Failed:
 		if s.Err != nil {
-			return media.Failed, s.Err
+			return ui.VideoFailed, s.Err
 		}
-		return media.Failed, errors.New("playback: 播放失败")
+		return ui.VideoFailed, errors.New("playback: 播放失败")
 	case video.Idle, video.Loading:
-		return media.Loading, nil
+		return ui.VideoLoading, nil
 	}
 	if s.Buffering {
-		return media.Buffering, nil
+		return ui.VideoBuffering, nil
 	}
-	return media.Ready, nil
+	return ui.VideoReady, nil
 }
 
 // Size 是当前画面的尺寸，还没有画面时返回 0,0。
@@ -654,7 +659,7 @@ func (e *Engine) SetVolume(v float64) {
 	_ = e.p.SetVolume(v * 100)
 }
 
-// SetMuted 静音或取消静音。mygo 的 media.Engine 接口要求这个方法，但应用层
+// SetMuted 静音或取消静音。mygo 的 ui.VideoEngine 接口要求这个方法，但应用层
 // 不该用它：mpv 的 mute 和 volume 是两个独立开关，之后把音量从 0 调回来并
 // 不会解除 mute——观测墙激活时只走 SetVolume，于是切过去仍然没声音。要静音
 // 一律把音量置 0，见 Options.StartSilent。
@@ -719,26 +724,3 @@ func (e *Engine) Close() error {
 
 // Done 在这一路彻底停下后关闭。
 func (e *Engine) Done() <-chan struct{} { return e.done }
-
-// rgbaOpaque 把 bgr0 的一帧转成 premultiplied RGBA，alpha 一律填 255。
-//
-// 为什么不直接用 Surface.RGBA：mpv 的软件渲染在 "bgr0" 里输出的第四个字节是
-// 不确定值（文档原话是那个 0 字节「contains uninitialized garbage」），实测为 0。
-// 真实窗口走 GPU 采样，着色器不看 alpha，所以看着正常；而软件光栅化（截图验收、
-// 没有 GPU 时的 CPU 渲染器）按预乘 alpha 混合，alpha 为 0 等于整块全透明——
-// 播放区就成了纯黑。这一趟只在 CPU 路径走，每帧几毫秒，可以接受。
-func rgbaOpaque(dst []byte, f *video.Frame) []byte {
-	need := 4 * f.W * f.H
-	if cap(dst) < need {
-		dst = make([]byte, need)
-	}
-	dst = dst[:need]
-	for y := 0; y < f.H; y++ {
-		src := f.Luma[y*f.Stride:][:4*f.W]
-		out := dst[4*f.W*y:][:4*f.W]
-		for x := 0; x < 4*f.W; x += 4 {
-			out[x], out[x+1], out[x+2], out[x+3] = src[x+2], src[x+1], src[x], 255
-		}
-	}
-	return dst
-}
