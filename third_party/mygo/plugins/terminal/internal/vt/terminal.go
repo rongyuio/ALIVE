@@ -128,6 +128,7 @@ const (
 	optColorCursor         = 13
 	optColorPalette        = 14
 	optKittyImageLimit     = 15
+	optSelection           = 21
 	optDefaultCursorStyle  = 22
 	optDefaultCursorBlink  = 23
 	optPwdChanged          = 25
@@ -151,6 +152,7 @@ const (
 	dataMouseTracking  = 11
 	dataTitle          = 12
 	dataPwd            = 13
+	dataSelection      = 31
 	dataColorFg        = 18 // then the background, the cursor and the palette
 	dataColorFgDefault = 22 // the same, defaults alone
 	dataViewportActive = 32
@@ -330,6 +332,7 @@ type Mode uint16
 // Modes.
 const (
 	ModeCursorKeys     Mode = 1
+	ModeOrigin         Mode = 6
 	ModeCursorVisible  Mode = 25
 	ModeFocusEvent     Mode = 1004
 	ModeAltScroll      Mode = 1007
@@ -494,8 +497,25 @@ func (t *Terminal) Row(y int) (prompt RowPrompt, wrap bool) {
 	if !found {
 		return NoPrompt, false
 	}
+	return rowOf(&ref)
+}
+
+// ScreenRowPrompt returns how row y of the screen belongs to a shell's prompt,
+// and whether it soft-wraps into the next: the screen's own rows, whatever
+// the viewport shows.
+func (t *Terminal) ScreenRowPrompt(y int) (prompt RowPrompt, wrap bool) {
+	ref := GridRef{size: unsafe.Sizeof(GridRef{})}
+	if terminalGridRef(t.h, point{tag: 0, y: uint32(max(y, 0))}, &ref) != 0 {
+		return NoPrompt, false
+	}
+	return rowOf(&ref)
+}
+
+// rowOf returns how the row of ref belongs to a shell's prompt, and whether
+// it soft-wraps into the next.
+func rowOf(ref *GridRef) (prompt RowPrompt, wrap bool) {
 	var row uint64
-	if !ok(call(fnGridRefRow, uintptr(unsafe.Pointer(&ref)), uintptr(unsafe.Pointer(&row)))) {
+	if !ok(call(fnGridRefRow, uintptr(unsafe.Pointer(ref)), uintptr(unsafe.Pointer(&row)))) {
 		return NoPrompt, false
 	}
 	if !ok(call(fnRowData, uintptr(row), rowDataSemanticPrompt, uintptr(unsafe.Pointer(&prompt)))) {
@@ -525,19 +545,27 @@ func (t *Terminal) Hyperlink(ref GridRef) string {
 
 // SetSelection selects s, or nothing when s is nil.
 func (t *Terminal) SetSelection(s *Selection) {
-	t.set(21, unsafe.Pointer(s))
+	t.set(optSelection, unsafe.Pointer(s))
+}
+
+// Selection returns the selection's anchor and moving end. Its grid
+// references cannot be kept across output, scrolling or resizing.
+func (t *Terminal) Selection() (Selection, bool) {
+	s := Selection{size: unsafe.Sizeof(Selection{})}
+	ok := t.get(dataSelection, unsafe.Pointer(&s)) == nil
+	return s, ok
 }
 
 // ExtendSelection moves the selection's logical end to ref, keeping its
 // original anchor even for a reversed selection. Read a fresh snapshot:
 // grid references cannot be kept across output, scrolling or resizing.
 func (t *Terminal) ExtendSelection(ref GridRef) bool {
-	s := Selection{size: unsafe.Sizeof(Selection{})}
-	if t.get(31, unsafe.Pointer(&s)) != nil {
+	s, ok := t.Selection()
+	if !ok {
 		return false
 	}
 	s.end, s.rectangle = ref, false
-	return t.set(21, unsafe.Pointer(&s)) == nil
+	return t.set(optSelection, unsafe.Pointer(&s)) == nil
 }
 
 // SelectAll returns a selection of everything, scrollback included.

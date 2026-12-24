@@ -52,6 +52,36 @@ if buf.Modified() {
 
 偏移量以 UTF-8 字节计，`Pos` 是从 0 开始的行号和字节列号：`Pos` 和 `Offset` 在两者之间转换，`Line`、`Slice` 和 `String` 读取文本。`Set` 以可撤销的编辑替换文本，`Reset` 替换文本而不留历史。
 
+连续输入算作一步撤销，直到插入符移动或停顿 300 毫秒；应用自己结束一段输入时（例如保存时），用 `EndGroup` 结束这一步。`EditJoined` 把编辑并入上一次编辑所在的那一步，撤销时随它一起撤回，例如在开始标签中输入时同步重命名结束标签；若撤销、重做、`EndGroup`、`Reset` 或用户移动插入符已结束那一步，这些编辑自成一步。保存一个 `Snapshot` 时若输入仍在继续，保存完成后把它传给 `MarkSavedAt`，此后输入的文本会让缓冲区保持已修改：
+
+```go
+s := buf.Snapshot()
+go func() {
+	if err := save(s); err == nil {
+		win.Update(func() { buf.MarkSavedAt(s) })
+	}
+}()
+```
+
+`OnEdit` 按顺序把文本的每个版本告诉一个函数，正如与语言服务器保持同步所需：编辑前后的文本，以及被替换的范围，无论编辑来自何处（编辑器、撤销、`Reset` 或 `EditRemote`）。函数在编辑之后得到通知，每次只有一个调用：由做出编辑的 goroutine 在编辑方法返回前通知，编辑器的编辑则在做出它的命令或输入完成后通知。若另一个 goroutine 已在通知缓冲区的函数，则由那个 goroutine 在编辑做出后立即通知：可能在编辑方法返回之前或之后，也可能在编辑器同一命令的两次编辑之间。函数可以编辑缓冲区，并在返回后得知自己的编辑：
+
+```go
+off := buf.OnEdit(func(old, new editor.Snapshot, changes []editor.Change) {
+	server.DidChange(new.Version(), changes, new)
+})
+defer off()
+```
+
+每个撤销步骤都有一个名称，供“编辑”菜单显示“撤销键入”，如同 NSUndoManager 的操作名称：`UndoName` 和 `RedoName` 返回它，没有名称的步骤返回 ""。编辑器用窗口的语言为它自己做出的步骤命名（键入、粘贴、剪切、移动行、缩进、替换、补全……）。应用用 `NameStep` 为自己的步骤命名，在 `Transact` 中或在 `Edit` 之后调用：
+
+```go
+buf.Transact(func() {
+	buf.NameStep("Rename Symbol")
+	buf.Edit(edits...)
+})
+undo.SetLabel("Undo " + buf.UndoName())
+```
+
 `EditRemote` 在撤销历史之外应用在别处做出的编辑（例如来自另一台设备或一次合并）。撤销和重做继续作用于缓冲区自己在这些编辑之上的步骤：
 
 ```go
@@ -135,7 +165,7 @@ st.OnInput = func(ev editor.InputEvent) bool {
 ## 选项
 
 - `SoftWrap` 在编辑器的宽度或 `WrapColumn` 处换行；CJK 换行遵守开标点和闭标点的规则。`WrapIndent` 决定一行折出的后续各行从哪里开始：与该行同样缩进（`WrapIndentSame`，默认）、顶格（`WrapIndentNone`）或再缩进一级（`WrapIndentDeeper`）。
-- `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterPadding`（行号栏与文本之间的间距：为零时有行号栏取 4 DIP、没有时取 8 DIP，为负时没有间距）、`GutterMarks` 和 `OnGutterClick`。
+- `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterPadding`（行号栏与文本之间的间距：为零时有行号栏取 4 DIP、没有时取 8 DIP，为负时没有间距）、`GutterMarks` 和 `OnGutterClick`。`GutterMark` 是一个 `Color` 颜色的圆点；`Icon` 设为 `GutterError`、`GutterWarning` 或 `GutterInfo` 时画成对应的图标，行号栏会为图标加宽；指针停在标记上时，它的 `Tooltip` 像元素的提示一样显示。
 - 在 `View` 中，`Theme.ActiveLineGutter` 为光标所在行及其折行的行号栏填充背景。即使启用 `DiffState.Editable`，`DiffView` 也使用差异视图的行号栏样式。`Theme.GutterBorder` 沿行号栏右边缘的内侧绘制分隔线，取代最外层缩进引导线。两种颜色默认透明。
 - `LineBackgrounds` 和 `TextBackgrounds` 在文本和选区下方填充整行或字节区段；`st.Version()` 变化时重新计算它们。
 - `TabSize` 和 `Indent`（`IndentAuto`、`IndentSpaces`、`IndentTabs`、`IndentDetect`，以及独立的 `DetectIndent`）。
@@ -158,6 +188,7 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `NoScrollbarCarets` 隐藏垂直滚动条上的光标位置标记，保留滚动条滑块及更改、搜索和诊断标记。
 - `Font`（`editor.Font`）和 `LineHeight`（默认是 13 DIP 的等宽字体，1.5 倍行高）。
 - `CursorShape`（`CursorBar`、`CursorBlock`、`CursorUnderline`、`CursorNone`）。
+- `SmoothCaret` 让获得焦点的光标在按键移动到附近位置时平滑过渡。编辑、拖动选区、滚动跳转或系统开启减少动态效果时，光标立即定位。
 - `DiffBase`（`*editor.Buffer`）在行号栏中显示新增、修改和删除的标记（Cmd+F8 跳到下一处更改，Cmd+Alt+Z 还原更改）。
 - `ChangeColumn` 在 `DiffBase` 尚未设置时也保留标记所在的那一列，这样文件打开后才读到基准时，文字不会移动。
 - `ContextMenu func(m *ui.Menu)` 向上下文菜单追加自定义项。

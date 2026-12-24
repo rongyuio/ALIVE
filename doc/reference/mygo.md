@@ -1,29 +1,28 @@
 # 本地这份 MyGo 与上游的差
 
-`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.14` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
+`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.15` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
 
 差了几个文件、分别是哪些，不写在这里：跑 `make fork-diff` 现算（它按 `go.mod` 钉住的版本去模块缓存里跟 `third_party/mygo` 比）。手抄的数字没有一次活到下一次补丁。
 
+## A 组：把引擎契约导出（上游 beta.15 已公开，本地两包已删）
 
-## A 组：把引擎契约导出
+v1.0.0-beta.15 把播放引擎的类型搬到公开包：`ui.VideoEngine`、`ui.VideoPicture`、`ui.VideoState`，一帧由 `ui/video` 的 `PictureNV12` / `PictureBGRA` / `PictureD3D11` 构造，`internal/media` 只剩 `mediatest`。所以本地原来那两个重导出包 media/、scene/ 已经删掉，应用与 `ui/engine_export.go` 都直接用 `ui.VideoEngine`。
 
-`ui.NewEngineVideoPlayer(e media.Engine)` 是导出的，但 `media` 在 `internal/` 下，应用写不出参数类型。本地加了类型别名重导出（`media/media.go`、`scene/scene.go`），别名指向同一个类型对象，不动 `internal/` 的实现。
+`ui.VideoPlayer.Engine()`（`ui/engine_export.go`）仍然是本地的：应用自己给的引擎要能取回来，才能在留着声音的同时关掉视频轨。1.0 起播放器把引擎存在 `p.eng` 上，返回类型随上游改成 `ui.VideoEngine`。
 
-`ui.VideoPlayer.Engine()`（`ui/engine_export.go`）也是本地的：应用自己给的引擎要能取回来，才能在留着声音的同时关掉视频轨。1.0 起播放器把引擎存在 `p.eng` 上，这个方法跟着改了一行。
-
-升级时：上游若把 `internal/media`、`internal/scene` 变成可命名的公开类型，删掉 `media/`、`scene/`，把应用与 `ui/engine_export.go` 的 import 换回上游路径；否则保留。（v1.0.0-beta.13、v1.0.0-beta.14 查过：两处仍然是 `internal/`。）
-
-**发号器不再是本地的。** 0.11 时代本地在 `internal/scene` 里加过一个 `NextSurfaceID()`，因为两个生产者（`plugins/video` 的 mpv、`ui/video` 的 Media Foundation）各自从 1 数会撞号，撞号就是整墙同一画面。1.0 上游自己给了 `scene.NextNativeID()`（`internal/scene/surface.go:5`），注释里写的就是这件事，本地那份已删，`ui/video/mf_windows.go` 与插件改调上游的。
+**发号器仍是上游的。** 0.11 时代本地在 `internal/scene` 里加过 `NextSurfaceID()`；1.0 上游给了 `scene.NextNativeID()`（`internal/scene/surface.go:10`），本地那份已删。`internal/scene` 还留在 `internal/` 下，只有模块内（`plugins/video`）能 import。
 
 ## B 组：把 GPU 画的那一帧读回来
 
-要在**真构建**上录/截「用户看到的那一帧」，只能从交换链后备缓冲读。`ui.Window.CapturePage` 画的是内存里的最后一帧（raster），不是 GPU 画的。本地给渲染器加了帧 sink：`ui/record.go` 与 `internal/gpu/d3d11/capture.go` 是新增，`d3d11.go` 与 `ui/window.go` 各改一处。
+要在**真构建**上录/截「用户看到的那一帧」，只能从交换链后备缓冲读。`ui.Window.CapturePage` 画的是内存里的最后一帧（raster），不是 GPU 画的。本地给渲染器加了帧 sink：`ui/record.go` 与 `internal/gpu/d3d11/capture.go` 是新增，`d3d11.go` 与 `ui/window.go` 各改一处（`windowHost` 加 `frames`，`makeGPU` 里接 `SetFrameSink` / `SetCaptureErrorSink`）。
 
-升级时：这套 API 是新增的，不会与上游冲突；但 `drawFrame` 里那条 `r.sink == nil` 必须还在——它保证「要读整帧时别只画脏区」，否则读回的帧四周是旧画面。接线点在 `windowHost.makeGPU`（1.0 里 `SetFrameSink`/`SetCaptureErrorSink` 那段仍在同一个函数末尾），`h.frames` 计数在 `windowHost` 的字段里。
+升级时：这套 API 是新增的，不会与上游冲突；但 `drawFrame` 里那条 `r.sink == nil` 必须还在（`internal/gpu/d3d11/d3d11.go`）——它保证「要读整帧时别只画脏区」，否则读回的帧四周是旧画面。
 
 ## C 组：mpv 播放引擎
 
-`plugins/video/`：上游没有的 optional content engine。用 purego 加载 `libmpv-2.dll`，软件渲染拿 NV12 帧（RGBA 每帧要大一倍多，注释里算了），另有 D3D11 共享纹理零拷贝路径和给截图/CPU 光栅器用的 `ReadBack`。`plugins/internal/contentlib/` 是它专用的库加载器，按「显式路径 → 可执行文件旁边 → 打包的 Resources」的顺序找人要的 DLL。
+`plugins/video/`：上游没有的 optional content engine。用 purego 加载 `libmpv-2.dll`，软件渲染拿 bgr0 帧（RGBA 每帧要大一倍多，注释里算了），另有 D3D11 共享纹理零拷贝路径和给截图/CPU 光栅器用的 `ReadBack`。`plugins/internal/contentlib/` 是它专用的库加载器，按「显式路径 → 可执行文件旁边 → 打包的 Resources」的顺序找人要的 DLL。
+
+**1.0 的接口适配在应用侧**：`internal/playback/engine.go` 实现 `ui.VideoEngine`。GPU 帧用 video.ShareTexture(handle) 缓存一枚 ui/video.SharedTexture、交给 ui/video 的 PictureD3D11——同一个句柄必须复用同一枚，纹理 id 才跨帧稳定，渲染器才只打开一次；换尺寸换了句柄才换新的。软件帧用 ui/video 的 PictureBGRA，并把 bgr0 第四个字节（mpv 文档说它是 uninitialized garbage）一律写成 255：1.0 的 BGRA 帧按预乘 alpha 上屏，上屏着色器不看 alpha，但 CPU 光栅器（截图、Tester）看。
 
 demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative`，把 `demuxer-max-bytes` 钉在调用方给的值（直播设 32MiB）。mpv 默认 150MiB 前向缓存对每一路直播都会一路填满，单路播放页的内存会持续上涨——这条是上限兜底，不是墙那侧的主要开销（墙的大头是非堆的 GPU 纹理与解码缓冲）。
 
@@ -31,7 +30,7 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 
 零拷贝 device 共用（2026-12-18）：`plugins/video/d3d11_windows.go` 的 `acquireDecoderDevice` / `releaseDecoderDevice` 用引用计数管一只进程共用的 D3D11 device，所有 `gpuTarget` 共用它；`decoderDevRenderMu` 串行化这只 device 的 immediate context（各路的 `mpv_render_*`、`renderFree` 与 `readPixels` 的 `CopyResource`）。依据是上游 mpv 0.42 的 D3D11 render 后端收宿主 device 并在其上开多线程保护。实测（RX 9070 XT，1080p，零拷贝）每条引擎空载比各自一只 device 省约 20MB 工作集。升级时上游若做了共享 device，删这份补丁。
 
-升级时：这批文件是本地新增，冲突面在 `ui.NewEngineVideoPlayer` 的签名和 `media.Engine` 接口；签名一变它们会一起编译失败，这就是最好的提醒。视频文档在 `third_party/mygo/docs/ui/video.md`，示例在 `third_party/mygo/examples/video/`；README 原有两处失效链接已改到这两条实际路径。
+视频文档在 `third_party/mygo/docs/ui/video.md`，示例在 `third_party/mygo/examples/video/`。
 
 ## D 组：安装器文案走 LangString
 
@@ -44,7 +43,7 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 `timers` 里，它会被丢掉引用但继续留在队列里；每次唤醒都多挂一个。墙上多路真实取流跑一会儿
 后，主线程一直在 `runTimers` 里循环处理越来越多的 16ms tick，窗口变「未响应」。
 本地改成 tick 开头先 `p.cancelTick()`（从定时器回调进来时该定时器已由 `runTimers` 摘掉，
-取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。升级时如果上游已经处理，删掉这处。
+取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。v1.0.0-beta.15 的上游仍然没修，保留。
 
 ## F 组：隐藏页里的 tight 布局盒（上游已修，补丁已删）
 
@@ -52,10 +51,10 @@ Router 留在后台的页面是 `Hidden` 的。`layoutTight` 遇到 `underHidden
 `continue`，末尾却把这一轮 `tightDirty` 整段丢掉——页面重新显示时，这个盒子的新内容没有
 再排过，尺寸停在旧值或 0。墙上从播放页返回后底栏高度不对、内容不布局，就是这条。
 
-v1.0.0-beta.14 的上游修法在 `ui/layout_flex.go`：`layoutTight` 的 `underHidden` 分支改调
+v1.0.0-beta.14 起上游的修法在 `ui/layout_flex.go`：`layoutTight` 的 `underHidden` 分支改调
 `markToHidden(id)`，把 id 到隐藏祖先一路标成 `dirtyLayout<<16`（并记 `dirtyKid`），显示时沿
 正常的脏标记重排。本地原先在 `ui/engine.go` / `ui/boundary.go` 加的 `hiddenTight` / `showTight`
-已删，上游这三个文件保持原样。回归测试 `ui/hidden_tight_test.go` 的
+已删，上游这几个文件保持原样。回归测试 `ui/hidden_tight_test.go` 的
 `TestShowWhileHiddenLaysOutOnShow` 保留，对着上游的修法通过。
 
 ## G 组：隐藏页里的弹窗不抢信号
@@ -67,7 +66,7 @@ Router 留在后台的页面仍然建着，它的 Popover 与显示中的页面�
 本地在 `ui/overlay.go` 的 `popoverBase` 里记下锚点的 id 与 generation，开窗条件加上
 「锚点还活着（`alive`）且显示着（`anchorShown`）」。回归测试
 `ui/popover_hidden_page_test.go` 覆盖「切走再回来，隐藏页的弹窗不关显示页的开关」。
-v1.0.0-beta.14 的上游仍然没有这条，保留。
+v1.0.0-beta.15 的上游仍然没有这条，保留。
 
 ## H 组：动效量宽按帧时间
 
@@ -75,7 +74,7 @@ v1.0.0-beta.14 的上游仍然没有这条，保留。
 显示按帧节奏给时间时，`e.now` 可以落在主机钟后面；`sized` 用 `e.now`（布局量出的宽），
 `arranged` 的盒子却若用主机钟推进轨道，一帧里右对齐的横向子项会把右缘顶出去几个像素，下一帧
 再弹回来。回归测试 `ui/transition_clock_test.go` 的 `TestWidthTransitionUsesFrameTime` 把
-`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.14 的上游仍然用 `e.clock()`，保留。
+`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.15 的上游仍然用 `e.clock()`，保留。
 
 ## I 组：netimage 按请求顺序取图
 
@@ -83,7 +82,18 @@ v1.0.0-beta.14 的上游仍然没有这条，保留。
 
 本地把普通取图队列改成先进先出，预取单独排队，最多占 `preloadWorkers` 个 worker；已经离开视口的请求在轮到时直接丢弃，不再等固定宽限期。回归测试是 `ui/netimage/netimage_test.go` 的 `TestImageListFirstAskedFirst` 和 `TestFirstAskedFirst`。
 
-升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。
+升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.15 的上游仍是后进先出，保留。
+
+## 上游 v1.0.0-beta.14 → v1.0.0-beta.15 的变化
+
+这一版对本仓库用到的面：
+
+- **播放引擎契约公开**：`ui.NewEngineVideoPlayer` 收 `ui.VideoEngine`，`internal/media` 只剩 `mediatest`。本地按 A 组删掉 media/、scene/；应用 `internal/playback/engine.go` 与 `internal/ui/watch_test.go` 换到 `ui.VideoEngine` / `ui.VideoPicture` / `ui.VideoState`。
+- **`mygo_updates` 构建标签**：updater 的 HTTP 与「更新后首次启动」判断只在带该标签的构建里链接，好让不用更新的应用不联 `net/http`。`mygo build` 按配置里的 `updates` 段自动加；`go build ./...` 与测试不带，仍然编译。ALIVE 的 `mygo.json` 有 `updates`，打包走 `mygo build`，不受影响。
+- **自定义协议移到 `protocol` 包、`updater.SetHTTPClient` 移到 `plugins/updater`**：ALIVE 都没用。
+- **`Element.Access` / `Tester.Access` 删除**，换成 `AccessText` / `AccessChildren`：ALIVE 只用 `Tester.AccessNamed` / `AccessByRole` / `AccessAll`，没有命中。
+- **`ui/markdown` 的 `Options.OnLink` 改签名、`TreeElement` 链式返回、`NumberInput` 收 options**：ALIVE 没用这些面。
+- **netimage 修了 max-age 溢出与 prune 竞态**（`tmp-` 前缀与 `activeTmp`、`no-store` 解析）：与本地的 FIFO 补丁在 `cache` 结构体上冲突一处，两边字段都留。
 
 ## 上游 v1.0.0-beta.13 → v1.0.0-beta.14 的变化
 
@@ -132,7 +142,13 @@ v1.0.0-beta.14 的上游仍然没有这条，保留。
 v1.0.0-beta.13 → beta.14 那次三路合并只有 `ui/layout_flex.go` 一处冲突（上游刚用
 `markToHidden` 修了 F 组，本地还在 `underHidden` 分支存 `hiddenTight`），取上游、删 F 组补丁、
 跑 `TestShowWhileHiddenLaysOutOnShow` 通过。其余被改的上游文件自动合上，合并后逐处核：
-B、C、D、E、G、H 上游都还没做，全部保留；A 的两处仍是 `internal/`，`media/`、`scene/` 保留。
+B、C、D、E、G、H、I 上游都还没做，全部保留；A 的两处仍是 `internal/`，media/、scene/ 保留。
+
+v1.0.0-beta.14 → beta.15 那次三路合并只有 `ui/netimage/netimage.go` 一处冲突（本地的
+FIFO/preload 队列与上游的 `tmpSeq`/`activeTmp` 在同一个 `cache` 结构体里），两边字段都留。
+其余被改的上游文件自动合上，合并后逐处核：B、C、D、E、G、H、I 上游都还没做，全部保留；
+A 组因为上游公开了引擎契约，本地 media/、scene/ 删除、`ui/engine_export.go` 改用
+`ui.VideoEngine`；应用侧 `internal/playback/engine.go` 与 `internal/ui/watch_test.go` 同步换类型。
 
 ## 核对
 

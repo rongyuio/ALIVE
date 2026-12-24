@@ -1,6 +1,6 @@
 # internal/playback
 
-用 libmpv 播放直播流，做成 MyGo 的 `media.Engine`。这一层是薄壳：真正的播放全在 mpv 里。
+用 libmpv 播放直播流，做成 MyGo 的 `ui.VideoEngine`。这一层是薄壳：真正的播放全在 mpv 里。
 
 bgr0 的 alpha 陷阱见下方「只干三件事」；上游 mpv 说明见
 [third_party/mpv/README.md](../../third_party/mpv/README.md)。
@@ -31,7 +31,8 @@ func Open(ctx context.Context, upstream string, opts Options) (*Engine, error)
 1. **headers** → `http-header-fields`。四个平台都校验 Referer/UA，缺了直接 403。
 2. **渲染尺寸** → 按 `dwidth/dheight` 的属性事件，上限 4K。事件没到之前用平台声明值顶着。
 3. **CPU 路径的 alpha** → `bgr0` 第四个字节是垃圾值（实测 0），GPU 采样不看它、CPU 光栅化
-   按预乘 alpha 混合就是整块透明。所以 `RGBA` 自己转一遍，alpha 一律 255。
+   按预乘 alpha 混合就是整块透明。所以软件帧交给 `ui/video` 之前，把每个像素的第四个
+   字节写成 255。
 
 其余（解封装、解码、缓冲、时钟、音画同步、丢帧、音频输出）全交给 mpv。**不要再往里加
 调度逻辑**——上一版自研引擎就是在这里把自己卡死的。
