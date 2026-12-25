@@ -37,6 +37,7 @@ type options struct {
 	textAlign           style.Alignment
 	lineNumbers         LineNumbers
 	whitespace          Whitespace
+	noInvisibles        bool
 	wrapGuides          []int
 	indentGuides        bool
 	stickyScroll        bool
@@ -57,6 +58,7 @@ type options struct {
 	bindings            []Binding
 	multiCursorModifier ui.Modifiers
 	gutterMarks         []GutterMark
+	outerMarks          []GutterMark // marks of lines a diff shows beside the text: they size the icon column too
 	backgrounds         []LineBackground
 	textBgs             []TextBackground
 	semantic            []SemanticToken
@@ -66,6 +68,9 @@ type options struct {
 	onHover             func(HoverRequest)
 	onDefinition        func(int)
 	onGutterClick       func(int)
+	markColumn          bool
+	markHint            GutterMark
+	onMarkClick         func(int)
 	contextMenu         func(m *ui.Menu)
 	onInput             func(InputEvent) bool
 	noInputMethod       bool
@@ -86,6 +91,7 @@ type options struct {
 	// NoScrollbars). scrollbar is how the bars look (Scrollbar).
 	keepScrollbars, hideScrollbars bool
 	scrollbar                      ScrollbarStyle
+	scrollMarks                    []ScrollMark
 	// minDigits is how many digits the gutter has room for at least.
 	minDigits int
 	// gutterPad is the space after the gutter: zero uses the default,
@@ -310,6 +316,7 @@ type editor struct {
 	// focusHook hears the editor take the focus and lose it: a diff's.
 	focusHook      func(on bool)
 	uiTheme        *ui.Theme
+	windowTheme    *ui.Theme // the window's as followOptions saw it last
 	root, content  ui.Element
 	lines, elemBox ui.Element
 	overlay        ui.Element
@@ -500,6 +507,7 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 	ed.view.readOnly = o.readOnly
 	ed.view.bracketColors = o.bracketColors
 	ed.view.semantic.set(o.semantic)
+	ed.view.setInvisibles(!o.noInvisibles)
 	if ed.view.buf != nil && ed.view.buf != buf {
 		ed.resetForBuffer()
 	}
@@ -1195,12 +1203,10 @@ func (ed *editor) gutterWidth() float32 {
 	if ed.o.diffBase != nil || ed.o.changeColumn {
 		w += 6
 	}
-	if len(ed.o.gutterMarks) > 0 && !ed.numbersOn() {
+	if len(ed.o.gutterMarks)+len(ed.o.outerMarks) > 0 && !ed.numbersOn() {
 		w += v.lineHeight * 0.7
 	}
-	if ed.iconMarks() {
-		w += v.lineHeight * 0.9
-	}
+	w += ed.markWidth()
 	if w > 0 {
 		w += 4
 	}

@@ -170,34 +170,20 @@ type prependSnapshot struct {
 	vt     []byte
 	title  string
 	colors string
-	// prompts are the marks of the shell's prompt of the screen's rows,
-	// and cursor where the cursor is, without origin mode, which has the
-	// cursor's position count from the scrolling region.
-	prompts []vt.RowPrompt
-	cursor  [2]int
-	origin  bool
 }
 
 // snapshotFor reads what PrependHistory builds the new terminal from; t.mu
 // is held.
 func (t *Terminal) snapshotFor() prependSnapshot {
 	term := t.term
-	s := prependSnapshot{
+	return prependSnapshot{
 		size:   t.size,
 		dark:   t.curTheme == nil || t.curTheme.dark(),
 		theme:  t.curTheme,
-		vt:     term.VT(),
+		vt:     t.snapshot(),
 		title:  term.Title(),
 		colors: programColors(term),
-		origin: term.Mode(vt.ModeOrigin),
 	}
-	s.cursor[0], s.cursor[1] = term.Cursor()
-	_, h := term.Size()
-	for y := range h {
-		p, _ := term.ScreenRowPrompt(y)
-		s.prompts = append(s.prompts, p)
-	}
-	return s
 }
 
 // build writes rows, then the snapshot and what it leaves out, to term,
@@ -224,35 +210,7 @@ func (s *prependSnapshot) build(term *vt.Terminal, rows []byte) {
 		b.WriteString("\x1b]2;" + s.title + "\x1b\\")
 	}
 	b.WriteString(s.colors)
-	if !s.origin {
-		s.marks(&b)
-	}
 	term.Write(b.Bytes())
-}
-
-// marks writes the marks of the shell's prompt of the screen's rows, which
-// a snapshot leaves out, and puts the cursor back: in the prompt, where its
-// row is one, as the shell's input goes on there.
-func (s *prependSnapshot) marks(b *bytes.Buffer) {
-	marked := false
-	for y, p := range s.prompts {
-		switch p {
-		case vt.PromptStart:
-			fmt.Fprintf(b, "\x1b[%dH%s", y+1, markPrompt)
-		case vt.PromptContinuation:
-			fmt.Fprintf(b, "\x1b[%dH%s", y+1, markContinuation)
-		default:
-			continue
-		}
-		marked = true
-	}
-	if !marked {
-		return
-	}
-	if y := s.cursor[1]; y >= len(s.prompts) || s.prompts[y] == vt.NoPrompt {
-		b.WriteString(markEnd)
-	}
-	fmt.Fprintf(b, "\x1b[%d;%dH", s.cursor[1]+1, s.cursor[0]+1)
 }
 
 // swap makes term the terminal's emulator in place of the one it has,

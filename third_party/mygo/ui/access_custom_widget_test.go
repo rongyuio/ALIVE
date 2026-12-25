@@ -95,6 +95,9 @@ func TestCustomAccessibleWidget(t *testing.T) {
 	if !ok || child.Description != "Added" || child.Bounds != (ui.Rect{X: box.X + 4, Y: box.Y + 24, W: 40, H: 20}) {
 		t.Errorf("the added line reads as %+v, %v", child, ok)
 	}
+	if a.ID == 0 || a.ParentID != 0 || child.ID == 0 || child.ID == a.ID || child.ParentID != a.ID {
+		t.Errorf("IDs: Notes=(%d, parent %d), link=(%d, parent %d)", a.ID, a.ParentID, child.ID, child.ParentID)
+	}
 
 	dial, ok := tt.AccessByRole(ui.RoleSlider, "Volume")
 	if !ok || dial.Min != 0 || dial.Max != 10 || dial.Now != 3 || dial.Step != 1 || dial.Value != "3 of 10" || !dial.Vertical || !dial.Focusable {
@@ -102,12 +105,16 @@ func TestCustomAccessibleWidget(t *testing.T) {
 	}
 
 	// Emptied, the text reads as its placeholder, the selection and the
-	// runs it gives cut to the text.
+	// runs it gives cut to the text, and the node IDs stay the same.
 	ed.text = ""
 	field.Repaint()
 	tt.Frame()
-	if a, _ = tt.AccessByRole(ui.RoleTextField, "Notes"); a.Value != "" || a.SelStart != 0 || a.SelEnd != 0 || len(a.TextRuns) != 0 || a.Placeholder != "Write something" {
-		t.Errorf("emptied, the editor reads as %+v", a)
+	a2, _ := tt.AccessByRole(ui.RoleTextField, "Notes")
+	if a2.Value != "" || a2.SelStart != 0 || a2.SelEnd != 0 || len(a2.TextRuns) != 0 || a2.Placeholder != "Write something" {
+		t.Errorf("emptied, the editor reads as %+v", a2)
+	}
+	if child2, ok := tt.AccessByRole(ui.RoleInsertion, "link"); !ok || a2.ID != a.ID || child2.ID != child.ID || child2.ParentID != a.ID {
+		t.Errorf("IDs after repaint: Notes=%d (want %d), link=(%d, parent %d; want %d, parent %d)", a2.ID, a.ID, child2.ID, child2.ParentID, child.ID, a.ID)
 	}
 
 	tt.Click("Save")

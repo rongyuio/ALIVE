@@ -130,6 +130,8 @@ the backend has already read the body by then. On desktops a body of a
 known size is checked before it is copied, and a streamed one as each chunk
 arrives. A body counts until its handler returns, so a handler that reads an
 upload and then streams a long response keeps it counted until it ends.
+The page's calls of Go methods, which reach Go through the `mygo` scheme
+on older macOS, are never counted or refused.
 WebKitGTK builds without the API of request bodies give Go no body to
 count. Phones' hosts hand over whole bodies, so the limits do nothing there,
 and browsers have no custom schemes.
@@ -288,9 +290,17 @@ Some things reach every page, trusted or not:
 
 ## The mygo-runtime package
 
-MyGo injects its runtime into every page as `window.mygo`. The
+By default MyGo injects its runtime into every page as `window.mygo`. The
 `mygo-runtime` npm package, which new projects depend on, gives it types
 and imports; the generated client is built on it.
+
+If a page uses `window.mygo` for its own code, set
+`Page: mygo.PageOptions{RuntimeName: "desktop"}` on its window or web view.
+The runtime is then available as `window.desktop` from the preload script
+onward. Choose an unused property name. If the browser already provides it
+or MyGo reserves it, the runtime falls back to `window.mygo`.
+The matching `mygo-runtime` package and generated client work with either
+name. Changing the name leaves [trust](#trust) unchanged.
 
 ```ts
 import { currentWindow, isMyGo, onFileDrop, runtime } from "mygo-runtime";
@@ -308,7 +318,7 @@ await currentWindow.toggleMaximize();
 | `Channel` | a stream of values from a Go method, see [channels](bindings.md#channels) |
 | `isCallError(err)` | whether a rejection came from a Go error |
 | `bind(method, args)` | a bound Go method, which a call may cancel, see [canceling a call](bindings.md#canceling-a-call) |
-| `isMyGo()` | whether the page runs in a MyGo window, not in a browser tab of the dev server |
+| `isMyGo()` | whether the page has the runtime: in a MyGo window, or in a browser at the address `mygo dev` prints, not at the dev server's own |
 | `runtime()` | the runtime: `platform` (`"darwin"`, `"linux"` or `"win32"`), `windowId` (the Go window's `ID()`) and `version`; throws outside MyGo |
 | `currentWindow` | the page's window: `minimize`, `maximize`, `unmaximize`, `toggleMaximize`, `isMaximized`, `isMinimized`, `toggleFullScreen`, `setFullScreen`, `isFullScreen`, `close`, `setTitle`, `focus`, `isFocused`, `setSize`, `setPosition`, `center`, `setAlwaysOnTop`, `isAlwaysOnTop` and `getBounds` |
 | `onFileDrop(listener)` | files dropped on the window, with their paths |
@@ -323,8 +333,42 @@ await currentWindow.toggleMaximize();
 messages of every language, which the frontend's build bundles: a page
 says its first words in the app's language without waiting for a request.
 
-Opened in a regular browser, which is handy for working on the layout,
-pages have no runtime: calls reject and `isMyGo()` is false.
+### In a browser
+
+While `mygo dev` runs, the app also serves its frontend to web browsers, at
+an address mygo dev prints:
+
+```
+  ✓ Dev server ready at http://localhost:5173
+  • In a browser: http://localhost:52731/
+```
+
+Pages opened there have the runtime a window's page has: they call Go
+methods, stream [channels](bindings.md#channels) and sources, and hear
+events, with the browser's developer tools, its framework extensions, its
+responsive design mode and as many tabs as you like. The address forwards
+to the dev server (its hot reload included), or serves `frontendDist` when
+there is none, and adds the bridge at the start of every HTML page. When a
+Go change rebuilds the app, the tabs reload once the new build is up.
+
+A tab stands in for the first window that shows a page: `CallerWindow`
+returns it, so dialogs attach to it and `currentWindow` controls it, and
+`Emit` to it reaches the tab too, as `Broadcast` does. `CallerPage` is the
+tab's own, so `EmitPage` answers the tab. What only a window has does
+nothing in a tab: dragging a frameless window, the room of its title bar,
+the paths of dropped files, and the changes of `preferences()` and of the
+language, which a tab has as it loads.
+
+The server listens on 127.0.0.1 only and answers only requests whose
+`Host` names this machine; the bridge's paths (`/__mygo/`) refuse requests
+of other origins, so that another site open in the same browser cannot
+call Go. It is in development builds only: `mygo dev` builds the app with
+the `mygo_devbrowser` tag, and other builds have none of it.
+`mygo dev -browser=false` turns it off, and `-browser-port` keeps its
+port from one session to the next.
+
+The dev server opened directly, at `devUrl`, has no runtime: calls reject
+and `isMyGo()` is false.
 
 ## Custom title bars
 
@@ -645,11 +689,11 @@ app's window on the app: see [Windows](windows.md#pages).
 ## Preload scripts
 
 `PageOptions.PreloadScript` runs JavaScript in every page of the window
-before the page's own scripts, once `window.mygo` exists.
+before the page's own scripts, once the MyGo runtime is available.
 
 It runs in the top frame only. `PreloadAllFrames` runs it in the page's
 iframes too, of every origin, as each starts, which a browser needs to see
-what a player embedded from another site loads. `window.mygo` isn't in
+what a player embedded from another site loads. The runtime isn't in
 iframes: to tell the page what an iframe found, post it to `window.top`.
 
 ## The web inspector

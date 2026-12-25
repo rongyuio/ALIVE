@@ -1599,23 +1599,31 @@ func (v *routeView) drop(pg *routePage) {
 // keys goes back and forward with the keys that do, anywhere in the
 // window but in an element that takes them.
 func (r *Router) keys(c *Context) {
-	back, forward := [2]Key{KeyBack, KeyLeft}, [2]Key{KeyForward, KeyRight}
-	mods := Alt
-	if c.Direction() == RightToLeft {
-		// Alt and the arrow pointing back, as the Back button's: Right
-		// right to left, as in browsers.
-		back[1], forward[1] = KeyRight, KeyLeft
-	}
-	if platform.MacKeys {
-		back[1], forward[1], mods = KeyBracketLeft, KeyBracketRight, Super
-	}
 	goBack := func() { r.userBack(1) }
 	// Back only while there is a page to go back to: on Android, a back
 	// nothing takes leaves the app.
-	shortcutWhen(c, 0, back[0], func() bool { return r.at > 0 }, goBack).router = r
-	Shortcut(mods, back[1], goBack)
-	Shortcut(0, forward[0], r.Forward)
-	Shortcut(mods, forward[1], r.Forward)
+	shortcutWhen(c, 0, KeyBack, func() bool { return r.at > 0 }, goBack).router = r
+	Shortcut(0, KeyForward, r.Forward)
+	if platform.MacKeys {
+		Shortcut(Super, KeyBracketLeft, goBack)
+		Shortcut(Super, KeyBracketRight, r.Forward)
+		return
+	}
+	// Alt and the arrow pointing back, as the Back button's: Right
+	// right to left, as in browsers. Asked as the key is pressed: the
+	// app's language can turn the window under the router.
+	at := c.e.kept(c.parent)
+	arrow := func(key Key, backRTL bool) {
+		Shortcut(Alt, key, func() {
+			if c.e.rtlAt(at) == backRTL {
+				goBack()
+			} else {
+				r.Forward()
+			}
+		})
+	}
+	arrow(KeyLeft, false)
+	arrow(KeyRight, true)
 }
 
 // linkNavigate goes to url in the router whose page holds the link id, and

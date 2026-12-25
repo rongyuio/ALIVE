@@ -1105,12 +1105,12 @@ its source language first, which the system falls back to:
 - Windows: the installer is in each of the languages, and picks the
   one of the user's display language, or else the source language; an
   app written in Chinese alone (`"i18n": { "source": "zh-Hans" }`) has
-  an installer in Chinese only, but for MyGo's own few texts in it, the
-  messages about the running app, which are in English. The finish
-  page's check box that creates a desktop shortcut is MyGo's string
-  `mygo.desktopShortcut`, in English and
+  an installer in Chinese only. MyGo's own strings in it—the finish
+  page's desktop shortcut check box (`mygo.desktopShortcut`) and the
+  prompts about a running app (`mygo.installerAppRunning`,
+  `mygo.installerAppStillRunning`)—are in English and
   [MyGo's own languages](i18n.md#mygos-own-strings); an app translates
-  it to its other languages, or changes it, in its catalogs. NSIS 3
+  them to its other languages, or changes them, in its catalogs. NSIS 3
   has files of some 60 languages, and a language it has none of stops
   the build, saying which it has. The file properties have a table of
   strings per language.
@@ -1141,8 +1141,8 @@ property list in XML.
 
 `urlSchemes` and `fileAssociations` in the configuration (see
 [deep links](app.md#deep-links) and [file associations](app.md#file-associations))
-are registered by each package: in the macOS app's `Info.plist`, by the
-Windows installer, and by the Linux desktop entry, install script,
+are registered by each package, subject to each association's optional
+`platforms` filter: in the macOS app's `Info.plist`, by the Windows installer, and by the Linux desktop entry, install script,
 Debian and RPM packages and PKGBUILD.
 
 ## Publishing

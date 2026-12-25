@@ -170,6 +170,8 @@ export interface FileAssociation {
   mimeType?: string;
   /** The app's role for the files on macOS and iOS (default: `"Editor"`). */
   role?: "Editor" | "Viewer";
+  /** The platforms that register the files (default: all), using `darwin`, `windows`, `linux`, `ios` or `android`. */
+  platforms?: ("darwin" | "windows" | "linux" | "ios" | "android")[];
 }
 
 /** Signed updates: `publicKey` and one of `github` and `url` are required. */

@@ -80,6 +80,29 @@ ui.Row().Style(s.Padding(8, 16), s.Radius(20)).
 	})
 ```
 
+### Changing the tint during a press
+
+Keep the same element and return a new glass from `MaterialFunc` when
+the tint changes. Each button keeps its own press and hover animation,
+including when two buttons share the tint signal.
+
+```go
+tint := ui.NewSignal(s.Palette.Accent)
+ui.ButtonBase().Style(s.Padding(8, 16), s.Radius(20)).
+	MaterialFunc(func() ui.Material {
+		return glass.Glass{Tint: tint.Get(), Interactive: true}
+	}).
+	OnClick(func() { tint.Set(s.Palette.Danger) }).
+	Children(func() { ui.Text("Mark urgent") })
+```
+
+The same applies to `Material` with a `glass.Glass` or `*glass.Glass`.
+Clearing the material, changing its type, disabling interactivity or
+switching `Native` discards the animation state. Reduce Motion takes the
+animation to its target immediately.
+
+### Clarity
+
 `Clarity`, from 0 to 1, makes panes as large as sidebars and inspectors
 clearer, the content under them reading through: 0, the default, is
 macOS's material, unchanged; 0.5 blurs up to 5 DIPs rather than 10, maps
@@ -130,9 +153,11 @@ ui.Row().Style(
 ).Material(glass.Glass{Native: true})
 ```
 
-The system's glass is placed under the window's content and above a
-`ui.WebView`'s page, where it samples the page, so a toolbar of native UI
-over a web view gets real Liquid Glass, as macOS's own toolbars do.
+Updating the tint on an existing native pane updates the same system
+glass placement. The system's glass is placed under the window's
+content and above a `ui.WebView`'s page, where it samples the page.
+A toolbar of native UI over a web view gets real Liquid Glass, as
+macOS's own toolbars do.
 Elsewhere, and with Reduce Transparency, the shader draws it, which sees
 none of the page. The native glass samples what is under the surface: a web
 view's page, or the window's material, never the elements that the frame

@@ -133,3 +133,25 @@ func TestClassShadersFitGLES3Varyings(t *testing.T) {
 		t.Logf("%s: %d components", spec.tag, n)
 	}
 }
+
+// TestTextureSizesOfUniforms checks that the shaders take the sizes of
+// uniforms alone, never of a sampler a function was passed: SwiftShader 4,
+// which draws the Android emulator's OpenGL ES without a GPU, then reads
+// the size of another texture, so that images show as one color, or
+// crashes (#4470).
+func TestTextureSizesOfUniforms(t *testing.T) {
+	src := EffectSource("") + classSource
+	uniforms := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\s*uniform\s+sampler2D\s+(\w+)\s*;`).FindAllStringSubmatch(src, -1) {
+		uniforms[m[1]] = true
+	}
+	calls := regexp.MustCompile(`textureSize\(\s*(\w+)`).FindAllStringSubmatch(src, -1)
+	if len(calls) == 0 {
+		t.Fatal("found no textureSize in the shaders")
+	}
+	for _, m := range calls {
+		if !uniforms[m[1]] {
+			t.Errorf("a shader takes the size of %s, which is not a uniform", m[1])
+		}
+	}
+}

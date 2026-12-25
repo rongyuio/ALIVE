@@ -1934,9 +1934,10 @@ func (e *engine) unposeAt(id nodeID, r Rect, p Point) (Point, bool) {
 // disablesAnimations: for a change that should not show as motion, as
 // restoring a window's state or jumping to a search result. Call it
 // before making the change. What moves already goes to its new target at
-// once too. A theme changed since the last frame takes its colors at
-// once, its cross-fades ending: call it in a watch of Theme for the
-// window to take the system's new appearance in one frame.
+// once too, but a sequence or loop that repeats for ever, having no
+// target, plays on. A theme changed since the last frame takes its
+// colors at once, its cross-fades ending: call it in a watch of Theme
+// for the window to take the system's new appearance in one frame.
 func (c *Context) DisableAnimations() {
 	e := c.e
 	e.instant = true

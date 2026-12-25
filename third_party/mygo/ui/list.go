@@ -344,7 +344,7 @@ func newList[T any, K comparable](c *Context, key func(T) K, style, rowStyle sty
 		l.focus.Set(on || l.keep)
 	})
 	el.OnKey(func(k KeyEvent) bool {
-		if c.e.focused != el.id && c.e.editor() != nil {
+		if c.e.focused != el.id && c.e.editor() != nil || c.e.clicksInside(el.id, k) {
 			return false
 		}
 		if k.Mods == 0 && (k.Key == KeyF2 || k.Key == KeyEnter && macKeys) && l.editChosen() {
@@ -619,7 +619,7 @@ func (l *ListElement[T, K]) MoveAnimation(a Animation) *ListElement[T, K] {
 // EstimatedRowHeight is how high the list takes rows it has not measured
 // to be, until it has measured some: the height of a typical row.
 func (l *ListElement[T, K]) EstimatedRowHeight(h float32) *ListElement[T, K] {
-	l.v.hs.def = float64(h)
+	l.v.hs.def, l.v.hs.hasDef = float64(h), h > 0
 	return l
 }
 

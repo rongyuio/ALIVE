@@ -461,3 +461,239 @@ func TestNumberInputPartsMatchTheRowHeight(t *testing.T) {
 		}
 	}
 }
+
+// NumberInput and DecimalInput expose their text input and step buttons
+// so callers can style, relabel, hide, remove, or focus them.
+func TestNumberInputParts(t *testing.T) {
+	cases := []struct {
+		name  string
+		build func(onSubmit func()) (*NumberInputElement, func() string)
+		typed string
+		want  string
+		up    string
+		down  string
+	}{
+		{
+			name: "NumberInput",
+			build: func(onSubmit func()) (*NumberInputElement, func() string) {
+				v := NewSignal(5.0)
+				n := NumberInput(v, 0, 10, 1)
+				n.Input().OnSubmit(onSubmit)
+				return n, func() string { return formatNum(v.Peek()) }
+			},
+			typed: "7",
+			want:  "7",
+			up:    "8",
+			down:  "7",
+		},
+		{
+			name: "DecimalInput",
+			build: func(onSubmit func()) (*NumberInputElement, func() string) {
+				v := NewSignal("5.00")
+				n := DecimalInput(v, "0", "10", "1.00")
+				n.Input().OnSubmit(onSubmit)
+				return n, v.Peek
+			},
+			typed: "7",
+			want:  "7.00",
+			up:    "8.00",
+			down:  "7.00",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			submits := 0
+			var ctrl *NumberInputElement
+			var read func() string
+			tt := NewTester(func() {
+				Column().Style(style.Padding(10), style.Align(style.Start)).Children(func() {
+					ctrl, read = tc.build(func() { submits++ })
+					ctrl.Label("Qty").Style(style.Gap(12)).AutoFocus()
+					ctrl.Input().Style(style.Width(120), style.Height(36))
+					ctrl.Decrease().Label("Less").Style(style.Width(40))
+					ctrl.Increase().Label("More").Style(style.Width(44))
+				})
+			}, 400, 120)
+
+			// AutoFocus focuses the inner input.
+			if tt.e.focused != ctrl.Input().id {
+				t.Fatalf("AutoFocus did not focus the inner input: focused=%v want=%v", tt.e.focused, ctrl.Input().id)
+			}
+			tt.Key(Cmd, KeyA)
+			tt.Type(tc.typed)
+			if got := read(); got != tc.want {
+				t.Fatalf("typed %q: value = %q, want %q", tc.typed, got, tc.want)
+			}
+			tt.Key(0, KeyEnter)
+			if submits != 1 {
+				t.Fatalf("OnSubmit ran %d times, want 1", submits)
+			}
+
+			// Custom widths and row gap apply cleanly over the base styles.
+			inBox := ctrl.Input().Bounds()
+			decBox := ctrl.Decrease().Bounds()
+			incBox := ctrl.Increase().Bounds()
+			if inBox.W != 120 || inBox.H != 36 {
+				t.Errorf("input bounds = %gx%g, want 120x36", inBox.W, inBox.H)
+			}
+			if decBox.W != 40 || incBox.W != 44 {
+				t.Errorf("step button widths = %g, %g, want 40, 44", decBox.W, incBox.W)
+			}
+			if gap := decBox.X - (inBox.X + inBox.W); gap != 12 {
+				t.Errorf("row gap = %g, want 12", gap)
+			}
+
+			// Relabeled buttons still step the value.
+			if err := tt.Click("More"); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(); got != tc.up {
+				t.Errorf("after More: %q, want %q", got, tc.up)
+			}
+			if err := tt.Click("Less"); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(); got != tc.down {
+				t.Errorf("after Less: %q, want %q", got, tc.down)
+			}
+
+			// Focus() focuses the inner input after focus moved away.
+			tt.e.setFocus(0, false)
+			ctrl.Focus()
+			tt.Frame()
+			if tt.e.focused != ctrl.Input().id {
+				t.Errorf("Focus() did not focus the inner input")
+			}
+
+			// Step buttons can be hidden or removed.
+			ctrl.Decrease().Hidden(true)
+			ctrl.Increase().Remove()
+			tt.Frame()
+			if tt.find("More") != 0 {
+				t.Errorf("removed Increase button still present")
+			}
+			if err := tt.Click("Less"); err == nil {
+				t.Errorf("hidden Decrease button was still clickable")
+			}
+			if got := ctrl.Bounds().W; got != inBox.W {
+				t.Errorf("row width with both step buttons gone = %g, want %g", got, inBox.W)
+			}
+		})
+	}
+}
+
+func formatNum(v float64) string {
+	return newNumberFit(0, 10, 1).format(v)
+}
+
+// Disabling a NumberInput or DecimalInput switches the inner input's
+// cursor from CursorText to CursorDefault, even while the pointer rests
+// over it, and an explicit Disabled cursor style on Input overrides it.
+func TestNumberInputDisabledCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		build func(disabled *Signal[bool], custom bool) *NumberInputElement
+	}{
+		{
+			name: "NumberInput",
+			build: func(disabled *Signal[bool], custom bool) *NumberInputElement {
+				n := NumberInput(NewSignal(5.0), 0, 10, 1).Label("Count").Disabled(disabled)
+				if custom {
+					n.Input().Style(style.Disabled(style.Cursor(style.CursorNotAllowed)))
+				}
+				return n
+			},
+		},
+		{
+			name: "DecimalInput",
+			build: func(disabled *Signal[bool], custom bool) *NumberInputElement {
+				n := DecimalInput(NewSignal("5.00"), "0", "10", "0.01").Label("Price").Disabled(disabled)
+				if custom {
+					n.Input().Style(style.Disabled(style.Cursor(style.CursorNotAllowed)))
+				}
+				return n
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dis := NewSignal(false)
+			var ctrl *NumberInputElement
+			tt := NewTester(func() {
+				Column().Style(style.Padding(10), style.Align(style.Start)).Children(func() {
+					ctrl = tc.build(dis, false)
+				})
+			}, 300, 100)
+			r := ctrl.Input().Bounds()
+			center := Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+			tt.MoveTo(center)
+			if got := tt.Cursor(); got != style.CursorText {
+				t.Fatalf("enabled input cursor = %v, want CursorText", got)
+			}
+			// Disabling while hovered updates the cursor immediately.
+			dis.Set(true)
+			tt.Frame()
+			if got := tt.Cursor(); got != style.CursorDefault {
+				t.Fatalf("disabled input cursor while resting = %v, want CursorDefault", got)
+			}
+			// Moving away and back keeps CursorDefault.
+			tt.MoveTo(Point{X: 290, Y: 90})
+			tt.MoveTo(center)
+			if got := tt.Cursor(); got != style.CursorDefault {
+				t.Fatalf("disabled input cursor on re-hover = %v, want CursorDefault", got)
+			}
+			// Re-enabling while hovered restores CursorText.
+			dis.Set(false)
+			tt.Frame()
+			if got := tt.Cursor(); got != style.CursorText {
+				t.Fatalf("re-enabled input cursor = %v, want CursorText", got)
+			}
+
+			// A custom Disabled cursor on Input overrides the default.
+			disCustom := NewSignal(true)
+			tt2 := NewTester(func() {
+				Column().Style(style.Padding(10), style.Align(style.Start)).Children(func() {
+					ctrl = tc.build(disCustom, true)
+				})
+			}, 300, 100)
+			r2 := ctrl.Input().Bounds()
+			tt2.MoveTo(Point{X: r2.X + r2.W/2, Y: r2.Y + r2.H/2})
+			if got := tt2.Cursor(); got != style.CursorNotAllowed {
+				t.Fatalf("custom disabled cursor = %v, want CursorNotAllowed", got)
+			}
+		})
+	}
+}
+
+// TestNumberInputNoNegativeZero: a number typed just below zero rounds to
+// 0, not -0, so the input shows "0" or "0.0" once it loses the focus, as
+// it does with KeepPrecision. Clamping to a fractional negative bound that
+// rounds to zero and formatting an app-set -0 avoid "-0" too.
+func TestNumberInputNoNegativeZero(t *testing.T) {
+	for _, c := range []struct {
+		lo    float64
+		step  float64
+		typed string
+		want  string
+	}{
+		{-5, 0.1, "-0.01", "0.0"},
+		{-5, 1, "-0.4", "0"},
+		{-5, 1, "-0", "0"},
+		{-0.5, 1, "-0.5", "0"},
+	} {
+		v := NewSignal(3.0)
+		tt := numberTester(v, c.lo, 5, c.step)
+		ed := inputIn(t, tt, "Count")
+		retype(t, tt, "Count", c.typed)
+		tt.Focus("Note")
+		tt.Frame()
+		if math.Signbit(v.Peek()) || ed.text != c.want {
+			t.Errorf("lo %v, step %v, typed %q: value %v (sign bit %v), shows %q, want 0 shown as %q",
+				c.lo, c.step, c.typed, v.Peek(), math.Signbit(v.Peek()), ed.text, c.want)
+		}
+	}
+	v := NewSignal(math.Copysign(0, -1))
+	tt := numberTester(v, -5, 5, 0.1)
+	if got := inputIn(t, tt, "Count").text; got != "0.0" {
+		t.Errorf("initial -0 with step 0.1 shows %q, want \"0.0\"", got)
+	}
+}

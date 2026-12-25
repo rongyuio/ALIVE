@@ -76,8 +76,9 @@ the title of the window opened last is the page's.
   clipboard's text, through the browser's copy, cut and paste. On a Mac,
   `ui.Cmd` is Control in a browser, which reports shortcuts as a non-macOS
   platform.
-- **Files dropped** on a window: `Element.OnFileDrop` and
-  `Element.OnFileDragOver` work as on desktops. Browsers give no paths, so
+- **Files dropped** on a window: `Element.OnFileDrop`,
+  `Element.OnFileDragOver` and `Element.OnFileDragHover` work as on
+  desktops. Browsers give no paths, so
   the backend reads the files as they drop and keeps them at paths of its
   own, as `/mygo-drop/3/photo.png`, which `os.Open`, `os.ReadFile`,
   `os.Stat` and `os.ReadDir` read; the files of the last 16 drops stay.

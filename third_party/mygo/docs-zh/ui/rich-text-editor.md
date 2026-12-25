@@ -112,7 +112,7 @@ doc.Edit(func(e *richtext.Edit) {
 
 `EditorOptions` 配置：
 
-- `Label`（默认 `"Rich text"`）和 `Placeholder`；
+- `Label`（默认 `"Rich text"`，随窗口语言翻译）和 `Placeholder`；
 - `Font`（字体族）、`FontSize`（DIP）和 `LineHeight`（em）；
 - `ReadOnly`（可选择、可复制、链接可单击）和 `NoMarkdown`（禁用 Markdown 输入快捷方式）；
 - `OnChange func()`：用户在编辑器中每次编辑后运行；

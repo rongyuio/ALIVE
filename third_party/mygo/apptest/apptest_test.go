@@ -166,6 +166,38 @@ func TestNotifications(t *testing.T) {
 	}
 }
 
+// TestClickNotificationAction: an action tapped on a notification reaches
+// the app, and the notification is gone.
+func TestClickNotificationAction(t *testing.T) {
+	apptest.Reset()
+	mygo.ClearNotifications()
+	n := mygo.NewNotification(mygo.NotificationOptions{ID: "msg/3", Title: "Grace", Actions: []mygo.NotificationAction{
+		{ID: "read", Title: "Mark as read"},
+		{ID: "open", Title: "Open", Foreground: true},
+	}})
+	var got []string
+	n.OnAction(func(action string) { got = append(got, "notification "+action) })
+	off := mygo.App.OnNotificationAction(func(id, action string) { got = append(got, "app "+id+" "+action) })
+	defer off()
+	if err := n.Show(); err != nil {
+		t.Fatal(err)
+	}
+	shown := apptest.Notifications()
+	if len(shown) != 1 || !slices.Equal(shown[0].Actions, []mygo.NotificationAction{
+		{ID: "read", Title: "Mark as read"},
+		{ID: "open", Title: "Open", Foreground: true},
+	}) {
+		t.Fatalf("notifications %+v", shown)
+	}
+	apptest.ClickNotificationAction("msg/3", "read")
+	if want := []string{"notification read", "app msg/3 read"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if shown := apptest.Notifications(); len(shown) != 0 {
+		t.Errorf("notifications after the action %+v", shown)
+	}
+}
+
 // TestFailNotifications: the app sees notifications refused.
 func TestFailNotifications(t *testing.T) {
 	a := start(t)

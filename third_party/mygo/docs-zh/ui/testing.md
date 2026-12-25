@@ -112,7 +112,7 @@ if got := tt.Announcements(); !slices.Equal(got, []string{"Exported 12 photos"})
 
 ## 初始设置
 
-`ui.NewTesterWith(view, w, h, opts)` 像 `NewTester` 一样创建测试器，并从第一帧起使用 `ui.TesterOptions` 的设置，视图的第一次运行就能看到它们：`Dark`、`ReduceMotion`、`Preferences`，以及虚拟时钟开始的时间 `Now`，这样读取时间的绘制在每次运行中都画出相同的像素：
+`ui.NewTesterWith(view, w, h, opts)` 像 `NewTester` 一样创建测试器，并从第一帧起使用 `ui.TesterOptions` 的设置，视图的第一次运行就能看到它们：`Dark`、`ReduceMotion`、`Preferences`、`FontRendering`（在 Linux 上用于测试桌面的 Pango 字体渲染，例如启用 hint metrics 或次像素抗锯齿，而不是 GTK 4 的自动默认值），以及虚拟时钟开始的时间 `Now`，这样读取时间的绘制在每次运行中都画出相同的像素：
 
 ```go
 tt := ui.NewTesterWith(view, 400, 300, ui.TesterOptions{

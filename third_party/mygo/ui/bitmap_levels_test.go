@@ -108,6 +108,44 @@ func TestImageRegionSmaller(t *testing.T) {
 	}
 }
 
+// The level a bitmap shows from is of its size, not of where it is: moving
+// by parts of a pixel, as a list scrolls or a drawer slides, its edges
+// round to a pixel more or less, which flickered between two levels.
+func TestBitmapLevelStaysAsItMoves(t *testing.T) {
+	// Stripes of 2 pixels, 4 times smaller: gray from the second level,
+	// stripes from the first.
+	draws := map[string]func(p *Painter, bm *Bitmap, r Rect){
+		"Image":       func(p *Painter, bm *Bitmap, r Rect) { p.Image(bm, r, FillBox) },
+		"ImageRegion": func(p *Painter, bm *Bitmap, r Rect) { p.ImageRegion(bm, Rect{}, r) },
+	}
+	for name, draw := range draws {
+		for _, c := range []struct {
+			scale, size float32
+			px          int
+		}{
+			{1, 46.5, 186},
+			{2.625, 88 / 2.625, 352}, // 88 pixels, a little more in float32
+		} {
+			for i := range 10 {
+				var bm *Bitmap
+				at := 10 + float32(i)/10
+				tt := NewTester(func() {
+					Box().Style(style.Width(100), style.Height(100)).Draw(func(p *Painter, _ Rect) {
+						if bm != nil {
+							draw(p, bm, Rect{X: at, Y: at, W: c.size, H: c.size})
+						}
+					})
+				}, 100, 100)
+				bm = NewBitmap(stripedImage(c.px, c.px, 2, 0))
+				tt.SetScale(c.scale)
+				if len(bm.levels) != 2 {
+					t.Errorf("%s: %d pixels shown %v wide at %v, at scale %v, from level %d, want 2", name, c.px, c.size, at, c.scale, len(bm.levels))
+				}
+			}
+		}
+	}
+}
+
 func TestHalve(t *testing.T) {
 	// 3×3 of values 0, 40, 80 by column: an odd column counts twice.
 	img := image.NewRGBA(image.Rect(0, 0, 3, 3))

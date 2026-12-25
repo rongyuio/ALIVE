@@ -377,9 +377,10 @@ type tableStrip struct {
 	linked int
 	// s is the scroll sideways the strip was placed at, w and h its size,
 	// rowW the width its columns were placed in; wx and ww are where its
-	// wrap is and how wide.
-	s, w, h, rowW, wx, ww float32
-	placing               bool
+	// wrap is and how wide. view is how wide the view was that the columns
+	// were made for (VirtualColumns).
+	s, w, h, rowW, wx, ww, view float32
+	placing                     bool
 	// look is how a row choosing cells shows them (CellSelect).
 	look *cellLook
 }
@@ -426,7 +427,7 @@ func (s *tableStrip) parentOf(j int) nodeID {
 
 // follows reports whether a row places its cells again as the rows
 // scroll sideways: those pinned stay where they are in view, and with
-// VirtualColumns, those in view come.
+// VirtualColumns, those in view come, also as the view widens.
 func (s *tableStrip) follows() bool { return s.wrap != 0 || s.t.virtCols }
 
 // ContentSize returns the least width of the columns, and the height of
@@ -562,9 +563,8 @@ func (s *tableStrip) placeEdges(rtl bool) {
 		if id == 0 {
 			continue
 		}
-		if n := e.n(id); n.base != st {
-			n.base = st
-			e.setStyle(id, st)
+		if e.n(id).base != st {
+			e.setBase(id, st)
 		}
 		_, sized := t.width(j)
 		t.setHidden(id, !sized && t.pos[j] == last)
@@ -653,8 +653,9 @@ func (s *tableStrip) window(g *tableGeom, sx float32) {
 	e := t.e
 	n := len(t.ord)
 	lo, hi := 0, n
+	s.view = t.rowsW()
 	if g.allW {
-		vw := t.rowsW()
+		vw := s.view
 		x0, x1 := sx-vw/2, sx+vw+vw/2
 		lo = t.frozenN + sort.Search(n-t.frozenN, func(i int) bool {
 			k := t.frozenN + i
@@ -896,7 +897,7 @@ func (t *tableCore) headPointer(j int, ev PointerEvent) {
 			e.pressTaken = true
 			if id := t.head.cells[j]; id != 0 {
 				// Pressed, and drawn above the headers it goes over.
-				e.setStyle(id, e.styles.with(e.n(id).base, style.Background(style.Palette.SurfacePressed), style.ZIndex(1)))
+				e.setStyle(id, e.styles.with(e.composeStyle(id), style.Background(style.Palette.SurfacePressed), style.ZIndex(1)))
 			}
 		}
 		sign := float32(1)
@@ -924,7 +925,7 @@ func (t *tableCore) headPointer(j int, ev PointerEvent) {
 		*m = tableMove{}
 		if moved {
 			if id := t.head.cells[j]; id != 0 {
-				e.setStyle(id, e.n(id).base)
+				e.setStyle(id, e.composeStyle(id))
 			}
 			e.mark(t.head.holder, dirtyWindow|dirtyPaint)
 			if !t.lay.Equal(from) {

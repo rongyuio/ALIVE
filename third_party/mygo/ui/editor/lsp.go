@@ -485,9 +485,9 @@ func (v *view) keepInlays() []inlay {
 	return v.inlayScratch
 }
 
-// inlaysChanged forgets the widths of the lines whose inlays differ from
-// old's, both sorted by offset: an app may set the same inlays every
-// frame, which leaves the widths of lines out of view as they are.
+// inlaysChanged forgets the widths and wraps of the lines whose inlays
+// differ from old's, both sorted by offset: an app may set the same inlays
+// every frame, which leaves those of lines out of view as they are.
 func (v *view) inlaysChanged(old []inlay) {
 	a, b := old, v.inlays
 	for len(a) > 0 || len(b) > 0 {
@@ -506,8 +506,7 @@ func (v *view) inlaysChanged(old []inlay) {
 			j++
 		}
 		if !slices.Equal(a[:i], b[:j]) {
-			line := v.text.LineOf(at)
-			v.measured.forget(line, line)
+			v.forgetLines(at, at)
 		}
 		a, b = a[i:], b[j:]
 	}

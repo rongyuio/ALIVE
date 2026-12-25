@@ -114,6 +114,7 @@ func TestMain(m *testing.M) {
 		fmt.Println("skipping e2e tests; set MYGO_E2E=1 to run them in a desktop session")
 		os.Exit(0)
 	}
+	takeEarlyInput()
 	if mode := os.Getenv("MYGO_E2E_CLIPBOARD_PEER"); mode != "" {
 		clipboardPeer(mode)
 		return
@@ -239,6 +240,21 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(code)
+}
+
+// takeEarlyInput has WebView2's browser give a page the input that comes
+// before its first frame. Chromium holds back that frame of a page at an
+// http or https URL until it has something to show, and drops the input
+// that comes meanwhile without a word, that of the DevTools protocol
+// included: a test that clicks such a page as soon as its script ran lost
+// the click now and then. ChromeDriver starts Chrome with the same switch.
+// The processes the tests start inherit the variable, as a browser running
+// with other arguments refuses them its data.
+func takeEarlyInput() {
+	const name, flag = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--allow-pre-commit-input"
+	if args := os.Getenv(name); runtime.GOOS == "windows" && !strings.Contains(args, flag) {
+		os.Setenv(name, strings.TrimSpace(args+" "+flag))
+	}
 }
 
 // warmUp shows a page once before the tests, so that the first test to
@@ -585,6 +601,31 @@ func newWindow(t *testing.T, opts mygo.WindowOptions) *mygo.Window {
 	w := mygo.NewWindow(opts)
 	t.Cleanup(w.Destroy)
 	return w
+}
+
+func TestRuntimeName(t *testing.T) {
+	for _, name := range []string{"", "desktop", "__mygo", "location"} {
+		t.Run("name="+name, func(t *testing.T) {
+			w := newWindow(t, mygo.WindowOptions{Hidden: true, Page: mygo.PageOptions{
+				RuntimeName:   name,
+				PreloadScript: `window.atStart = window.desktop || window.mygo`,
+			}})
+			if err := w.Page().LoadURL("app://localhost/session/runtime"); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, w, "document.title === 'runtime'")
+			if name == "desktop" {
+				if mustEval(t, w, `window.atStart === window.desktop && !("mygo" in window)`) != true {
+					t.Fatal("the custom name should leave window.mygo free")
+				}
+			} else if mustEval(t, w, `window.atStart === window.mygo`) != true {
+				t.Fatal("empty and reserved names should use the default")
+			}
+			if got := mustEval(t, w, `window.atStart.call("Greeter.Greet", "page")`); got != "Hello, page!" {
+				t.Errorf("call through the runtime: %v", got)
+			}
+		})
+	}
 }
 
 func TestIPCAndProtocol(t *testing.T) {

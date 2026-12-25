@@ -858,9 +858,8 @@ func (e *engine) sweepStyles() {
 	})
 }
 
-// A styleHolder is a node's widget or view that keeps ids of styles its
-// elements may not hold meanwhile, as a list keeps its rows' for the rows
-// it makes later: it passes each to keep.
+// A styleHolder keeps style IDs that elements may not hold, such as a
+// list's row styles or a drag preview's look. It passes each to keep.
 type styleHolder interface {
 	eachStyleID(t *styleTable)
 }
@@ -881,10 +880,13 @@ func (t *styleTable) keep(id *uint32) {
 
 // eachStyleID passes each id of a style the window holds to keep, but
 // the inspector's: its elements' and their layers', and those of the
-// widgets and views that keep their own (styleHolder). A sweep keeps
-// them, and compaction moves them (compactStyles).
+// widgets, views and gestures that keep their own (styleHolder). A sweep
+// keeps them, and compaction moves them (compactStyles).
 func (e *engine) eachStyleID() {
 	t := &e.styles
+	if e.gesture != nil {
+		e.gesture.eachStyleID(t)
+	}
 	for i := range e.nodes {
 		n := &e.nodes[i]
 		t.keep(&n.base)

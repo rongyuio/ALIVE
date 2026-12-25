@@ -142,7 +142,7 @@ omits those for custom framing.
 
 `EditorOptions` configures:
 
-- `Label` (default `"Rich text"`) and `Placeholder`;
+- `Label` (default `"Rich text"`, in the window's language) and `Placeholder`;
 - `Font` (family), `FontSize` (DIPs), and `LineHeight` (ems);
 - `ReadOnly` (selectable, copyable, clickable links) and `NoMarkdown`
   (disables Markdown typing shortcuts);

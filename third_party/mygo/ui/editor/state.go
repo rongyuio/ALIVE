@@ -69,6 +69,12 @@ type State struct {
 	// Whitespace says where spaces and tabs show as dots and arrows:
 	// within selections by default.
 	Whitespace Whitespace
+	// Invisible characters, as zero-width spaces and the controls of
+	// bidirectional text that Trojan Source hides code with, show as a
+	// space in a box of the theme's Warning color, which reorders
+	// nothing, and spaces other than U+0020 are outlined;
+	// NoInvisibleCharacters shows them as the text's font does.
+	NoInvisibleCharacters bool
 	// WrapGuides draws guides at these columns, as 80 and 100.
 	WrapGuides []int
 	// NoIndentGuides hides the lines that show indentation levels.
@@ -136,6 +142,10 @@ type State struct {
 	// fields follow the theme's; its TrackWidth, 0, is 10 DIPs unless the
 	// theme's style sets one, as the editor's bar has always been.
 	Scrollbar ScrollbarStyle
+	// ScrollMarks adds app marks, such as bookmarks, to the vertical
+	// scroll bar while it has room to scroll. The first 2,000 marks draw
+	// in order, beneath diagnostics and the thumb.
+	ScrollMarks []ScrollMark
 	// Placeholder shows while the buffer is empty.
 	Placeholder string
 	// Label names the editor for assistive technology.
@@ -192,8 +202,20 @@ type State struct {
 	// own.
 	ContextMenu func(m *ui.Menu)
 	// GutterMarks marks lines in the gutter, as breakpoints or
-	// bookmarks: a dot of their color.
+	// bookmarks: a dot of their color, or their Icon.
 	GutterMarks []GutterMark
+	// GutterMarkColumn keeps the room of the gutter's icon column from
+	// the start, so the text does not move when the first icon is set, as
+	// a code editor's glyph margin does.
+	GutterMarkColumn bool
+	// GutterMarkHint, when its Color is set, shows on the line under the
+	// pointer in the gutter that has no mark, offering one, as a faint
+	// bookmark or breakpoint: its Icon in its Color, and its Tooltip over
+	// it ("Add bookmark"). Its Line is not used.
+	GutterMarkHint GutterMark
+	// OnGutterMarkClick is called for a click in the icon column, before
+	// OnGutterClick, which the rest of the gutter keeps.
+	OnGutterMarkClick func(line int)
 	// LineBackgrounds fill the rows of lines with colors, under the
 	// text and the selections, as the statement a key runs: not the
 	// gutter, nor the lines folds hide. They keep their line numbers as
@@ -356,9 +378,9 @@ func (st *State) options() options {
 	return options{
 		readOnly: st.ReadOnly, font: st.Font, lineHeight: st.LineHeight, tabSize: st.TabSize, indent: st.Indent,
 		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, wrapIndent: st.WrapIndent, textAlign: st.TextAlign, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
-		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
+		noInvisibles: st.NoInvisibleCharacters, wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
-		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar,
+		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar, scrollMarks: st.ScrollMarks,
 		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd,
 		folding: !st.NoFolding, keepFoldMarkers: st.KeepFoldMarkers,
 		bracketColors: st.BracketColors, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
@@ -367,7 +389,7 @@ func (st *State) options() options {
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, changeColumn: st.ChangeColumn, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
+		onGutterClick: st.OnGutterClick, markColumn: st.GutterMarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}
@@ -375,7 +397,7 @@ func (st *State) options() options {
 
 // Selections returns the editor's selections, in order.
 func (st *State) Selections() []Selection {
-	st.ensure()
+	st.read()
 	st.ed.track()
 	out := make([]Selection, len(st.ed.sels))
 	for i, s := range st.ed.sels {
@@ -388,7 +410,7 @@ func (st *State) Selections() []Selection {
 // scrolling follow. Like Selections, CursorPos and SelectedText, a
 // binding reading it follows the selections.
 func (st *State) Selection() Selection {
-	st.ensure()
+	st.read()
 	st.ed.track()
 	p := st.ed.primary()
 	return Selection{Anchor: p.anchor, Head: p.head}
@@ -419,14 +441,14 @@ func (st *State) Cursor() int { return st.Selection().Head }
 
 // CursorPos returns the line and column of the newest caret.
 func (st *State) CursorPos() Pos {
-	st.ensure()
+	st.read()
 	st.ed.track()
 	return posOf(st.ed.view.text, st.ed.primary().head)
 }
 
 // SelectedText returns the text of the selections, joined by newlines.
 func (st *State) SelectedText() string {
-	st.ensure()
+	st.read()
 	st.ed.track()
 	return st.ed.selectedText()
 }
@@ -559,7 +581,7 @@ func (st *State) ViewportHeight() float64 { return float64(st.ed.viewH) }
 // the lines of a long text far from the view may take the rows they are
 // estimated to for a few frames, until they are measured.
 func (st *State) LineTop(line int) float64 {
-	st.ensure()
+	st.read()
 	return st.ed.view.heights.top(line)
 }
 
@@ -592,7 +614,7 @@ func (st *State) ColumnX(col int) float32 {
 // For a line far from the view with SoftWrap, Y may be an estimate for a
 // few frames, as LineTop's is.
 func (st *State) Rect(off int) (ui.Rect, bool) {
-	st.ensure()
+	st.read()
 	off = max(0, min(off, st.ed.view.text.Len()))
 	r, ok := st.ed.caretRect(off)
 	if !ok {
@@ -608,7 +630,7 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 // OnInput pointer events use the outer box. Subtract the editor's left
 // border and padding from X and its top border and padding from Y.
 func (st *State) OffsetAt(p ui.Point) (int, bool) {
-	st.ensure()
+	st.read()
 	ed := &st.ed
 	if !(ui.Rect{W: ed.r.W, H: ed.r.H}).Contains(p) || ed.regionAt(p.X, p.Y) != regionText {
 		return 0, false
@@ -710,12 +732,15 @@ func (st *State) FindQuery() FindQuery { return st.ed.find.queryState() }
 
 // SetFindQuery sets what FindNext and FindPrevious search for, without
 // opening the find bar or moving the selection.
-func (st *State) SetFindQuery(q FindQuery) { st.ed.find.setQuery(q) }
+func (st *State) SetFindQuery(q FindQuery) {
+	st.ed.find.setQuery(q)
+	st.ed.update()
+}
 
 // FindMatches returns how many matches the find bar has, and which is
 // chosen, from 0.
 func (st *State) FindMatches() (count, current int) {
-	st.ensure()
+	st.read()
 	f := &st.ed.find
 	if !f.open {
 		return 0, 0
@@ -880,7 +905,7 @@ func (st *State) SetBlocks(blocks []Block) {
 
 // Blocks returns the blocks shown, where the edits since moved them.
 func (st *State) Blocks() []Block {
-	st.ensure()
+	st.read()
 	out := make([]Block, len(st.ed.view.blocks))
 	for i := range out {
 		out[i] = st.ed.view.blocks[i].Block
@@ -907,7 +932,7 @@ func (st *State) SetLineStyles(styles []LineStyle) {
 
 // LineStyles returns the styles shown, where the edits since moved them.
 func (st *State) LineStyles() []LineStyle {
-	st.ensure()
+	st.read()
 	out := make([]LineStyle, len(st.ed.view.lineStyles))
 	for i, s := range st.ed.view.lineStyles {
 		out[i] = s.LineStyle
@@ -963,6 +988,22 @@ func (st *State) ensure() {
 	ed.update()
 }
 
+// read readies the state for methods that only read it: nothing they do
+// shows, so the editor is laid out again only for an edit of the buffer it
+// hadn't followed yet, which followBuffer then takes for followed.
+func (st *State) read() {
+	ed := &st.ed
+	if ed.c == nil || ed.view.buf != st.Buffer || ed.sels == nil {
+		st.ensure()
+		return
+	}
+	version := ed.view.version
+	ed.sync()
+	if ed.view.version != version {
+		ed.update()
+	}
+}
+
 // gutterDigits is the gutter's digits for State.GutterDigits: three when it
 // is not set.
 func gutterDigits(n int) int {
@@ -976,13 +1017,13 @@ func gutterDigits(n int) int {
 // follows the edits, as a status bar of the line count or a file's mark
 // of unsaved changes (Buffer.Modified).
 func (st *State) Version() uint64 {
-	st.ensure()
+	st.read()
 	st.ed.track()
 	return st.Buffer.Version()
 }
 
 // Refresh shows the State's options as they are now: an editor reads its
-// fields as it is made, and as the State's methods are called, so a
-// change of a field alone shows once Refresh is called, as the editor is
-// retained, not built again every frame.
+// fields as it is made, and as the State's methods that change it are
+// called, so a change of a field alone shows once Refresh is called, as
+// the editor is retained, not built again every frame.
 func (st *State) Refresh() { st.ensure() }

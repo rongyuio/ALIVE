@@ -85,7 +85,7 @@ protocol.SetBodyLimits(protocol.BodyLimits{
 })
 ```
 
-超出限制的请求不经处理器直接应答：请求体本身就超出任一限制时返回 413，因为它永远放不下；会超出正在处理的上传所剩额度时返回 503。在处理器中设限（如 `http.MaxBytesReader`）来不及保护内存：那时后端已经读完了请求体。在桌面上，已知大小的请求体在复制前检查，流式请求体在每块到达时计数。请求体一直计数到处理器返回，因此读完上传后再流式发送长响应的处理器，会一直占用这些字节。没有请求体 API 的 WebKitGTK 版本不向 Go 提供可计数的请求体。手机的宿主会交来完整的请求体，因此限制在那里不起作用；浏览器没有自定义协议。
+超出限制的请求不经处理器直接应答：请求体本身就超出任一限制时返回 413，因为它永远放不下；会超出正在处理的上传所剩额度时返回 503。在处理器中设限（如 `http.MaxBytesReader`）来不及保护内存：那时后端已经读完了请求体。在桌面上，已知大小的请求体在复制前检查，流式请求体在每块到达时计数。请求体一直计数到处理器返回，因此读完上传后再流式发送长响应的处理器，会一直占用这些字节。在较旧的 macOS 上，页面对 Go 方法的调用也经由协议到达 Go，但不计数，也不会被拒绝。没有请求体 API 的 WebKitGTK 版本不向 Go 提供可计数的请求体。手机的宿主会交来完整的请求体，因此限制在那里不起作用；浏览器没有自定义协议。
 
 在 Windows 上，处理器返回或写入达到 1 MB 后，WebView2 才开始接收响应，其余部分随后流式传输；WebView2 读取不及时，处理器的写入就会等待。WebView2 一次只读取一个自定义协议响应，而且似乎读完整个响应后才向页面交付内容。因此，服务器发送事件或长轮询等持续保持响应连接的处理器，只有返回后才能将内容交给页面；写入超过 1 MB 后，还会阻塞应用的其他响应。这类更新请改用[事件](bindings.md#事件)发送。同样，请求文件剩余部分的 `<video>` 或 `<audio>`（`Range: bytes=X-`）一次最多获取 4 MB：处理器收到的范围会缩小为 `bytes=X-(X+4 MB-1)`，并返回该部分内容（206），`protocol.FileServer` 和 `http.ServeFile` 均如此处理。播放时，元素会继续请求后续内容。WebView2 释放响应后，请求上下文会被取消，处理器便可停止写入。
 
@@ -168,7 +168,9 @@ window.mygo.on("plugin-reply", (reply) => { ... });
 
 ## mygo-runtime 包
 
-MyGo 把它的运行时作为 `window.mygo` 注入每个页面。新项目依赖的 `mygo-runtime` npm 包为它提供类型和导入方式；生成的客户端就建立在它之上。
+MyGo 默认把运行时作为 `window.mygo` 注入每个页面。新项目依赖的 `mygo-runtime` npm 包为它提供类型和导入方式，生成的客户端也基于这个包。
+
+如果网页自身需要使用 `window.mygo`，可以在窗口或 Web 视图的选项中设置 `Page: mygo.PageOptions{RuntimeName: "desktop"}`。从预加载脚本开始，就可以通过 `window.desktop` 访问运行时。请选择未占用的属性名。如果浏览器已占用该名称或 MyGo 保留了该名称，运行时会回退到 `window.mygo`。配套版本的 `mygo-runtime` 包和生成的客户端支持这两种名称。改名不会改变页面的信任范围。
 
 ```ts
 import { currentWindow, isMyGo, onFileDrop, runtime } from "mygo-runtime";
@@ -410,9 +412,9 @@ win.Page().SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOpt
 
 ## 预加载脚本
 
-`PageOptions.PreloadScript` 在窗口的每个页面中运行 JavaScript，且早于页面自己的脚本，此时 `window.mygo` 已存在。
+`PageOptions.PreloadScript` 在窗口的每个页面中运行 JavaScript，且早于页面自己的脚本，此时 MyGo 运行时已经可用。
 
-它只在顶层框架中运行。`PreloadAllFrames` 让它也在页面的 iframe 中运行，无论 iframe 的源是什么，且在每个 iframe 启动时运行，浏览器需要这样才能看到从其他站点嵌入的播放器加载了什么。iframe 中没有 `window.mygo`：要把 iframe 发现的内容告诉页面，请发送到 `window.top`。
+它只在顶层框架中运行。`PreloadAllFrames` 让它也在页面的 iframe 中运行，无论 iframe 的源是什么，且在每个 iframe 启动时运行，浏览器需要这样才能看到从其他站点嵌入的播放器加载了什么。iframe 中没有 MyGo 运行时。要把 iframe 发现的内容告诉页面，请发送到 `window.top`。
 
 ## 网页检查器
 

@@ -27,13 +27,13 @@ which `go tool mygo` runs at the version it pins.
 The CLI is a Go program, which Go runs too, without installing it:
 
 ```sh
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15 init my-app
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16 init my-app
 ```
 
 `go install` puts `mygo` on your `PATH`:
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.15
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.16
 ```
 
 Either way, building apps needs Go, which compiles them.
@@ -207,6 +207,11 @@ says so: ad hoc signatures change with every build, and macOS takes each
 one for another app. `-sign` uses another identity, which a provisioning
 profile needs, and `-sign -` signs ad hoc.
 
+The app also serves its frontend to web browsers while mygo dev runs, at
+the address it prints after the dev server's, with the runtime its windows'
+pages have: see [in a browser](frontend.md#in-a-browser). Rebuilds reload
+the tabs. Phones' development apps do not.
+
 With `-web`, mygo dev develops an app of [native UI in browsers](ui/browsers.md)
 instead: it compiles the app to WebAssembly, serves it at
 `http://localhost:5174` (or the next free port), opens it, and rebuilds it as
@@ -222,6 +227,8 @@ compiles. `o` opens the page again.
 | `-port` | with `-web`, the port to serve the app at, or the next free one (default: 5174) |
 | `-open` | with `-web`, opens the app in the browser (default: true) |
 | `-lang` | runs the app in a language, such as `de` or `zh-Hant`, or a pseudo locale, `en-XA` or `ar-XB`, without changing the language it keeps; see [trying a language](i18n.md#trying-a-language) |
+| `-browser` | also serves the app's frontend to web browsers, with its Go methods (default: true) |
+| `-browser-port` | the port browsers open (default: a free one, kept while mygo dev runs) |
 | `-background` | starts the app, and again after each rebuild, without bringing it to the front: its windows show without the focus until you click one, so the editor keeps it as you save (a maximized window on Windows still takes it), and on macOS and Windows behind the app you are in rather than over it |
 
 ## mygo build

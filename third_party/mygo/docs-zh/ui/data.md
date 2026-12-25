@@ -239,7 +239,7 @@ func (t Toast) Equal(o Toast) bool {
 }
 ```
 
-方法是 `func (T) Equal(T) bool`（也可以定义在 `*T` 上），`T` 不能是指针：指针的 store 仍按原来的方式比较。`Equal` 忽略的内容仍会到达 store：行的 store 给出条目当前的样子，包括它的新函数，但不会为这些函数唤醒任何东西。`Equal` 把值与上次通知的值的浅拷贝比较，浅拷贝与它共享切片和 map，所以 `Update` 改变 `Equal` 读取的切片时，要替换这个切片（`t.Buttons = append(t.Buttons[:len(t.Buttons):len(t.Buttons)], b)`），而不是原地写入它的元素：那样的写入 `Equal` 在两边都会看到。
+方法是 `func (T) Equal(T) bool`（也可以定义在 `*T` 上），`T` 不能是指针：指针的 store 仍按原来的方式比较。`For`、`List`、`Table`、`Tree` 和 `GridView` 也用同一个方法判断同一键下的条目是否变化。`Equal` 忽略的内容仍会到达 store：行的 store 给出条目当前的样子，包括它的新函数，但不会为这些函数唤醒任何东西。`Equal` 把值与上次通知的值的浅拷贝比较，浅拷贝与它共享切片和 map，所以 `Update` 改变 `Equal` 读取的切片时，要替换这个切片（`t.Buttons = append(t.Buttons[:len(t.Buttons):len(t.Buttons)], b)`），而不是原地写入它的元素：那样的写入 `Equal` 在两边都会看到。
 
 ### 协调新数据
 

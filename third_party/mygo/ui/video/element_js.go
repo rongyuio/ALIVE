@@ -13,7 +13,7 @@ import (
 
 // In browsers, a video element plays the video, not in the page: it
 // decodes, plays the sound and keeps the clock, and WebGL uploads each
-// picture from it, GPU to GPU (texSubImage2D of the element). Where the
+// picture from it, GPU to GPU (texImage2D of the element). Where the
 // browser has requestVideoFrameCallback, each picture the element
 // presents wakes the window; elsewhere the window asks for frames at the
 // display's rate while it plays. Bytes in memory play from a Blob's URL.

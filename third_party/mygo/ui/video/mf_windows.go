@@ -290,6 +290,19 @@ func newEngine(s source) (ui.VideoEngine, error) {
 	if err := loadMediaFoundation(); err != nil {
 		return nil, err
 	}
+	if s.data != nil {
+		if p, ok := mp4H264ProfileBytes(s.data); ok {
+			if err := errUnsupportedWindowsH264(uint32(p)); err != nil {
+				return nil, err
+			}
+		}
+	} else if s.path != "" {
+		if p, ok := mp4H264Profile(s.path); ok {
+			if err := errUnsupportedWindowsH264(uint32(p)); err != nil {
+				return nil, err
+			}
+		}
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// COM, for CoCreateInstance on this thread: the app's thread may

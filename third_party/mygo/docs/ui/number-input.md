@@ -39,6 +39,18 @@ ui.NumberInput(multiplier, 0.1, 10, 0.1, precise).Label("Multiplier")
 To react to a change, read the signal in a binding, `ui.Watch` or
 `ui.Effect`.
 
+`ui.NumberInput` returns a `*ui.NumberInputElement` (embedding
+`ui.Element`, the row): `Input()` returns its `*ui.TextInputElement`,
+`Decrease()` and `Increase()` its step buttons, and `Focus` and
+`AutoFocus` focus the input:
+
+```go
+n := ui.NumberInput(copies, 1, 99, 1).Label("Copies").Style(s.Gap(2))
+n.Input().Style(s.Width(64))
+n.Decrease().Label("Fewer copies")
+n.Increase().Label("More copies")
+```
+
 A label beside the input can change the value too as the pointer drags
 across it, as in design tools: give it `Scrub` with the same value, bounds
 and step (see [scrub area](scrub-area.md)).

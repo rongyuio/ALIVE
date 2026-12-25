@@ -391,7 +391,9 @@ func (t Toast) Equal(o Toast) bool {
 ```
 
 The method is `func (T) Equal(T) bool` (or on `*T`), for a `T` that is not
-a pointer: a store of a pointer compares as before. What `Equal` ignores
+a pointer: a store of a pointer compares as before. `For`, `List`,
+`Table`, `Tree` and `GridView` use the same method to tell whether an
+item changed under its key. What `Equal` ignores
 still reaches the store: a row's store gives the item as it is now, its
 new funcs included, but wakes nothing for them. `Equal` compares the value
 with a shallow copy of the value last told, which shares its slices and

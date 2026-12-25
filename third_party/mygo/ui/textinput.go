@@ -100,6 +100,7 @@ var inputStyle = &lazyStyle{make: func() style.Attr {
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
 		style.Invalid(style.BorderColor(style.Palette.Danger)),
+		style.Disabled(style.Cursor(style.CursorDefault)),
 	)
 }}
 
@@ -140,7 +141,7 @@ func TextInputBufferBase(buf *TextBuffer) *TextInputElement {
 		panic("ui: TextInputBufferBase of a nil TextBuffer")
 	}
 	c := here()
-	el := c.add(kindBox).baseStyle(style.Cursor(style.CursorText)).Role(RoleTextField)
+	el := c.add(kindBox).baseStyle(style.Cursor(style.CursorText), style.Disabled(style.Cursor(style.CursorDefault))).Role(RoleTextField)
 	ed := newTextEdit(c.e, el.id, nil, buf, false)
 	editMenu(el, ed)
 	return &TextInputElement{Element: el, ed: ed}

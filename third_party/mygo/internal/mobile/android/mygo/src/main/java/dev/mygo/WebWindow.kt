@@ -149,6 +149,8 @@ class WebWindow(context: Context, c: CreateWindowCall) : HostWindow(context, c.i
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
         s.databaseEnabled = true
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
         s.mediaPlaybackRequiresUserGesture = !c.autoplay
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = true

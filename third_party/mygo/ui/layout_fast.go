@@ -609,8 +609,7 @@ func (e *engine) contentHeightWithConst(id nodeID, s *cstyle, m *layMeta, cw flo
 	case n.kind == kindText:
 		e.textReady(id)
 		h := e.textHeight(id, max(cw, 1))
-		ts := e.textStyleOf(id)
-		return h, ts.noWrap || ts.single || ts.maxLines == 1
+		return h, e.textHeightConst(id, max(cw, 1))
 	case n.flags&flagVirtual != 0:
 		_, h := e.ext[id].virt.contentSize()
 		return h, false
@@ -632,6 +631,27 @@ func (e *engine) contentHeightWithConst(id nodeID, s *cstyle, m *layMeta, cw flo
 	}
 	_, h, _, _ := e.flex(id, s, cw, inf, false, m.flags&lmScrollX != 0, false, 0, 0)
 	return h, false
+}
+
+// textHeightConst reports whether text id is as high at every width, laid
+// out at width. A line that MaxLines or SingleLine cuts is as high as what of
+// it shows: its height is the same wherever it is cut if nothing in it, as a
+// larger span or a word in another font, is taller than its own font's line.
+func (e *engine) textHeightConst(id nodeID, width float32) bool {
+	ts := e.textStyleOf(id)
+	if ts.noWrap {
+		return true
+	}
+	if !ts.single && ts.maxLines != 1 {
+		return false
+	}
+	l := e.tcache[id].l
+	if !e.tcache[id].fits(width) || l.Truncated {
+		p, _ := e.textParams(id, inf)
+		l = e.text.LayoutFrom(l, p)
+	}
+	_, _, lh := e.text.Metrics(ts.ts)
+	return len(l.Lines) == 0 || l.Height == lh
 }
 
 // flexFast handles common commit==true flex containers using precomputed

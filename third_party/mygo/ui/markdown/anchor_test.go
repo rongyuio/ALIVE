@@ -111,9 +111,9 @@ func TestViewAnchorStreaming(t *testing.T) {
 }
 
 func TestViewLinksToAnchors(t *testing.T) {
-	src := "[Jump](#target) [Skip](#skip)\n\n" + strings.Repeat("Before.\n\n", 30) + "# Target\n\n# Skip\n"
+	src := "[Jump](#target) [Pass](#skip)\n\n" + strings.Repeat("Before.\n\n", 30) + "# Target\n\n# Skip\n"
 	tt, _, shows, _ := anchorView(t, src, &Options{})
-	clickText(t, tt, "Jump Skip", "Jump")
+	clickText(t, tt, "Jump Pass", "Jump")
 	tt.Advance(time.Second)
 	if !shows("Target") {
 		t.Error("a link to an anchor did not reveal its heading")
@@ -131,12 +131,12 @@ func TestViewLinksToAnchors(t *testing.T) {
 	}}
 	tt, _, shows, _ = anchorView(t, src, o)
 	other, _, otherShows, _ := anchorView(t, src, o)
-	clickText(t, tt, "Jump Skip", "Skip")
+	clickText(t, tt, "Jump Pass", "Pass")
 	tt.Advance(time.Second)
 	if shows("Skip") {
 		t.Fatal("a link handled by OnLink still scrolled")
 	}
-	clickText(t, tt, "Jump Skip", "Jump")
+	clickText(t, tt, "Jump Pass", "Jump")
 	tt.Advance(time.Second)
 	other.Advance(time.Second)
 	if !slices.Equal(clicked, []string{"#skip", "#target"}) {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/internal/bridge"
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/wait"
 	"github.com/egoist/mygo/protocol"
@@ -140,5 +141,71 @@ func TestProtocolRejectedBody(t *testing.T) {
 	wait.For(t, "response", rec.finished)
 	if rec.status != 413 || called {
 		t.Errorf("status %d, handler called %v", rec.status, called)
+	}
+}
+
+// A backend does not count the bodies posted to the bridge's path, whose
+// messages the limits leave alone: those that are not the bridge's count
+// before their handler runs, while backends that do not defer counting
+// (as phones' hosts) are left alone.
+func TestProtocolBridgePathBody(t *testing.T) {
+	if err := protocol.SetBodyLimits(protocol.BodyLimits{MaxInFlightRequestBodyBytes: 8}); err != nil {
+		t.Fatal(err)
+	}
+	defer protocol.SetBodyLimits(protocol.BodyLimits{})
+	svc := &testService{}
+	bindForTest(t, "BridgeBodySvc", svc)
+	var called int
+	if err := protocol.HandleFunc("bridgepath", func(w http.ResponseWriter, r *http.Request) {
+		called++
+		if r.URL.Path == bridge.IPCPath {
+			var other platform.SchemeBodyReservation
+			if status := other.Reserve(1); status != 503 {
+				t.Errorf("another body beside the one being served: status %d, want 503", status)
+				other.Release()
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer protocol.Unhandle("bridgepath")
+	_, fw := readyWindow(t, WindowOptions{})
+
+	// A genuine bridge message larger than the limit is handled and leaves
+	// the budget untouched.
+	ipcBody := secret(fw) + `{"t":"call","id":1,"k":"tok","m":"BridgeBodySvc.Sum","a":[2,3]}`
+	rec := &recorder{finished: make(chan struct{})}
+	req := &platform.SchemeRequest{Context: t.Context(), Method: "POST", URL: "bridgepath://localhost" + bridge.IPCPath, Body: platform.BytesBody([]byte(ipcBody)), BodyUncounted: true, Responder: rec}
+	onMain(func() { fw.H.SchemeRequest(req) })
+	wait.For(t, "ipc response", rec.finished)
+	if rec.status != http.StatusNoContent || called != 0 {
+		t.Fatalf("ipc message: status %d, handler called %d", rec.status, called)
+	}
+	if m := received(t, fw, func(m map[string]any) bool { return m["t"] == "reply" && m["id"] == float64(1) }); m["v"] != float64(5) {
+		t.Fatalf("ipc reply = %v, want 5", m)
+	}
+
+	// Non-bridge posts to the bridge path are counted and refused when over.
+	for _, tc := range []struct {
+		body   string
+		status int
+		called int
+	}{{"12345678", 200, 1}, {"123456789", 413, 1}, {"12345678", 200, 2}} {
+		rec := &recorder{finished: make(chan struct{})}
+		req := &platform.SchemeRequest{Context: t.Context(), Method: "POST", URL: "bridgepath://localhost" + bridge.IPCPath, Body: platform.BytesBody([]byte(tc.body)), BodyUncounted: true, Responder: rec}
+		onMain(func() { fw.H.SchemeRequest(req) })
+		wait.For(t, "response", rec.finished)
+		if rec.status != tc.status || called != tc.called {
+			t.Errorf("%d bytes: status %d after %d calls, want %d after %d", len(tc.body), rec.status, called, tc.status, tc.called)
+		}
+	}
+
+	// A body without BodyUncounted (as phones' hosts pass) is not counted here.
+	rec = &recorder{finished: make(chan struct{})}
+	req = &platform.SchemeRequest{Context: t.Context(), Method: "POST", URL: "bridgepath://localhost/mobile", Body: platform.BytesBody([]byte("123456789")), Responder: rec}
+	onMain(func() { fw.H.SchemeRequest(req) })
+	wait.For(t, "mobile response", rec.finished)
+	if rec.status != 200 || called != 3 {
+		t.Errorf("unflagged body: status %d after %d calls, want 200 after 3", rec.status, called)
 	}
 }

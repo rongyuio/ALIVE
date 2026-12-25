@@ -125,3 +125,59 @@ func TestDragLookOpacity(t *testing.T) {
 		}
 	}
 }
+
+// The drag source and the copy in flight can hold different style IDs.
+// Either look must survive the style table being compacted at idle.
+func TestDragLookSurvivesStyleCompaction(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		active bool
+	}{
+		{"before-drag", false},
+		{"during-drag", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			many := NewSignal(true)
+			var source Element
+			tt := NewTester(func() {
+				Column().Children(func() {
+					source = tcBox("Source", 80, 30).Drag("tab")
+					Show(many.Get, func() {
+						for i := range 900 {
+							Box().Style(style.Width(float32(i)+0.5), style.Height(1))
+						}
+					})
+				})
+			}, 400, 320)
+			defer tt.Close()
+			tt.Frame()
+
+			// Give the look a high slot, then free the slots below it.
+			source.DragLook(style.Opacity(1), style.Background(style.RGB(255, 0, 0)))
+			from := source.Bounds().Center()
+			if tc.active {
+				tt.Press(from, 0)
+				tt.MoveTo(Point{140, 60})
+				source.DragLook() // Only the active drag still holds the red look.
+			}
+			many.Set(false)
+			tt.Frame()
+			n := len(tt.e.styles.list)
+			tt.e.restStyles()
+			if len(tt.e.styles.list) >= n {
+				t.Fatal("style table did not compact")
+			}
+
+			if !tc.active {
+				tt.Press(from, 0)
+			}
+			at := Point{200, 180}
+			tt.MoveTo(at)
+			c := tt.Image().RGBAAt(int(at.X), int(at.Y))
+			tt.Release(at)
+			if c.R != 255 || c.G != 0 || c.B != 0 || c.A != 255 {
+				t.Fatalf("drag copy painted %v, want opaque red", c)
+			}
+		})
+	}
+}

@@ -465,9 +465,11 @@ func runWebDev(ctx context.Context, c *Config, port int, open bool, locale strin
 		case <-ctx.Done():
 			return nil
 		case paths := <-changes:
+			began := time.Now()
 			d.build(ctx, wasm, changeSummary(c.root, paths))
 			if c2, err := loadConfig(c.root); err == nil {
 				if in, err := listBuildInputs(c2); err == nil {
+					in.built = began
 					w.set(in)
 				}
 			}

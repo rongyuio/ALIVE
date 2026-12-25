@@ -212,7 +212,7 @@ ui.For(files, func(f File) string { return f.Path }, func(f File) {
 })
 ```
 
-行接受的是条目的值，因此键不变而条目变了的行会重新创建：按 `==` 判断是否变化，`==` 不能比较的条目（如包含切片的结构体）用 `reflect.DeepEqual`，因此与之前相等的条目保留它的行。**`ui.ForStore`** 则保留行：它的行接受条目的 **store**，就像 Solid 2 中带键函数的 `For` 把条目作为访问器（accessor）传入一样，只要键不变就跟随各自的条目。只运行读取了变化部分的绑定，行内的焦点、光标或滚动位置也保持不变。`Select` 读取条目的一部分：
+行接受的是条目的值，因此键不变而条目变了的行会重新创建：非指针类型有 `Equal` 方法时（`func (T) Equal(T) bool`，也可以定义在 `*T` 上，与 [store](data.md#store) 相同）按 `Equal` 判断是否变化，否则按 `==`，`==` 不能比较的条目（如包含切片的结构体）用 `reflect.DeepEqual`，因此与之前相等的条目保留它的行。**`ui.ForStore`** 则保留行：它的行接受条目的 **store**，就像 Solid 2 中带键函数的 `For` 把条目作为访问器（accessor）传入一样，只要键不变就跟随各自的条目。只运行读取了变化部分的绑定，行内的焦点、光标或滚动位置也保持不变。`Select` 读取条目的一部分：
 
 ```go
 ui.ForStore(todos, func(t Todo) int { return t.ID }, func(t *ui.Store[Todo]) {

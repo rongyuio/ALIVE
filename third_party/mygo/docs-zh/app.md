@@ -136,6 +136,9 @@ export default defineConfig({
 });
 ```
 
+使用 `platforms` 可让文件关联只在指定的构建平台注册。可选值为
+`darwin`、`windows`、`linux`、`ios` 和 `android`；省略该字段时会在所有平台注册。
+
 并在 `Run` 之前注册 `OnOpenFile` 来打开它们，这样它也能收到应用启动时带的文件：
 
 ```go
@@ -143,6 +146,8 @@ mygo.App.OnOpenFile(func(path string) {
 	openDocument(path)
 })
 ```
+
+如需一次处理同一打开事件中的全部路径，使用 `App.OnOpenFiles`。它先于该事件的逐文件回调执行。要接收启动时打开的文件，请在 `Run` 前注册。
 
 它也会收到拖放到应用 Dock 图标上的文件（macOS），以及命令行传入的文件。与深度链接一样，单一实例锁让第一个实例在 Windows 和 Linux 上收到后续实例的文件。
 

@@ -609,6 +609,87 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
+// sessionOutput is output of every kind a snapshot is to keep, each line
+// told apart by what it needs: soft wraps, links, rows that only show a
+// background, blank rows, a shell's prompt, a wide character that wraps.
+const sessionOutput = "wrapped at the edge of the screen, twice over\r\n" +
+	"see \x1b]8;;https://mygo.dev/a\x1b\\the docs\x1b]8;;\x1b\\ now\r\n" +
+	"\x1b[44m\x1b[K\x1b[0m\r\n" +
+	"\x1b[41mred\x1b[0m\x1b[4Cgap\r\n" +
+	"nineteen columns -> \u6f22\u5b57\r\n\r\n\r\n" +
+	"\x1b]133;A\a$ \x1b]133;B\als a long command that wraps\r\n\x1b]133;C\aout\r\n" +
+	"1\r\n2\r\n3\r\n4\r\n5\r\n" +
+	"\x1b[4;33mthe last lines, wrapped on the screen too\x1b[0m\r\n" +
+	"\x1b]8;;https://mygo.dev/b\x1b\\a link\x1b]8;;\x1b\\\r\n"
+
+// sameSession checks that got shows and sends what want does: the cells
+// of the scrollback and the screen, the soft wraps, the cursor with its
+// shape, the modes, and the mouse in the format programs asked for.
+func sameSession(t *testing.T, label string, want, got *Terminal) {
+	t.Helper()
+	(&mirrored{t: t, src: want, dst: got}).same(label)
+	if w, g := cursorShown(t, want), cursorShown(t, got); w != g {
+		t.Errorf("%s: the cursor is %+v, want %+v", label, g, w)
+	}
+	if w, g := mouseSends(t, want.term), mouseSends(t, got.term); w != g {
+		t.Errorf("%s: the mouse sends %s, want %s", label, g, w)
+	}
+}
+
+func cursorShown(t *testing.T, term *Terminal) vt.Cursor {
+	t.Helper()
+	rs, err := vt.NewRenderState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Free()
+	term.mu.Lock()
+	defer term.mu.Unlock()
+	rs.Update(term.term)
+	return rs.Cursor()
+}
+
+// A snapshot shows in another terminal cell for cell, soft wraps, links
+// and backgrounds included, with the cursor's shape, the pointer's and the
+// mouse's format as programs set them; and what the program writes next
+// lands alike.
+func TestSnapshotKeepsAll(t *testing.T) {
+	loadLib(t)
+	for _, c := range []struct{ name, out, next string }{
+		{"rows", "", "x"},
+		{"cursor's shape", "\x1b[6 q", "x"},
+		{"steady cursor", "\x1b[2 q", "x"},
+		{"pointer's shape", "\x1b]22;pointer\x1b\\", "x"},
+		{"mouse", "\x1b[?1000h\x1b[?1002h\x1b[?1015h\x1b[?1006h", "x"},
+		{"wrapping", "wrapped at the edge, going on", "and on and on and on"},
+		{"about to wrap", strings.Repeat("e", 20), "x"},
+		{"no autowrap", "\x1b[?7l", strings.Repeat("a", 25)},
+		{"insert mode", "abc\r\x1b[4h", "x"},
+		{"scrolling region", "\x1b[2;4r\x1b[4;1H", "a\r\nb\r\nc"},
+		{"in a prompt", "\x1b]133;A\a$ \x1b]133;B\al", strings.Repeat("s", 20)},
+		{"alternate screen", "\x1b[?1049h\x1b[Hfull\x1b[3;5H\x1b]8;;https://mygo.dev/c\x1b\\here\x1b]8;;\x1b\\ and on over the edge", "x"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			newTerm := func() *Terminal {
+				term, err := New(Options{Conn: newPipe()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { term.Close() })
+				term.Resize(20, 6)
+				return term
+			}
+			a, b := newTerm(), newTerm()
+			a.Feed([]byte(sessionOutput + c.out))
+			b.Feed(a.Snapshot())
+			sameSession(t, "restored", a, b)
+			a.Feed([]byte(c.next))
+			b.Feed([]byte(c.next))
+			sameSession(t, "after what came next", a, b)
+		})
+	}
+}
+
 // cellCenter returns the middle of a cell of the view, in DIPs.
 func cellCenter(term *Terminal, col, row int) (float32, float32) {
 	v := term.v
@@ -1062,6 +1143,40 @@ func TestMenus(t *testing.T) {
 	tt.RightClickAt(x, y)
 	if got := strings.Join(tt.Menu(), ","); !strings.Contains(got, "複製") || !strings.HasSuffix(got, ",-,清除") {
 		t.Errorf("context menu in Traditional Chinese = %q", got)
+	}
+}
+
+// A terminal the app gives no label is named to assistive technology in
+// the window's language, and one it labels keeps its label.
+func TestTerminalNamedInTheLanguage(t *testing.T) {
+	loadLib(t)
+	open := func() *Terminal {
+		term, err := New(Options{Conn: newPipe()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { term.Close() })
+		return term
+	}
+	plain, labeled := open(), open()
+	made := 0
+	tt := newTester(func() {
+		made++
+		View(plain).Style(style.Width(200), style.Height(100))
+		View(labeled).Label("Build log").Style(style.Width(200), style.Height(100))
+	}, 400, 300)
+	defer tt.SetLocale("")
+	for _, x := range []struct{ lang, want string }{{"en", "Terminal"}, {"zh-Hant", "終端機"}, {"en", "Terminal"}} {
+		tt.SetLocale(x.lang)
+		if _, ok := tt.Find(x.want); !ok {
+			t.Errorf("in %s: no terminal named %q", x.lang, x.want)
+		}
+		if _, ok := tt.Find("Build log"); !ok {
+			t.Errorf("in %s: the app's label is gone", x.lang)
+		}
+	}
+	if made != 1 {
+		t.Errorf("the view was made %d times, want once", made)
 	}
 }
 

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -29,6 +30,45 @@ func TestToolbarEndsAtLastControl(t *testing.T) {
 	}
 	if tt.Click("More") == nil {
 		t.Error("the overflow button shows with every control fitting")
+	}
+}
+
+// TestToolbarFitsMarginsAndGaps: a toolbar counts the margins of its
+// controls and the room between them, so that what shows, its overflow
+// button too, stays inside it, and as wide as its content it shows all.
+func TestToolbarFitsMarginsAndGaps(t *testing.T) {
+	for name, c := range map[string]struct{ bar, button style.Attr }{
+		"margins": {style.Gap(4), style.MarginX(10)},
+		"GapX":    {style.GapX(24), style.Attr{}},
+	} {
+		width := NewSignal(float32(1000))
+		tt := NewTester(func() {
+			Column().Style(style.Align(style.Start)).Children(func() {
+				Toolbar(func() {
+					for i := range 6 {
+						Button(fmt.Sprint("Item ", i)).Style(c.button)
+					}
+				}).Label("bar").Style(c.bar, style.Dynamic(func() style.Attr { return style.MaxWidth(width.Get()) }))
+			})
+		}, 1000, 100)
+		full := box(t, tt, "bar").W
+		if last := box(t, tt, "Item 5"); last.X+last.W > full {
+			t.Errorf("%s: the last button ends at %v, the toolbar at %v", name, last.X+last.W, full)
+		}
+		for w := full; w > 120; w -= 7 {
+			width.Set(w)
+			tt.Frame()
+			_, all := tt.Find("Item 5")
+			if all != (w == full) {
+				t.Errorf("%s, %v wide of %v: the last button shows: %v", name, w, full, all)
+			}
+			if all {
+				continue
+			}
+			if r := box(t, tt, "More"); r.X+r.W > w {
+				t.Errorf("%s: the overflow button ends at %v, the toolbar at %v", name, r.X+r.W, w)
+			}
+		}
 	}
 }
 

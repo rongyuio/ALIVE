@@ -235,3 +235,44 @@ func TestRichTextLinkKeepsTheFocus(t *testing.T) {
 		t.Error("Tab from the text did not leave it")
 	}
 }
+
+// TestRichTextLinkFocusAndScroll focuses and scrolls to an inline link run
+// inside a RichText via Element.Focus and Element.ScrollIntoView.
+func TestRichTextLinkFocusAndScroll(t *testing.T) {
+	var link Element
+	clicked := 0
+	tt := NewTester(func() {
+		ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			Column().Style(style.Gap(20)).Children(func() {
+				RichText(func() {
+					Text("Start ")
+					link = Text("target").OnClick(func() { clicked++ })
+				})
+				Box().Style(style.Height(400))
+				Button("bottom").OnClick(func() {
+					link.Focus(FocusOptions{PreventScroll: true})
+					link.ScrollIntoView(ScrollIntoViewOptions{})
+				})
+			})
+		})
+	}, 300, 120)
+	tt.Key(0, KeyTab)
+	tt.Key(0, KeyTab) // focuses "bottom" and scrolls down past "target"
+	if !tt.Focused("bottom") {
+		t.Fatal("Tab did not reach bottom button")
+	}
+	if r, ok := tt.Find("target"); !ok || r.Y >= 0 {
+		t.Fatalf("target should be scrolled off the top, got %v (ok=%v)", r, ok)
+	}
+	tt.Key(0, KeyEnter)
+	if !tt.Focused("target") {
+		t.Fatal("Element.Focus on RichText link run did not focus it")
+	}
+	if r, ok := tt.Find("target"); !ok || r.Y < -0.01 || r.Y+r.H > 120.01 {
+		t.Fatalf("ScrollIntoView did not reveal target run: %v (ok=%v)", r, ok)
+	}
+	tt.Key(0, KeyEnter)
+	if clicked != 1 {
+		t.Fatalf("Enter on focused RichText link run clicked %d times, want 1", clicked)
+	}
+}

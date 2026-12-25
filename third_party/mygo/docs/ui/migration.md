@@ -337,6 +337,9 @@ finding has a file and a line:
   in handlers or a `Watch`'s apply, give the signal its value as it is
   made, or `Post` the write. `ui.Refresh` in a body or an effect is
   reported too.
+- **Reads in a goroutine.** `Get` there races as a write does, and the
+  app panics later, elsewhere: take the value before the goroutine
+  starts, or read it in the `Post`.
 - **Signals made in a binding.** `ui.NewSignal` in a property's function
   makes a new signal on every change.
 - **Watches returning before they read a signal.** A `ui.Watch`'s

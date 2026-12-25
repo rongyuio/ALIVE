@@ -75,6 +75,9 @@ type engine struct {
 	// themed says a Themed was made, whose elements show in a theme of
 	// their own (themeOf).
 	themed bool
+	// langs says an element was given a language (Element.Lang), which the
+	// layers opened from inside it take.
+	langs bool
 	// follows is the default theme the window follows the desktop's
 	// preferences with, made from from for prefs.
 	follows struct {
@@ -215,9 +218,9 @@ type engine struct {
 	// paths is what painting paths reuses, once one is (path.go).
 	paths *pathState
 	// opaqueUnder and holes are the painter's, kept from one paint to the next
-	// (Painter.under).
-	opaqueUnder []opaqueBox
-	holes       []Rect
+	// (Painter.under), and lastHoles the holes of the last scene.
+	opaqueUnder      []opaqueBox
+	holes, lastHoles []Rect
 
 	// The scenes: cur is built from prev, reusing what did not change.
 	cur, prev *scene.Scene
@@ -448,6 +451,9 @@ type engine struct {
 	// loops run the window's frame loops (OnFrame, frameclock.go): nil
 	// until the first starts, in apps without, which do not link them.
 	loops frameRunner
+	// extended are the scroll containers that go on under the window's
+	// insets, past where layout put their edges (insets.go).
+	extended []movingRef
 	// relive shows a node's paint-time Pose and Opacity (live.go) over
 	// its resolved style st, as that changes: nil in apps without, which
 	// do not link that code.
@@ -491,7 +497,8 @@ type engine struct {
 	escape func() bool
 	// web is the window's web views and views of the platform, a
 	// *webViews (webview.go); drop its drop targets, a *drops (drop.go);
-	// touches its fingers, a *touches (touches.go); glass its system's
+	// fileHover its passive file drag observers, a *fileHoverState
+	// (file_hover.go); touches its fingers, a *touches (touches.go); glass its system's
 	// glass, a *glasses (nativeglass.go); bar the room its controls take, a
 	// *Signal[TitleBar], and winCtl and maxBtn what a title bar drawn by
 	// the view does, a *windowControls and a *maximizeButton
@@ -500,7 +507,11 @@ type engine struct {
 	// type, whose descriptors would come into every app. gesture follows
 	// presses beyond what elements do with them, as dragging values and
 	// data out of elements (dragdrop.go), and paints over the frame.
-	web, drop, touches, glass, bar, winCtl, maxBtn, material any
+	web, drop, fileHover, touches, glass, bar, winCtl, maxBtn, material any
+	// refileHover rechecks passive file drag hover after layout, clipping,
+	// disabled or zoom changes (file_hover.go): nil until OnFileDragHover,
+	// so apps without it link none of it.
+	refileHover func() bool
 	// matches are the elements with a Match, a *matchTable (match.go);
 	// inViews those telling whether they show, an *inViews (inview.go),
 	// truncs whether their text is cut, a *truncations (truncated.go),
@@ -561,8 +572,11 @@ type engine struct {
 	scaleSig windowSignal[float32]
 	// themeSig, prefsSig, zoomSig, localeSig, modsSig and dirSig are what
 	// the Context's getters of them read, so that a binding reading one
-	// follows its changes (tracked.go): nil until one is read.
+	// follows its changes (tracked.go): nil until one is read. dirSigs
+	// tracks per-node direction reads made under an element, so an
+	// Element.Direction change wakes only what is inside it.
 	themeSig, prefsSig, zoomSig, localeSig, modsSig, dirSig changeSig
+	dirSigs                                                 map[nodeID]changeSig
 
 	// insp is the window's inspector, in windows whose developer tools
 	// are on (inspector.go): nil elsewhere, and in builds without it
@@ -696,6 +710,7 @@ type engine struct {
 // with them: a feature sets it (Element.Drag), so that apps without it
 // link none of its methods.
 type pointerGesture interface {
+	styleHolder
 	// press tells of a press of button at p, before the element under it
 	// has it.
 	press(p Point, button int)
@@ -712,8 +727,10 @@ type pointerGesture interface {
 	// the gesture drags now.
 	lifts(id nodeID) bool
 	dragging() bool
-	// paint paints over the frame.
+	// paint paints over the frame, and beforePaint tells of a frame about
+	// to paint.
 	paint(p *Painter)
+	beforePaint()
 }
 
 // toucher is what fingers do on a touch screen (touch.go).
@@ -1180,6 +1197,12 @@ func (e *engine) frame(now time.Time) {
 		e.rehover()
 		e.layout()
 	}
+	if e.refileHover != nil && e.refileHover() {
+		if e.closing {
+			return
+		}
+		e.layout()
+	}
 	e.paint()
 	if e.closing {
 		return
@@ -1571,23 +1594,7 @@ func (c *Context) SetThemes(light, dark *Theme) {
 		e.themes = [2]*Theme{light, dark}
 	}
 	e.themeSet = false
-	if _, ok := e.host.(*windowHost); ok {
-		e.systemTheme()
-		return
-	}
-	// Elsewhere, as in a Tester, the appearance is what SetDark recorded
-	// of the system's, or the current theme's while nothing was recorded.
-	if e.systemDarkSet {
-		e.applySystemTheme(e.systemDark)
-		return
-	}
-	switch {
-	case e.themes[0] == nil:
-	case e.theme.Dark:
-		e.setTheme(e.themes[1])
-	default:
-		e.setTheme(e.themes[0])
-	}
+	e.systemTheme()
 }
 
 // Post runs fn on the main thread soon: the way to change signals from
@@ -2183,6 +2190,12 @@ func (el Element) Focus(options ...FocusOptions) {
 	}
 	if id := el.node(); id != 0 {
 		e := el.c.e
+		if e.n(id).kind == kindRun {
+			if e.inline != nil {
+				e.inline.focusRun(id, options)
+			}
+			return
+		}
 		if e.heldIn(id) {
 			// Unseen until its siblings left: it takes it as it shows.
 			e.focusAfter = &heldFocus{el, e.n(id).gen, options}

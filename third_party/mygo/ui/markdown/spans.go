@@ -57,6 +57,7 @@ type piece struct {
 // whether its destination is all there, for Options.Preview.
 type paraLink struct {
 	dest, tip, note string
+	refStart        int
 	live            bool
 }
 
@@ -119,10 +120,12 @@ type spanBuilder struct {
 	// linkIcon the objects at the start of links (Options.LinkIcon).
 	math     func(tex string, size float32) (InlineObject, bool)
 	linkIcon func(dest string, size float32) (InlineObject, bool)
-	// note is the label of the reference to a footnote being added, and
-	// noteLink 1 + the index of its paraLink once made.
-	note     string
-	noteLink int
+	// note is the label of the reference to a footnote being added,
+	// noteStart its byte offset in the source, and noteLink 1 + the index
+	// of its paraLink once made.
+	note      string
+	noteStart int
+	noteLink  int
 	// cur is the link being built: its inline and destination, and 1 +
 	// the index of its paraLink once its first span made it.
 	cur     *parser.Inline
@@ -326,7 +329,7 @@ func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyl
 	if sb.note != "" {
 		// A click scrolls to the footnote.
 		if sb.noteLink == 0 {
-			p.links = append(p.links, paraLink{note: sb.note})
+			p.links = append(p.links, paraLink{note: sb.note, refStart: sb.noteStart})
 			sb.noteLink = len(p.links)
 		}
 		link = sb.noteLink
@@ -601,7 +604,8 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			if !cs.italic {
 				cs.size = sb.th.em(sb.th.CodeSize)
 			}
-			sb.add(n.Text, mathStart(sb.d.Source(), n), n.End, false, cs)
+			a, z := mathText(sb.d.Source(), n)
+			sb.add(n.Text, a, z, z < n.End, cs)
 		case parser.FootnoteRef:
 			cs := s
 			cs.sub = true
@@ -615,7 +619,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 				label = itoa(num)
 			}
 			// A click scrolls to the footnote.
-			sb.note, sb.noteLink = n.Text, 0
+			sb.note, sb.noteStart, sb.noteLink = n.Text, n.Start, 0
 			sb.add("["+label+"]", n.Start, n.End, false, cs)
 			sb.note = ""
 		}
@@ -698,12 +702,19 @@ func codeStart(src string, n *parser.Inline) int {
 	return i
 }
 
-func mathStart(src string, n *parser.Inline) int {
-	i := n.Start
-	for i < n.End && (src[i] == '$' || src[i] == '\\' || src[i] == '(' || src[i] == '[') && i-n.Start < 2 {
-		i++
+// mathText returns where the TeX of math within text is in the source,
+// between its delimiters, or up to the end of n when its text is not the
+// source's bytes, as over the lines of a quote.
+func mathText(src string, n *parser.Inline) (start, end int) {
+	start = n.Start + 2 // $$, \( or \[
+	if strings.HasPrefix(src[n.Start:], "$") && !strings.HasPrefix(src[n.Start:], "$$") {
+		start = n.Start + 1
 	}
-	return i
+	start = min(start, n.End)
+	if strings.HasPrefix(src[start:n.End], n.Text) {
+		return start, start + len(n.Text)
+	}
+	return start, n.End
 }
 
 func itoa(n int) string {

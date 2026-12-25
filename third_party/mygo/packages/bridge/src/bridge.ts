@@ -5,7 +5,7 @@ import { find, stopFind } from "./find";
 import { type FitLimits, fitContent } from "./fit-content";
 import { createRuntime } from "./runtime";
 import { watchThemeColor } from "./theme-color";
-import { transport } from "./transport";
+import { BROWSER_TRANSPORT, type Transport, transport } from "./transport";
 import type { BridgeConfig, ThemePreferences } from "./types";
 import { markWindowActive } from "./window-active";
 
@@ -27,15 +27,24 @@ let rootStyle: HTMLStyleElement | null = null;
   const w = window as any;
   if (w.__mygo) return;
 
-  const raw = transport(w, __MYGO_CONFIG__.ipc);
+  const endpoint = __MYGO_CONFIG__.endpoint;
+  // A browser tab of `mygo dev` posts over HTTP (browser-tab.ts).
+  const raw: Transport | null = endpoint
+    ? (w[BROWSER_TRANSPORT]?.(endpoint, __MYGO_CONFIG__.secret) ?? null)
+    : transport(w, __MYGO_CONFIG__.ipc);
   if (!raw) return;
   // Only this closure knows the secret: the handler is also reachable from
   // iframes, whose messages Go must ignore.
   const post = (m: string, urgent?: boolean) => raw.post(__MYGO_CONFIG__.secret + m, urgent);
 
   const { runtime, internal, restored } = createRuntime(__MYGO_CONFIG__, post);
-  Object.defineProperty(w, "mygo", { value: runtime, enumerable: true });
-  Object.defineProperty(w, "__mygo", { value: Object.freeze({ ...internal, find, stopFind }) });
+  // Give mygo-runtime a stable reference even when the page owns window.mygo.
+  Object.defineProperty(w, "__mygo", { value: Object.freeze({ ...internal, find, stopFind, runtime }) });
+  const name = __MYGO_CONFIG__.runtimeName;
+  const descriptor = { value: runtime, enumerable: true };
+  if (!name || name in w || !Reflect.defineProperty(w, name, descriptor)) {
+    Object.defineProperty(w, "mygo", descriptor);
+  }
 
   // A window with a hidden title bar tells its pages the room its window
   // controls take, from document start on: CSS variables on :root.
