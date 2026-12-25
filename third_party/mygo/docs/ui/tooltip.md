@@ -177,4 +177,5 @@ take its theme (see [Styling](styling.md#themes-for-part-of-a-view)).
 
 `Tooltip` sets the element's accessible description, which assistive
 technology reads after its name, and renders the floating tip with
-`RoleTooltip`.
+`RoleTooltip`. A tip that only repeats the name, as `Tooltip("Close")` on a
+button named "Close", sets no description, so that it is not read twice.

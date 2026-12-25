@@ -852,6 +852,9 @@ func (e *engine) rehover() {
 		// held it is left.
 		e.setHover(e.hovered)
 	}
+	if e.refileHover != nil {
+		e.refileHover()
+	}
 }
 
 // setHover moves the hover to id and its ancestors, and with none, the
@@ -1107,6 +1110,7 @@ func (e *engine) pointerTo(id nodeID, k PointerEventKind, p Point, button, click
 // pressed and clicks nothing, a value dragged drops nowhere, and the
 // next press starts anew.
 func (e *engine) endPress() {
+	e.liftFocus.on = false
 	if e.pressed != 0 || e.gesture != nil || e.barDrag.id != 0 || e.menuRelease != nil {
 		e.pointerUp(e.pointer, e.pressButton, true, e.mods)
 	}
@@ -1118,6 +1122,18 @@ func (e *engine) pointerUp(p Point, button int, canceled bool, mods Modifiers) {
 	if lf := e.liftFocus; lf.on {
 		e.liftFocus.on = false
 		if !canceled {
+			// Commit any composition in the focused input before the click
+			// runs, as setFocus does on a mouse down, while still moving
+			// the focus after the click so the keyboard stays put until it
+			// is done (#4427).
+			if e.focused == lf.from && e.n(lf.from).flags&flagRemoved == 0 &&
+				(lf.id == 0 || e.n(lf.id).flags&flagRemoved == 0 && !e.disabledIn(lf.id, 0) && e.shown(lf.id) && !e.inert(lf.id)) {
+				if x := e.ext[lf.from]; x != nil {
+					if ed, ok := x.widget.(textEditor); ok {
+						e.handle(ed.blur)
+					}
+				}
+			}
 			// After the click, unless it moved the focus itself.
 			defer func() {
 				if e.focused == lf.from && (lf.id == 0 || e.n(lf.id).flags&flagRemoved == 0) {
@@ -1467,10 +1483,8 @@ func (e *engine) key(k KeyEvent) bool {
 // reports whether it took the key. A link takes Enter alone, as in a web
 // page: Space scrolls, as elsewhere.
 func (e *engine) activateKey(k KeyEvent) bool {
-	x := e.ext[e.focused]
-	link := k.Key == KeySpace && x != nil && x.role == RoleLink
 	id := e.focused
-	if e.n(id).flags&flagTextInput != 0 || link || x == nil || x.onClick == nil || e.disabledIn(id, 0) {
+	if !e.keyClicks(id, k) {
 		return false
 	}
 	// The keyboard presses it: its ring shows, and that of what its click
@@ -1486,6 +1500,22 @@ func (e *engine) activateKey(k KeyEvent) bool {
 		e.tips.keyed(id)
 	}
 	return true
+}
+
+// keyClicks reports whether Space or Enter clicks the element id with the
+// focus (activateKey).
+func (e *engine) keyClicks(id nodeID, k KeyEvent) bool {
+	x := e.ext[id]
+	link := k.Key == KeySpace && x != nil && x.role == RoleLink
+	return e.n(id).flags&flagTextInput == 0 && !link && x != nil && x.onClick != nil && !e.disabledIn(id, 0)
+}
+
+// clicksInside reports whether k clicks a control inside id that has the
+// focus, as Enter a button in a list's row, which id leaves the key to. A
+// toggle's Enter is not its own (isToggle).
+func (e *engine) clicksInside(id nodeID, k KeyEvent) bool {
+	return e.focused != id && e.focused != 0 && k.Mods == 0 &&
+		(k.Key == KeySpace || k.Key == KeyEnter && !e.isToggle(e.focused)) && e.keyClicks(e.focused, k)
 }
 
 // isToggle reports whether id is a control Space toggles, as a check box,
@@ -1576,12 +1606,27 @@ func (e *engine) reveal(id nodeID) {
 		// Room for its focus ring, which reaches past its box.
 		pad = e.ringReach(id)
 	}
+	if e.focused == id && e.inline != nil {
+		if run := e.inline.focusedRun(id); run != 0 {
+			r = e.shownBox(run)
+		}
+	}
 	if x := e.ext[id]; x != nil && e.focused == id && e.n(id).flags&flagTextInput != 0 {
 		if ed, ok := x.widget.(textEditor); ok {
 			var st platform.TextInputState
 			e.handle(func() { st = ed.inputState() })
 			if c := st.Caret; st.Active && c.H > 0 {
+				// An input scrolls itself to its caret as it paints: a caret
+				// it has yet to scroll to shows at the edge of its text's box.
+				in := r
+				if lay := e.absRect(id); lay.W > 0 && lay.H > 0 {
+					kx, ky := in.W/lay.W, in.H/lay.H
+					l, t, rr, b := e.style(id).edges()
+					in = Rect{in.X + l*kx, in.Y + t*ky, max(in.W-(l+rr)*kx, 0), max(in.H-(t+b)*ky, 0)}
+				}
 				r, pad = Rect{float32(c.X), float32(c.Y), max(float32(c.W), 1), float32(c.H)}, 0
+				r.X = max(in.X, min(r.X, in.X+in.W-r.W))
+				r.Y = max(in.Y, min(r.Y, in.Y+in.H-r.H))
 			}
 		}
 	}
@@ -1603,17 +1648,10 @@ func (e *engine) revealRect(id nodeID, r Rect, pad float32) {
 		}
 		// r is where id shows, posed: the container too, whose poses (a
 		// popup growing in, say) scale what it scrolls by.
-		box, k := e.shownBox(p), float32(1)
-		if lay := e.absRect(p); lay.H > 0 && box.H > 0 {
-			k = box.H / lay.H
-		}
+		box, k := e.shownScroll(p)
 		// The pad gives way to r, which shows whole when it fits.
 		px := min(pad*k, max((box.W-r.W)/2, 0))
 		py := min(pad*k, max((box.H-r.H)/2, 0))
-		// What goes on under the top or bottom inset, as under a bar or the
-		// keyboard, is out of view there.
-		box.Y += x.underTop * k
-		box.H = max(box.H-(x.under+x.underTop)*k, 0)
 		if x.virt != nil {
 			// A virtual container scrolls itself; where the row lands is
 			// known once it has placed its rows again.

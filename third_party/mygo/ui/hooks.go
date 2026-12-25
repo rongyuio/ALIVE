@@ -482,10 +482,11 @@ const (
 // move: DX and DY.
 func (ev ScrollEvent) Distance() (dx, dy float32) { return ev.DX, ev.DY }
 
-// OnScroll runs fn as the wheel or a touchpad scrolls over the element or
-// what is inside it, before the scroll containers around it: fn reports
-// whether it took the scroll, which otherwise goes on to them. For a
-// widget that scrolls what it draws itself, as a terminal its scrollback.
+// OnScroll runs fn as the wheel, a touchpad or a finger scrolls over the
+// element or what is inside it, before the scroll containers around it:
+// fn reports whether it took the scroll, which otherwise goes on to them.
+// For a widget that scrolls what it draws itself, as a terminal its
+// scrollback.
 func (el Element) OnScroll(fn func(ScrollEvent) bool) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e

@@ -46,6 +46,16 @@ editor.DiffView(diff).Style(s.Grow(1), s.Width(s.Fill))
 - `ContextLines`：更改周围保留的未更改行数（为 0 时为 3；负数表示不保留）。折叠的连续行显示分隔条，每次单击展开 `ExpansionLines` 行（为 0 时为 100），按住 Shift 则全部展开。`ExpandUnchanged`、`ExpandAll()` 和 `CollapseAll()` 控制折叠。
 - `Wrap` 让长行换行，同时保持配对的行对齐；`FitContent` 让查看器的尺寸容纳所有行，以便嵌入滚动视图中。
 - `ScrollPastEnd`、`KeepScrollbars`、`NoScrollbars`、`Font`、`LineHeight`、`TabSize`、`Theme`、`Bindings` 和 `MultiCursorModifier` 与[代码编辑器](code-editor.md#选项)中的相同。
+- 垂直滚动条使用主题的 `Added`、`Deleted` 和 `Modified` 颜色标记两侧的更改；单击或拖动轨道即可跳转。用 `ScrollMarks` 可以在任一侧添加审查评论等应用标记（更新后调用 `diff.Refresh()`）。每个 `editor.DiffScrollMark` 为零基、左闭右开的范围 `[Start, End)` 着色，并跟随折叠的上下文、自动换行和合并视图中的删除行。行号使用该侧当前缓冲区中的索引（`SetPatch` 下为补丁中的行），编辑移动对应行后需更新范围：
+
+  ```go
+  diff.ScrollMarks = []editor.DiffScrollMark{
+  	{Side: editor.DiffOld, Start: 12, End: 13, Color: commentColor},
+  }
+  diff.Refresh()
+  ```
+
+  启用 `FitContent` 时由外层容器负责滚动，差异查看器本身没有垂直轨道可绘制标记。
 
 ## 编辑与审查
 

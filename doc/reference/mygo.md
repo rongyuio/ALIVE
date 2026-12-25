@@ -32,9 +32,9 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 
 视频文档在 `third_party/mygo/docs/ui/video.md`，示例在 `third_party/mygo/examples/video/`。
 
-## D 组：安装器文案走 LangString
+## D 组：安装器文案走 LangString（上游 beta.16 已做，补丁已删）
 
-安装器里「应用正在运行 / 仍未退出」两句原本写死英文，声明了语言的安装包只有向导是中文、弹框还是英文。现在按应用声明的语言取 `LangString`，没有的回落英文。坑在 `cmd/mygo/nsis.go` 的注释里：`nsisString` 会把 `$` 转义成 `$$`，这两句不能过它。升级时这处要一起搬回去。
+安装器里「应用正在运行 / 仍未退出」两句原本写死英文，声明了语言的安装包只有向导是中文、弹框还是英文。本地先按应用声明的语言把它们做成 `LangString`。v1.0.0-beta.16 上游自己做了这件事：`nsisLanguageMacros` 收 `appName`，逐语言取 `InstallerAppRunning` / `InstallerAppStillRunning` 两句 `LangString`，`cmd/mygo/nsis.go` 的提示改用 `$(MYGO_APP_RUNNING)` / `$(MYGO_APP_STILL_RUNNING)`，上游的 `languages_test.go` / `nsis_test.go` 覆盖。本地补丁（`installerTexts` / `installerText` / 手写 `$(MYGO_APP_STUCK)`）整段删掉，两个文件取上游。原坑仍在：`nsisString` 会把 `$` 转义成 `$$`，上游的 `nsisMessage` 出口没有过它。
 
 ## E 组：VideoPlayer 的 tick 定时器泄漏（卡死）
 
@@ -43,7 +43,7 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 `timers` 里，它会被丢掉引用但继续留在队列里；每次唤醒都多挂一个。墙上多路真实取流跑一会儿
 后，主线程一直在 `runTimers` 里循环处理越来越多的 16ms tick，窗口变「未响应」。
 本地改成 tick 开头先 `p.cancelTick()`（从定时器回调进来时该定时器已由 `runTimers` 摘掉，
-取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。v1.0.0-beta.15 的上游仍然没修，保留。
+取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。v1.0.0-beta.16 的上游仍然没修（`tick` 开头仍只 `p.timer = nil`），保留。
 
 ## F 组：隐藏页里的 tight 布局盒（上游已修，补丁已删）
 
@@ -66,7 +66,7 @@ Router 留在后台的页面仍然建着，它的 Popover 与显示中的页面�
 本地在 `ui/overlay.go` 的 `popoverBase` 里记下锚点的 id 与 generation，开窗条件加上
 「锚点还活着（`alive`）且显示着（`anchorShown`）」。回归测试
 `ui/popover_hidden_page_test.go` 覆盖「切走再回来，隐藏页的弹窗不关显示页的开关」。
-v1.0.0-beta.15 的上游仍然没有这条，保留。
+v1.0.0-beta.16 的上游仍然没有这条（`ui/overlay.go` 里没有 `anchorShown`），保留。
 
 ## H 组：动效量宽按帧时间
 
@@ -74,7 +74,7 @@ v1.0.0-beta.15 的上游仍然没有这条，保留。
 显示按帧节奏给时间时，`e.now` 可以落在主机钟后面；`sized` 用 `e.now`（布局量出的宽），
 `arranged` 的盒子却若用主机钟推进轨道，一帧里右对齐的横向子项会把右缘顶出去几个像素，下一帧
 再弹回来。回归测试 `ui/transition_clock_test.go` 的 `TestWidthTransitionUsesFrameTime` 把
-`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.15 的上游仍然用 `e.clock()`，保留。
+`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.16 的上游仍然用 `e.clock()`，保留。
 
 ## I 组：netimage 按请求顺序取图
 
@@ -82,7 +82,19 @@ v1.0.0-beta.15 的上游仍然没有这条，保留。
 
 本地把普通取图队列改成先进先出，预取单独排队，最多占 `preloadWorkers` 个 worker；已经离开视口的请求在轮到时直接丢弃，不再等固定宽限期。回归测试是 `ui/netimage/netimage_test.go` 的 `TestImageListFirstAskedFirst` 和 `TestFirstAskedFirst`。
 
-升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.15 的上游仍是后进先出，保留。
+升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.16 的上游仍是后进先出，保留。
+
+## 上游 v1.0.0-beta.15 → v1.0.0-beta.16 的变化
+
+这一版对本仓库用到的面：
+
+- **安装器提示本地化，上游自己做了**（#4475、#4469）：`nsisLanguageMacros` 收 `appName`，逐语言取 `installerAppRunning` / `installerAppStillRunning` 两句 `LangString`，`cmd/mygo/nsis.go` 用 `$(MYGO_APP_RUNNING)` / `$(MYGO_APP_STILL_RUNNING)`。这就是 D 组，本地补丁删掉、`languages.go` 与 `nsis.go` 取上游。
+- **`ui/video` 在 Windows 上对 H.264 10 位 / 4:2:2 快速失败**（#4359，新增 `ui/video/h264_profile.go`）。
+- **D3D11 直接上传 BGRA 视频平面**（#3740，新增 `internal/gpu/d3d11/video_bgra.go`）：与 B 组的帧 sink 不冲突，`r.sink == nil` 那条仍在，`internal/gpu/d3d11` 测试通过。
+- **导出签名收紧**（Breaking）：`NumberInput` / `DecimalInput` 返回 `*NumberInputElement`，`SplitElement.Label` 返回 `*SplitElement`。ALIVE 没用到，编译不受影响。
+- **主线程外读写信号会报警**（#4496）：`docs/ui/migration.md` 的 `Silent changes` 只加了这一条。
+
+升级后 `make check` 全绿（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.16 build`）。
 
 ## 上游 v1.0.0-beta.14 → v1.0.0-beta.15 的变化
 
@@ -149,6 +161,13 @@ FIFO/preload 队列与上游的 `tmpSeq`/`activeTmp` 在同一个 `cache` 结构
 其余被改的上游文件自动合上，合并后逐处核：B、C、D、E、G、H、I 上游都还没做，全部保留；
 A 组因为上游公开了引擎契约，本地 media/、scene/ 删除、`ui/engine_export.go` 改用
 `ui.VideoEngine`；应用侧 `internal/playback/engine.go` 与 `internal/ui/watch_test.go` 同步换类型。
+
+v1.0.0-beta.15 → beta.16 那次三路合并两处冲突，都在安装器：`cmd/mygo/languages.go` 与
+`cmd/mygo/nsis.go`——上游把 D 组原样做了，两个文件取上游、本地补丁整段删。其余被改的上游
+文件自动合上；`internal/gpu/d3d11/d3d11.go`、`ui/overlay.go`、`ui/transition.go`、
+`ui/window.go` 四处本地补丁无冲突落地，合并后逐处核：B、C、E、G、H、I 上游 beta.16 都还没做，
+保留（`internal/gpu/d3d11`、`ui`、`ui/netimage`、`plugins/video` 测试全过）；A 组不变。
+`go tool mygo migrate-ui` 报 “nothing to migrate”。
 
 ## 核对
 

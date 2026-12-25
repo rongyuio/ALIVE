@@ -178,7 +178,7 @@ ui.Box().Style(s.Grow(1)).Focusable().
 
 对于自定义的可滚动或可缩放视图（例如图表或终端）：
 
-- `Element.OnScroll(func(ui.ScrollEvent) bool)` 在外围滚动容器之前运行。`ScrollEvent` 有 `X`、`Y`、`DX`、`DY`、`Precise`（触控板为 true，鼠标滚轮的刻度为 false）、`Momentum`、`Mods`，以及 `Distance() (dx, dy float32)`（把非精确的刻度按 40 DIP 换算）。返回 `false` 让外围滚动容器滚动。
+- `Element.OnScroll(func(ui.ScrollEvent) bool)` 在外围滚动容器之前运行。`ScrollEvent` 有 `X`、`Y`、`DX`、`DY`、`Precise`（触控板和手指为 true，鼠标滚轮的刻度为 false）、`Momentum`、`Mods`，以及 `Distance() (dx, dy float32)`（把非精确的刻度按 40 DIP 换算）。返回 `false` 让外围滚动容器滚动。
 - `Element.OnPinch(func(ui.Pinch))` 在触控板或触摸屏上双指捏合时运行（`X`、`Y`、`Scale`、`Rotation`）。
 
 ```go
@@ -217,6 +217,33 @@ ui.Column().
 	})).
 	OnFileDragOver(over.Set).
 	OnFileDrop(func(files []string) { loadFiles(files) })
+```
+
+`Element.OnFileDragHover(func(over bool))` 被动观察声明包含文件的原生拖动，
+不会接受文件、协商复制或移动，也不会读取文件数据。拖动位置命中的最上层元素及其
+祖先会在悬停时收到 `true`，在拖动离开、元素被禁用或遮挡，或文件交付后收到
+`false`；即使指针停在原地，状态也会随布局、裁剪、禁用状态和内容缩放变化而更新。
+是否接受文件、协商操作以及读取文件，仍由 `OnFileDrop` 或 `OnDataDrop` 负责。
+
+侧栏可以用同一个容器观察折叠时的边缘和展开后的抽屉；悬停状态会保持到文件交付
+完成，让展开后的接收区域先收到文件再收起抽屉：
+
+```go
+open := ui.NewSignal(false)
+ui.Column().
+	Style(s.Height(160), s.Dynamic(func() s.Attr {
+		if open.Get() {
+			return s.Width(260)
+		}
+		return s.Width(12)
+	})).
+	OnFileDragHover(open.Set).
+	Children(func() {
+		ui.Show(open, func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).
+				OnFileDrop(func(files []string) { loadFiles(files) })
+		})
+	})
 ```
 
 在窗口内或在窗口和应用之间拖动 Go 值或带类型的 `transfer.Data`，见[拖放](drag-and-drop.md)。

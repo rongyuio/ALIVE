@@ -198,12 +198,12 @@ func (ed *editor) mountBars(c *ui.Context) {
 	p := &ed.parts
 	tx := ed.texts
 	p.barPad = ui.NewSignal(ed.trackWidth() + 8)
-	p.findBox = ui.Box().Style(style.Dynamic(func() style.Attr {
+	p.findBox = ui.Box().PassThrough(true).Style(style.Dynamic(func() style.Attr {
 		return style.Of(style.Direction(style.Horizontal), style.Justify(style.End), style.Align(style.Start), style.Padding(6, p.barPad.Get(), 6, 4))
 	})).Hidden(func() bool { return !p.findOpen.Get() })
 	p.findBox.Children(func() {
 		p.findBar = ui.Box().Role(ui.RoleGroup).Label(tx.Find()).Style(style.Cursor(style.CursorDefault)).
-			OnPointer(func(ui.PointerEvent) {}).OnKey(ed.barKey)
+			OnPress(func(bool) {}).OnKey(ed.barKey)
 		p.findBar.Children(func() {
 			ui.Show(p.findOpen, func() {
 				render := ed.o.renderFindBar
@@ -214,11 +214,11 @@ func (ed *editor) mountBars(c *ui.Context) {
 			})
 		})
 	})
-	p.goBox = ui.Box().Style(style.Direction(style.Horizontal), style.Justify(style.Center), style.Align(style.Start), style.Padding(6, 8)).
+	p.goBox = ui.Box().PassThrough(true).Style(style.Direction(style.Horizontal), style.Justify(style.Center), style.Align(style.Start), style.Padding(6, 8)).
 		Hidden(func() bool { return !p.goOpen.Get() })
 	p.goBox.Children(func() {
 		p.goBar = ui.Box().Role(ui.RoleDialog).Label(tx.GoToLine()).Style(style.Cursor(style.CursorDefault)).
-			OnPointer(func(ui.PointerEvent) {}).OnKey(ed.barKey)
+			OnPress(func(bool) {}).OnKey(ed.barKey)
 		p.goBar.Children(func() {
 			ui.Show(p.goOpen, func() {
 				render := ed.o.renderGoToLine

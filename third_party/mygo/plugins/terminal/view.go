@@ -50,7 +50,7 @@ func View(t *Terminal) ui.Element {
 	v := t.viewOf(c)
 	// A terminal's grid is left to right in a right-to-left interface too:
 	// the view places its cells itself.
-	root := ui.Box().BaseStyle(style.Overflow(style.Clip)).Label("Terminal")
+	root := ui.Box().BaseStyle(style.Overflow(style.Clip)).Label(func() string { return l10n.In(c.Locale()).Terminal() })
 	v.root = root
 	// A view made again keeps its row caches but posts its own refresh.
 	// A post to the old window can run after the move, or never run if
@@ -72,8 +72,15 @@ func View(t *Terminal) ui.Element {
 	root.TextClient(v)
 	root.OnKey(v.keyDown)
 	root.OnFocus(v.focus)
-	root.OnPointer(func(ev ui.PointerEvent) {
-		v.input(ptrEvent{kind: ev.Kind, x: ev.X, y: ev.Y, button: ev.Button, mods: ev.Mods})
+	// A finger selects across, and scrolls up and down.
+	root.DragAxis(style.Horizontal).OnPointer(func(ev ui.PointerEvent) {
+		in := ptrEvent{kind: ev.Kind, x: ev.X, y: ev.Y, button: ev.Button, mods: ev.Mods}
+		if ev.Pointer == ui.PointerTouch {
+			in.word = ev.Kind == ui.PointerPress && ev.Clicks == 2
+			v.finger(in)
+			return
+		}
+		v.input(in)
 	})
 	root.OnPointerMove(func(x, y float32) {
 		v.input(ptrEvent{kind: ui.PointerMove, x: x, y: y, button: -1, mods: c.Modifiers()})
@@ -141,6 +148,9 @@ type ptrEvent struct {
 	x, y   float32
 	button int
 	mods   ui.Modifiers
+	// word says a finger pressed twice, or was held still, which chooses
+	// the word under it.
+	word bool
 }
 
 // pointerShape is the pointer over the grid, as Ghostty shows it: the
@@ -418,6 +428,8 @@ type view struct {
 	ticking    bool    // an autoscroll tick is due
 	// middlePaste asks input to paste once pointerEvent releases t.mu.
 	middlePaste bool
+	// touched is a finger's press while it may yet scroll (finger).
+	touched *ptrEvent
 
 	// reads are the program's reads of the clipboard waiting to be
 	// answered; prompting is the one the terminal's own prompt asks
@@ -458,7 +470,7 @@ func (v *view) invalidate() { v.t.redraw() }
 // reports what is hovered then.
 func (v *view) resetPointer() {
 	v.selecting, v.extending, v.ticking, v.barHeld, v.linkPress = false, false, false, false, false
-	v.reporting = false
+	v.reporting, v.touched = false, nil
 	v.inView, v.overBar, v.barHover = false, false, false
 	v.shownHover = nil
 	v.t.mu.Lock()
@@ -1416,6 +1428,35 @@ func (v *view) input(ev ptrEvent) {
 	v.invalidate()
 }
 
+// touchSlop is how far a finger moves before it drags, in DIPs, as ui's.
+const touchSlop = 8
+
+// finger takes what a finger does. Its press waits until it lifts, a tap,
+// or drags across: the program and the selection hear nothing of one that
+// goes on to scroll, which cancels it. A word press (from a long press or
+// double tap) goes straight through so the word is chosen while the finger
+// is still down and moving it extends the selection.
+func (v *view) finger(ev ptrEvent) {
+	p := v.touched
+	switch {
+	case ev.kind == ui.PointerPress && !ev.word:
+		v.touched = &ev
+		return
+	case p != nil && ev.kind == ui.PointerCancel:
+		v.touched = nil
+		return
+	case p != nil && ev.kind == ui.PointerMove:
+		if dx, dy := math.Abs(float64(ev.x-p.x)), math.Abs(float64(ev.y-p.y)); dx < touchSlop || dx < dy {
+			return
+		}
+	}
+	if p != nil {
+		v.touched = nil
+		v.input(*p)
+	}
+	v.input(ev)
+}
+
 // goos is the system whose keys keyDown reads; tests read macOS's.
 var goos = runtime.GOOS
 
@@ -1871,6 +1912,15 @@ func (v *view) cellAt(x, y float32) (col, row int) {
 	return max(0, min(col, v.cols-1)), max(0, min(row, v.rows-1))
 }
 
+// selectedAt reports whether the cell shows as selected.
+func (v *view) selectedAt(col, row int) bool {
+	if row >= len(v.lines) {
+		return false
+	}
+	l := &v.lines[row]
+	return l.sel && col >= l.selA && col <= l.selB
+}
+
 // pointerEvent reports the pointer to the program that takes the mouse, or
 // selects.
 func (v *view) pointerEvent(ev ptrEvent) bool {
@@ -1890,6 +1940,9 @@ func (v *view) pointerEvent(ev ptrEvent) bool {
 	v.cancelSelectionDrag()
 	if ev.kind == ui.PointerCancel {
 		// The system took the press: what it did ends.
+		if v.selecting && v.gesture != nil {
+			v.gesture.Reset(t.term)
+		}
 		v.selecting, v.extending, v.ticking, v.barHeld, v.linkPress = false, false, false, false, false
 		v.reporting, v.middleHeld = false, false
 		if t.selectionDrag {
@@ -1953,6 +2006,9 @@ func (v *view) pointerEvent(ev ptrEvent) bool {
 		if !ok {
 			return false
 		}
+		if ev.word && v.selectedAt(col, row) {
+			return true // held on what is selected, for its menu
+		}
 		v.selecting = true
 		t.selectionDrag, t.selectionPointer = true, true
 		v.extending = ev.mods&ui.Shift != 0 && t.term.ExtendSelection(ref)
@@ -1960,7 +2016,14 @@ func (v *view) pointerEvent(ev ptrEvent) bool {
 			v.gesture.Reset(t.term)
 			return true
 		}
-		if s, ok := v.gesture.Press(t.term, ref, px, py, uint64(v.now().UnixNano())); ok {
+		at := uint64(v.now().UnixNano())
+		s, ok := v.gesture.Press(t.term, ref, px, py, at)
+		if !ok && ev.word {
+			// The first press of the two, which a finger held makes none of.
+			v.gesture.Release(t.term, &ref)
+			s, ok = v.gesture.Press(t.term, ref, px, py, at)
+		}
+		if ok {
 			t.term.SetSelection(&s)
 		} else {
 			// A single press is still the beginning of a drag.

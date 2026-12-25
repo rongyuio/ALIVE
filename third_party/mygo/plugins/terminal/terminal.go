@@ -1402,16 +1402,17 @@ func (t *Terminal) ResizePixels(cols, rows, cellWidth, cellHeight int) {
 }
 
 // Snapshot returns what the terminal shows as escape sequences: its
-// scrollback and screen with their styles, the cursor and the modes
-// programs set. Fed to a new terminal of the same size, it shows the same,
-// as a terminal attaching again to a session a server keeps.
+// scrollback and screen with their styles, links and soft wraps, the
+// cursor and the modes programs set. Fed to a new terminal of the same
+// size, it shows the same, as a terminal attaching again to a session a
+// server keeps.
 func (t *Terminal) Snapshot() []byte {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.term == nil {
 		return nil
 	}
-	return t.term.VT()
+	return t.snapshot()
 }
 
 // Send sends data to the program as if typed.

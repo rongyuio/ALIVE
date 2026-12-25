@@ -223,7 +223,7 @@ func Table[T any, K comparable, V ListValue[T]](items V, key func(T) K, columns 
 		rows.v.side = t.side
 		t.rowsW = func() float32 { return rows.v.w }
 		rows.v.laidRow = func(r *vrow[T, K]) {
-			if s := t.strips[r.node]; s != nil && s.follows() && s.s != t.side.sx {
+			if s := t.strips[r.node]; s != nil && s.follows() && (s.s != t.side.sx || t.virtCols && s.view != rows.v.w) {
 				e.x(r.node).virt.layout(false)
 			}
 		}
@@ -315,8 +315,7 @@ func (tb *TableElement[T, K]) header(c *Context, j int) {
 	sorts := col.sortable()
 	if sorts || col.RowHeader {
 		cell := t.cellStyle(j)
-		e.n(h.id).base = e.styles.styleID(cell[0], cell[1], style.Hover(style.Background(style.Palette.SurfaceHover)))
-		e.setStyle(h.id, e.n(h.id).base)
+		e.setBase(h.id, e.styles.styleID(cell[0], cell[1], style.Hover(style.Background(style.Palette.SurfaceHover))))
 	}
 	if col.RowHeader {
 		h.OnClick(func() { tb.chooseEveryCell() })
@@ -370,14 +369,14 @@ func (tb *TableElement[T, K]) header(c *Context, j int) {
 // while the rows are sorted by it, after its place among the columns
 // sorting them when there are several.
 func (tb *TableElement[T, K]) sortArrow(c *Context, id string) {
-	e := c.e
 	Show(func() bool { place, _, _ := tb.sortPlace(id); return place >= 0 }, func() {
-		Text(func() string {
+		place := Text(func() string {
 			if place, n, _ := tb.sortPlace(id); n > 1 {
 				return strconv.Itoa(place + 1)
 			}
 			return ""
-		}).Style(style.FontSize(e.theme.FontSize*0.75), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		})
+		place.Style(style.FontSize(func() float32 { return place.fontSize() * 0.75 }), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		var desc bool
 		arrow := c.add(kindBox).baseStyle(style.Width(10), style.Height(10), style.NoShrink(true))
 		arrow.Draw(func(p *Painter, r Rect) {

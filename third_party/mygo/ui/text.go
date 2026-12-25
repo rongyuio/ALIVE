@@ -287,6 +287,9 @@ func (e *engine) textStyleOf(id nodeID) textStyle {
 			}
 		}
 	}
+	if lang == "" && e.langs {
+		lang = e.openerLang(id)
+	}
 	if fam == "" || size == 0 {
 		t := e.themeOf(id)
 		if fam == "" {

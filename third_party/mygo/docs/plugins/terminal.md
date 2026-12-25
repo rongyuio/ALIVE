@@ -130,8 +130,11 @@ The terminal does what terminal apps do:
   program reads is what the clipboard held then, not when it asked.
 - **Scrolling**: the wheel and the touchpad scroll the scrollback, as do
   Shift+Page Up and Shift+Page Down. Full-screen programs get the wheel as
-  arrow keys, or as mouse reports when they take the mouse. Typing scrolls
-  back to the bottom.
+  arrow keys, or as mouse reports when they take the mouse. On a
+  touchscreen a finger going up or down scrolls as a touchpad, one
+  going across selects, and one held still chooses a word, or keeps the
+  selection it is held on, with the system's menu to copy it. Typing
+  scrolls back to the bottom.
 - **Zooming**: the wheel with Control held (Command on macOS), and
   Control (Command) with =, - and 0 make the text larger, smaller, and its
   size again, a DIP a step, as in Ghostty; `OnZoom` takes zooms instead.
@@ -702,9 +705,10 @@ The terminal's methods are safe from any goroutine:
   changes `CursorPainter`, nil giving the cursor back to the view.
 - `Resize` sets the size of a terminal no view shows, and `Snapshot`
   returns what a terminal shows as escape sequences: its scrollback and
-  screen with their styles, the cursor and the modes programs set. Fed to
-  a new terminal of the same size, it shows the same, as when a server
-  keeps a session's screen for the windows that attach to it.
+  screen with their styles, links and soft wraps, the cursor and the modes
+  programs set. Fed to a new terminal of the same size, it shows the same,
+  as when a server keeps a session's screen for the windows that attach to
+  it.
 - `Close` hangs up the program, which gets SIGHUP, and frees the terminal.
 
 ## Selection overlays

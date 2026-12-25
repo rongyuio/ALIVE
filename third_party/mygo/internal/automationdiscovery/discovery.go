@@ -69,7 +69,7 @@ func Socket(base string, create bool) (string, error) {
 
 func privateDir(dir string, create bool) (string, error) {
 	if create {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := mkdirPrivate(dir); err != nil {
 			return "", err
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/binary"
+	"hash/maphash"
 	"image"
 	"math"
 	"runtime"
@@ -529,6 +530,9 @@ type lineCaret struct {
 	// up and down hold whether the line's glyph clusters never fall
 	// and never rise in visual order, for AppendSelection's seek.
 	up, down bool
+
+	// indexedStops marks ordered stop lists large enough to seek.
+	indexedStops bool
 	// flat is true when every glyph cluster on the line is non-empty,
 	// runs in one direction in contiguous rune order covering
 	// [glyphStart, glyphEnd) inside [line.Start, line.End], and
@@ -624,9 +628,10 @@ type System struct {
 	// transient holds the masks drawn for the frame being painted alone,
 	// recent a frame each was requested in (failed requests too), and
 	// transientUses counts the times Mask returned one of them (TransientUses).
-	transient     map[uint64]GlyphImage
-	recent        map[uint64]uint64
-	transientUses atomic.Uint64
+	transient      map[uint64]GlyphImage
+	transientSizes []image.Point
+	recent         map[uint64]uint64
+	transientUses  atomic.Uint64
 	// MaskAtlas holds coverage masks, ColorAtlas color glyphs.
 	MaskAtlas, ColorAtlas *scene.Atlas
 	// full tells which atlases (mask, color) left out something the frame
@@ -636,8 +641,12 @@ type System struct {
 	want [2]int
 	// wantSize is the largest bitmap left out of each atlas, including
 	// padding: area alone does not tell whether a long, thin mask fits.
-	wantSize [2]image.Point
-	failed   int
+	// wantLasting and wantTransient record the sizes of left-out bitmaps so
+	// MakeRoom can trial-pack shelves rather than sizing by area alone.
+	wantSize      [2]image.Point
+	wantLasting   [2][]image.Point
+	wantTransient []image.Point
+	failed        int
 	// outGlyphs, outRuns and outMasks are what the atlases left out since they
 	// last could have room: a glyph a frame draws a thousand times counts
 	// once in want, which sizes the atlas, and is rasterized once.
@@ -704,14 +713,10 @@ type cached struct {
 	same       *cached
 }
 
-//go:noinline
+var layoutHashSeed = maphash.MakeSeed()
+
 func hashStr(h uint64, s string) uint64 {
-	h ^= uint64(len(s)) * 0x9e3779b97f4a7c15
-	for i := 0; i < len(s); i++ {
-		h ^= uint64(s[i])
-		h *= 0x100000001b3
-	}
-	return h
+	return (h ^ maphash.String(layoutHashSeed, s)) * 0x100000001b3
 }
 
 func hashParams(p *Params) uint64 {
@@ -812,12 +817,12 @@ func New() *System {
 // keeps them): what it made that depends on no window stays, so that the
 // next window need not make it again: its engine with the fonts it
 // found, the text it laid out, the widths of its ellipses. What the window
-// set goes, its language, and so do the glyph atlases: they start empty,
-// as a new System's, so that the next window fills them as it would a new
-// System's, through the same growth and room made. The window must have
-// set nothing else (SetUIFamily, SetFontRendering), as a Tester's sets
-// nothing else; the Use functions it called stay, which only let layouts
-// do what their Params ask for.
+// set goes — its language and its font rendering — and so do the glyph
+// atlases: they start empty, as a new System's, so that the next window
+// fills them as it would a new System's, through the same growth and room
+// made. The window must have set nothing else (SetUIFamily), as a
+// Tester's sets nothing else; the Use functions it called stay, which
+// only let layouts do what their Params ask for.
 func (s *System) Reuse() {
 	releaseClosedFonts()
 	s.mu.Lock()
@@ -828,6 +833,7 @@ func (s *System) Reuse() {
 		s.clearLayouts()
 		clear(s.marks)
 	}
+	s.setFontRendering(nil)
 	// What the engine keeps of the last window's shaping (Core Text's
 	// typesetters) goes, as when windows go idle, and the layouts kept count
 	// as unused by the frames to come, as none of the next window's drew
@@ -855,8 +861,11 @@ func (s *System) forgetAtlased() {
 	clear(s.runs)
 	clear(s.masks)
 	clear(s.transient)
+	s.transientSizes = nil
 	clear(s.recent)
 	s.forgetLeftOut()
+	s.wantLasting = [2][]image.Point{}
+	s.wantTransient = nil
 	s.rooms = 0
 }
 
@@ -950,7 +959,7 @@ func (s *System) start(e engine) {
 		u.setUIFamily(s.uiFamily)
 	}
 	if f, ok := e.(fontRenderer); ok && s.rendering != nil {
-		f.setFontRendering(*s.rendering)
+		f.setFontRendering(s.rendering)
 	}
 	s.hearFontLoads()
 }
@@ -1039,9 +1048,10 @@ type shapingKeeper interface {
 type uiFamilySetter interface{ setUIFamily(family string) }
 
 // fontRenderer is an engine that takes the desktop's settings for
-// rasterizing text from the app (platform.FontRendering).
+// rasterizing text from the app (platform.FontRendering); nil returns to
+// the engine's default rendering (GTK 4's automatic rendering on Linux).
 type fontRenderer interface {
-	setFontRendering(r fontRendering)
+	setFontRendering(r *fontRendering)
 }
 
 // fontRendering is what SetFontRendering sets.
@@ -1061,10 +1071,19 @@ func (s *System) SetFontRendering(antialias, hinting, subpixels string, hintMetr
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := fontRendering{antialias, hinting, subpixels, hintMetrics}
-	if s.rendering != nil && *s.rendering == r {
+	s.setFontRendering(&r)
+}
+
+// setFontRendering applies r to the system and its started engine; nil
+// returns to the engine's default rendering. s.mu is held.
+func (s *System) setFontRendering(r *fontRendering) {
+	if r == nil && s.rendering == nil {
 		return
 	}
-	s.rendering = &r
+	if r != nil && s.rendering != nil && *s.rendering == *r {
+		return
+	}
+	s.rendering = r
 	// An engine started already takes them now, and forgets what it drew.
 	if f, ok := s.eng.(fontRenderer); ok {
 		f.setFontRendering(r)
@@ -1075,8 +1094,10 @@ func (s *System) SetFontRendering(antialias, hinting, subpixels string, hintMetr
 		clear(s.glyphs)
 		s.clearRetryGlyphs()
 		clear(s.places)
+		s.lastPlaceKey = placeKey{}
 		s.clearFastGlyphs()
 		clear(s.runs)
+		_, s.subpixel = s.eng.textParams()
 	}
 }
 
@@ -2366,7 +2387,7 @@ func (s *System) paragraph(out []Line, p Params, spans []Span, runes []rune, sta
 			if shaped[maxLines-1].start == 0 {
 				limit -= indent
 			}
-			w, pad := linePaddedWidth(shaped[maxLines-1], text, spans, p.KeepSpaces)
+			w, pad := linePaddedWidth(shaped[maxLines-1], text, spans, rtl, p.KeepSpaces)
 			overflows = w+pad > 0 && w+pad > limit+1e-3
 		}
 		if overflows {
@@ -2816,7 +2837,7 @@ func (s *System) ellipsize(text []rune, spans []Span, start int, p Params, width
 	out := shapeCut(cut)
 	if width > 0 {
 		for {
-			w, pad := linePaddedWidth(out, text, spans, p.KeepSpaces)
+			w, pad := linePaddedWidth(out, text, spans, rtl, p.KeepSpaces)
 			if w+pad <= width+1e-3 {
 				break
 			}
@@ -2966,7 +2987,7 @@ func (s *System) ellipsizeInside(text []rune, spans []Span, start int, p Params,
 		if !ok {
 			return shapedLine{}, false
 		}
-		w, pad := linePaddedWidth(out, text, spans, p.KeepSpaces)
+		w, pad := linePaddedWidth(out, text, spans, rtl, p.KeepSpaces)
 		if w+pad <= width+1e-3 {
 			return out, true
 		}

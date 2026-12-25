@@ -22,7 +22,7 @@ editor.View(st).Style(s.Grow(1), s.Width(s.Fill)).Focus()
 
 `State` 保存编辑器的缓冲区、选项和状态（选区、折叠、滚动位置）。选项字段的零值就是默认值，即 Zed 的默认值。`View(st)` 创建一个保留式的编辑器元素：用 `Style` 设置它的样式，调用 `Focus()` 即可立刻在其中键入。
 
-由于 `View` 是保留式的，挂载之后修改 `st` 上的选项字段，要在调用 `st.Refresh()` 时才会生效（`State` 上的方法会自动刷新）。读取 `st.Version()`、`st.Selections()`、`st.Selection()`、`st.Cursor()`、`st.CursorPos()` 或 `st.SelectedText()` 的绑定会自动跟随编辑和光标移动，例如状态栏：
+由于 `View` 是保留式的，挂载之后修改 `st` 上的选项字段，要在调用 `st.Refresh()` 时才会生效（`State` 上会改变它的方法会自动刷新，只读取的方法不会）。读取 `st.Version()`、`st.Selections()`、`st.Selection()`、`st.Cursor()`、`st.CursorPos()` 或 `st.SelectedText()` 的绑定会自动跟随编辑和光标移动，例如状态栏：
 
 ```go
 ui.Text(func() string {
@@ -165,11 +165,13 @@ st.OnInput = func(ev editor.InputEvent) bool {
 ## 选项
 
 - `SoftWrap` 在编辑器的宽度或 `WrapColumn` 处换行；CJK 换行遵守开标点和闭标点的规则。`WrapIndent` 决定一行折出的后续各行从哪里开始：与该行同样缩进（`WrapIndentSame`，默认）、顶格（`WrapIndentNone`）或再缩进一级（`WrapIndentDeeper`）。
-- `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterPadding`（行号栏与文本之间的间距：为零时有行号栏取 4 DIP、没有时取 8 DIP，为负时没有间距）、`GutterMarks` 和 `OnGutterClick`。`GutterMark` 是一个 `Color` 颜色的圆点；`Icon` 设为 `GutterError`、`GutterWarning` 或 `GutterInfo` 时画成对应的图标，行号栏会为图标加宽；指针停在标记上时，它的 `Tooltip` 像元素的提示一样显示。
+- `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterPadding`（行号栏与文本之间的间距：为零时有行号栏取 4 DIP、没有时取 8 DIP，为负时没有间距）、`GutterMarks` 和 `OnGutterClick`。`GutterMark` 是一个 `Color` 颜色的圆点；`Icon` 设为 `GutterError`、`GutterWarning`、`GutterInfo` 或 `GutterBookmark` 时画成对应的图标，行号栏会为图标加宽（与其他图标同在一行的书签画成小圆点）；指针停在标记上时，它的 `Tooltip` 像元素的提示一样显示。`GutterMarkColumn` 从一开始就留出图标列，设置第一个图标时文本不会移动；`GutterMarkHint` 在指针所在、还没有标记的行上淡淡地显示一个标记，并带上它的 `Tooltip`；`OnGutterMarkClick` 接收图标列中的点击，这些点击不再传给 `OnGutterClick`。
 - 在 `View` 中，`Theme.ActiveLineGutter` 为光标所在行及其折行的行号栏填充背景。即使启用 `DiffState.Editable`，`DiffView` 也使用差异视图的行号栏样式。`Theme.GutterBorder` 沿行号栏右边缘的内侧绘制分隔线，取代最外层缩进引导线。两种颜色默认透明。
+- `Theme.Transparent` 让 `View` 和 `DiffView` 不绘制 `Theme.Background`，应用在其后方绘制的内容会透出来。`Background` 仍应设为后方预期的颜色：变更行的底色按它计算，固定的作用域标题也仍用它填充。
 - `LineBackgrounds` 和 `TextBackgrounds` 在文本和选区下方填充整行或字节区段；`st.Version()` 变化时重新计算它们。
 - `TabSize` 和 `Indent`（`IndentAuto`、`IndentSpaces`、`IndentTabs`、`IndentDetect`，以及独立的 `DetectIndent`）。
 - `Whitespace`（`WhitespaceSelection`、`WhitespaceNone`、`WhitespaceAll`、`WhitespaceTrailing`、`WhitespaceBoundary`）。
+- 不可见字符显示为主题 `Warning` 颜色的方框中的空格，与 VS Code 的 `editor.unicodeHighlight.invisibleCharacters` 相同：除制表符外的控制字符、零宽空格和双向文本控制符等格式字符、行和段落分隔符，以及 VS Code 列出的空白字符。这样从右到左覆盖符不会重排任何内容，代码按编译器读取的顺序显示，Trojan Source（CVE-2021-42574）正是借此向审阅者隐藏代码。U+0020 以外的空格（不换行空格、U+2000 到 U+200A、U+202F、U+205F）会在原位置画出轮廓；表意空格 U+3000 不会。参与字形塑造的字符照常显示：印度系文字连写和连接文字中的连接符与不连接符（RFC 5892 的 CONTEXTJ）、emoji ZWJ 序列、所修饰字符之后的变体选择符、旗帜的标签，以及文本开头的字节顺序标记。差异视图在两侧都画出方框，统一视图的删除行中也是如此。`NoInvisibleCharacters`（`State` 和 `DiffState` 的字段）把它们都交给字体显示。
 - `WrapGuides`（例如 `[]int{80, 100}`）和 `NoIndentGuides`。
 - `ReadOnly`、`Placeholder`、`Label`、`NoAutoClose`、`NoFolding`、`NoActiveLine`、`NoScrollPastEnd`、`ScrollMargin`（为零时取 3；负数表示去掉边距）。
 - `NoExtendCommentsAtEnd`：在行注释末尾按 Enter 会离开注释，新行保留缩进，不带注释符；在注释其余文字之前按 Enter，其余文字仍保留注释。
@@ -183,6 +185,15 @@ st.OnInput = func(ev editor.InputEvent) bool {
   	Hover:  s.RGBA(100, 100, 100, 0.7),
   	Active: s.RGBA(191, 191, 191, 0.4),
   }
+  ```
+
+- `ScrollMarks` 在垂直滚动条上添加书签等应用标记。每个 `editor.ScrollMark` 为零基、左闭右开的行范围 `[Start, End)` 着色（最多绘制前 2,000 个标记）。编辑移动对应行后更新范围并调用 `st.Refresh()`。标记与诊断共用一条轨道，诊断画在标记上方：
+
+  ```go
+  st.ScrollMarks = []editor.ScrollMark{
+  	{Start: 24, End: 25, Color: bookmarkColor},
+  }
+  st.Refresh()
   ```
 
 - `NoScrollbarCarets` 隐藏垂直滚动条上的光标位置标记，保留滚动条滑块及更改、搜索和诊断标记。

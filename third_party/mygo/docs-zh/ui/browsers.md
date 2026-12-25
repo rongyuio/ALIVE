@@ -53,7 +53,7 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 - **绘制。** 帧按设备像素比用 WebGL 2 绘制，浏览器的每一帧中只要有内容变化就绘制一次；效果（如 [Liquid Glass](../plugins/glass.md)）的绘制与桌面上相同。浏览器没有 WebGL 2 时，帧先在内存中绘制，再通过 2D 画布显示。WebGL 上下文丢失后，浏览器恢复它时会再次绘制。
 - **文本** 来自浏览器：浏览器负责查找字体、为字体缺少的字形回退并完成字形排布，就像处理它自己的页面一样：`system-ui` 是系统字体，与页面中的一样。换行与文字段的顺序（bidi）处处与 `text` 包一致。文本绘制不使用次像素抗锯齿。
 - **输入**：指针及点击次数；滚轮、触摸板和触摸屏（`OnTouch`、`OnPinch`、触摸滚动）；按键；输入法，在插入点处一个看不见的文本区域中组合文本；以及通过浏览器复制、剪切和粘贴的剪贴板文本。在 Mac 上，浏览器中的 `ui.Cmd` 是 Control，因为浏览器按非 macOS 平台报告快捷键。
-- **拖到窗口上的文件**：`Element.OnFileDrop` 和 `Element.OnFileDragOver` 与桌面上一样工作。浏览器不提供路径，因此后端在文件放下时读取它们，并存放在自己的路径下，如 `/mygo-drop/3/photo.png`，`os.Open`、`os.ReadFile`、`os.Stat` 和 `os.ReadDir` 会读取这些路径；最近 16 次拖放的文件会保留下来。
+- **拖到窗口上的文件**：`Element.OnFileDrop`、`Element.OnFileDragOver` 和 `Element.OnFileDragHover` 与桌面上一样工作。浏览器不提供路径，因此后端在文件放下时读取它们，并存放在自己的路径下，如 `/mygo-drop/3/photo.png`，`os.Open`、`os.ReadFile`、`os.Stat` 和 `os.ReadDir` 会读取这些路径；最近 16 次拖放的文件会保留下来。
 - **上下文菜单**显示为页面上的 HTML 菜单（或用 `c.SetMenuPresentation(ui.PopoverMenus)` 在窗口中绘制）。
 - **深色模式**和桌面偏好设置（`ReduceMotion`、`ReduceTransparency`、`HighContrast`）跟随浏览器设置，并随之改变。页面也可以在自己的根元素上用 `data-mygo-theme="dark"` 或 `"light"` 自行选择外观；嵌入应用的页面若想给它单独的主题，就会这样做（框架的 `prefers-color-scheme` 跟随浏览器，而不是它周围的页面）。
 - `Dialog.Message` 用浏览器的 `alert` 和 `confirm` 询问，`Shell.OpenExternal` 会打开一个新标签页。

@@ -115,3 +115,62 @@ func TestForStorePickOrders(t *testing.T) {
 		t.Errorf("texts %q, want [c a]", got)
 	}
 }
+
+// Of the items of one key the first picked has the row, as the oldest
+// unread message of a conversation: once its row's Update takes it out,
+// the row shows the next, and its Updates write that one, also a second
+// Update in the same handler as the first, which writes the same item.
+func TestForStorePickNextOfKey(t *testing.T) {
+	type message struct {
+		Chat       int
+		Text, Note string
+		Read       bool
+	}
+	st := NewStore([]message{{1, "old", "", true}, {1, "one", "", false}, {1, "two", "", false}, {2, "other", "", false}})
+	rows := map[int]*Store[message]{}
+	read := func(m *message) { m.Read = true }
+	tt := NewTester(func() {
+		unread := Pick(st, func(l []message) []int {
+			var ix []int
+			for i, m := range l {
+				if !m.Read {
+					ix = append(ix, i)
+				}
+			}
+			return ix
+		})
+		Column().Children(func() {
+			ForStore(unread, func(m message) int { return m.Chat }, func(m *Store[message]) {
+				rows[m.Peek().Chat] = m
+				text := m.Field(func(m *message) *string { return &m.Text })
+				Text(func() string { return text.Get() })
+			})
+			Button("Read").OnClick(func() {
+				rows[1].Update(read)
+				rows[1].Update(func(m *message) { m.Note = "last" })
+			})
+		})
+	}, 300, 200)
+	for _, want := range [][]string{{"one", "other", "Read"}, {"two", "other", "Read"}} {
+		if got := tt.Texts(); !slices.Equal(got, want) {
+			t.Fatalf("texts %q, want %q", got, want)
+		}
+		rows[1].Update(read)
+		tt.Frame()
+	}
+	if got := tt.Texts(); !slices.Equal(got, []string{"other", "Read"}) {
+		t.Fatalf("all read: texts %q", got)
+	}
+	st.Update(func(l *[]message) { (*l)[2].Read = false })
+	tt.Frame()
+	if err := tt.Click("Read"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if l := st.Peek(); !l[2].Read || l[2].Note != "last" || l[0].Note != "" {
+		t.Errorf("two Updates in a handler left %v", l)
+	}
+	if n := len(tt.StoreWrites()); n != 0 {
+		t.Errorf("reported %v", tt.StoreWrites())
+	}
+}

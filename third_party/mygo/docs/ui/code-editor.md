@@ -32,10 +32,11 @@ scroll position). Zero values of option fields are the defaults, those of Zed.
 `Focus()` to type in it immediately.
 
 Because `View` is retained, changing option fields on `st` after it is mounted
-takes effect when you call `st.Refresh()` (methods on `State` refresh
-automatically). Bindings that read `st.Version()`, `st.Selections()`,
-`st.Selection()`, `st.Cursor()`, `st.CursorPos()`, or `st.SelectedText()`
-follow edits and cursor moves automatically, as in a status bar:
+takes effect when you call `st.Refresh()` (methods that change the `State`
+refresh automatically, those that only read it don't). Bindings that read
+`st.Version()`, `st.Selections()`, `st.Selection()`, `st.Cursor()`,
+`st.CursorPos()`, or `st.SelectedText()` follow edits and cursor moves
+automatically, as in a status bar:
 
 ```go
 ui.Text(func() string {
@@ -269,20 +270,45 @@ st.OnInput = func(ev editor.InputEvent) bool {
   `GutterDigits` (3 when zero), `GutterPadding` (the space between the
   gutter and the text: 4 DIPs with a gutter and 8 without when zero, none
   when negative), `GutterMarks`, and `OnGutterClick`. A `GutterMark` is a
-  dot in its `Color`, or with `Icon` set to `GutterError`, `GutterWarning`
-  or `GutterInfo` that icon, for which the gutter widens; its `Tooltip`
-  shows as an element's tooltip does while the pointer rests on the mark.
+  dot in its `Color`, or with `Icon` set to `GutterError`, `GutterWarning`,
+  `GutterInfo` or `GutterBookmark` that icon, for which the gutter widens
+  (a bookmark beside another icon on its line is a small dot); its
+  `Tooltip` shows as an element's tooltip does while the pointer rests on
+  the mark. `GutterMarkColumn` keeps the icons' column from the start, so
+  the text does not move as the first is set; `GutterMarkHint` shows a
+  mark faintly on the line under the pointer that has none, offering one,
+  with its `Tooltip`; and `OnGutterMarkClick` gets a click in the icons'
+  column, which then does not reach `OnGutterClick`.
 - In `View`, `Theme.ActiveLineGutter` fills the gutter on lines with a caret,
   including wrapped rows. `DiffView` uses its diff gutter styling even when
   `DiffState.Editable` is enabled. `Theme.GutterBorder` draws a separator
   inside the gutter's right edge in place of the outermost indent guide. Both
   colors default to transparent.
+- `Theme.Transparent` leaves `Theme.Background` unpainted in `View` and
+  `DiffView`, so what the app draws behind them shows through. Keep
+  `Background` the color to expect there: the tints of changed lines are made
+  for it, and the pinned scope headers stay filled with it.
 - `LineBackgrounds` and `TextBackgrounds` fill lines or byte ranges under the
   text and selections; recompute them when `st.Version()` changes.
 - `TabSize` and `Indent` (`IndentAuto`, `IndentSpaces`, `IndentTabs`,
   `IndentDetect`, plus standalone `DetectIndent`).
 - `Whitespace` (`WhitespaceSelection`, `WhitespaceNone`, `WhitespaceAll`,
   `WhitespaceTrailing`, `WhitespaceBoundary`).
+- Invisible characters show as a space in a box of the theme's `Warning`
+  color, as VS Code's `editor.unicodeHighlight.invisibleCharacters` does:
+  controls but tab, format characters such as zero-width spaces and the
+  controls of bidirectional text, line and paragraph separators, and the
+  blanks VS Code lists. A right-to-left override then reorders nothing,
+  so code reads in the order a compiler reads it, which Trojan Source
+  (CVE-2021-42574) hides code from reviewers with. Spaces other than
+  U+0020 (the no-break space, U+2000 to U+200A, U+202F, U+205F) are
+  outlined where they are; the ideographic space U+3000 is not. What shapes
+  text shows as it is: joiners and non-joiners in Indic conjuncts and
+  joining scripts (RFC 5892's CONTEXTJ), emoji ZWJ sequences, variation
+  selectors after what they vary, a flag's tags, and a byte order mark
+  opening the text. Diffs box them on both sides, unified diffs in deleted
+  lines too. `NoInvisibleCharacters` (of `State` and `DiffState`) leaves
+  them all to the font.
 - `WrapGuides` (e.g. `[]int{80, 100}`) and `NoIndentGuides`.
 - `NoStickyScroll`: by default the header lines of the scopes around the
   view's top, five at most, stay there as it scrolls, as VS Code's sticky
@@ -314,6 +340,19 @@ st.OnInput = func(ev editor.InputEvent) bool {
   	Hover:  s.RGBA(100, 100, 100, 0.7),
   	Active: s.RGBA(191, 191, 191, 0.4),
   }
+  ```
+
+- `ScrollMarks` adds bookmarks or other app marks to the vertical scroll bar.
+  Each `editor.ScrollMark` colors a zero-based, end-exclusive range of lines
+  `[Start, End)` (up to the first 2,000 marks). Update the ranges and call
+  `st.Refresh()` when editing moves the lines they refer to. Marks share a
+  lane with diagnostics, which draw over them:
+
+  ```go
+  st.ScrollMarks = []editor.ScrollMark{
+  	{Start: 24, End: 25, Color: bookmarkColor},
+  }
+  st.Refresh()
   ```
 
 - `NoScrollbarCarets` hides the caret marks on the vertical scroll bar while

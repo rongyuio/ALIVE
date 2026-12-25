@@ -481,6 +481,24 @@ func TestTableVirtualColumnsScrolls(t *testing.T) {
 	}
 }
 
+// A table made wider, still narrower than its columns, makes those that
+// come into view.
+func TestTableVirtualColumnsWidened(t *testing.T) {
+	for _, frozen := range []int{0, 1} {
+		tt, _ := wideTable(100, 100, frozen, true, nil)
+		tt.Resize(1500, 300)
+		for _, name := range []string{"r0c0", "r0c14", "r5c14"} {
+			if !tt.HasExactText(name) {
+				t.Errorf("%d frozen: %s is not made", frozen, name)
+			}
+		}
+		tt.Resize(500, 300)
+		if tt.HasExactText("r0c14") {
+			t.Errorf("%d frozen: r0c14 stays made, far from view", frozen)
+		}
+	}
+}
+
 // A column sharing the room left cannot be placed without the others:
 // every column is made then.
 func TestTableVirtualColumnsNeedsWidths(t *testing.T) {

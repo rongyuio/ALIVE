@@ -254,3 +254,43 @@ func TestTextFieldsTakeCUAClipboardKeys(t *testing.T) {
 		t.Errorf("Shift+Delete in a password field left %q and clipboard %q, want it empty and \"before\"", secret.Peek(), tt.Clipboard())
 	}
 }
+
+// The keys of a button inside a text input, as an app's own clear button,
+// are the button's: they neither edit the text nor submit it.
+func TestKeysOfAButtonInsideATextInput(t *testing.T) {
+	query, clicks, submits, seen := NewSignal("abc"), 0, 0, 0
+	tt := NewTester(func() {
+		TextInput(query).Search().OnSubmit(func() { submits++ }).OnTextKey(func(TextKey) bool { seen++; return false }).Label("Find").
+			Style(style.Width(200), style.Padding(4, 26, 4, 8)).Children(func() {
+			ButtonBase().Style(style.Position(style.Absolute), style.Right(5), style.Top(4), style.Width(18), style.Height(18)).
+				Label("Clear the search").OnClick(func() { clicks++ })
+		})
+	}, 400, 200)
+	tt.Frame()
+	if err := tt.Focus("Clear the search"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []Key{KeyBackspace, KeyDelete, KeyHome, KeyLeft} {
+		tt.Key(0, k)
+	}
+	tt.Key(Cmd, KeyA)
+	tt.Key(Cmd, KeyX)
+	if query.Peek() != "abc" || seen != 0 || !tt.Focused("Clear the search") {
+		t.Errorf("the button's keys edited the text: %q, and OnTextKey saw %d", query.Peek(), seen)
+	}
+	tt.Key(0, KeyEnter)
+	tt.Key(0, KeySpace)
+	if clicks != 2 || submits != 0 {
+		t.Errorf("Enter and Space on the button clicked it %d times and submitted %d times, want 2 and 0", clicks, submits)
+	}
+	// The input's own keys still edit it.
+	if err := tt.Focus("Find"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, KeyEnd)
+	tt.Key(0, KeyBackspace)
+	tt.Key(0, KeyEnter)
+	if query.Peek() != "ab" || submits != 1 {
+		t.Errorf("Backspace and Enter in the input: %q, %d submits, want ab and 1", query.Peek(), submits)
+	}
+}

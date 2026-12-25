@@ -118,6 +118,51 @@ func TestRadioGroupEntersAtTheOneChosen(t *testing.T) {
 	}
 }
 
+// The arrows, Home and End choose among the radio buttons alone, and
+// click no button beside them, which Tab reaches instead.
+func TestRadioGroupPassesOverOtherControls(t *testing.T) {
+	item, removed := NewSignal("b"), []string(nil)
+	labels := []string{"Before", "a", "Remove a", "b", "Remove b", "c", "Remove c", "After"}
+	tt := NewTester(func() {
+		Column().Style(style.Padding(10), style.Gap(8)).Children(func() {
+			Button("Before")
+			RadioGroup(func() {
+				for _, v := range []string{"a", "b", "c"} {
+					Row().Children(func() {
+						Radio(item, v, v)
+						Button("Remove " + v).OnClick(func() { removed = append(removed, v) })
+					})
+				}
+			}).Label("Items")
+			Button("After")
+		})
+	}, 400, 300)
+	if got := tabs(tt, 0, 6, labels...); !slices.Equal(got, []string{"Before", "Remove a", "b", "Remove b", "Remove c", "After"}) {
+		t.Fatalf("Tab went %q, not to the one chosen and each button", got)
+	}
+	if got := tabs(tt, Shift, 3, labels...); got[2] != "b" {
+		t.Fatalf("Shift+Tab went %q, not back to the one chosen", got)
+	}
+	for _, step := range []struct {
+		key  Key
+		want string
+	}{{KeyDown, "c"}, {KeyDown, "a"}, {KeyUp, "c"}, {KeyHome, "a"}, {KeyEnd, "c"}} {
+		tt.Key(0, step.key)
+		if item.Peek() != step.want || !tt.Focused(step.want) {
+			t.Errorf("%v chose %q, want %q", step.key, item.Peek(), step.want)
+		}
+	}
+	// From a button the arrows choose nothing: it is no choice.
+	tt.Key(0, KeyTab)
+	tt.Key(0, KeyDown)
+	if item.Peek() != "c" || !tt.Focused("Remove c") {
+		t.Errorf("Down on a button chose %q", item.Peek())
+	}
+	if len(removed) > 0 {
+		t.Errorf("the arrows clicked the buttons of %q", removed)
+	}
+}
+
 // Radios disabled while the group is made, and enabled after, are one
 // stop of Tab, which enters at the one chosen.
 func TestRadioGroupEnabledLater(t *testing.T) {

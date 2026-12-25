@@ -18,10 +18,13 @@ import (
 // removed as they leave it.
 func DiffView(d *DiffState) ui.Element {
 	c := ui.Current()
+	if d.Old == nil {
+		d.Old = NewBuffer("")
+	}
 	if d.New == nil {
 		d.New = NewBuffer("")
 	}
-	d.watchNew(c)
+	d.watchTexts(c)
 	// A viewer made again while it shows, by a Dynamic, whose cleanup
 	// runs once the new one is made: it is this one's now.
 	d.mounts++
@@ -83,10 +86,10 @@ func DiffView(d *DiffState) ui.Element {
 		}
 		d.eds[1].barsLater = true
 		d.sideEls[1] = d.eds[1].mount(c, nil, d.New, opts(1))
-		d.over = ui.Box().Placer(placedByEditor{})
+		d.over = ui.Box().Placer(diffOver{d}).PassThrough(true)
 		for i := range d.eds {
 			if d.eds[i].c != nil {
-				d.bars[i] = ui.Box().Placer(placedByEditor{})
+				d.bars[i] = ui.Box().Placer(placedByEditor{}).PassThrough(true)
 				d.eds[i].mountBarsIn(c, d.bars[i])
 			}
 		}
@@ -131,8 +134,9 @@ func DiffView(d *DiffState) ui.Element {
 			return false
 		}
 		// The side the pointer is over, which scrolls sideways as far as
-		// its own lines run.
-		if old := &d.eds[0]; old.c != nil && old.pointerIn {
+		// its own lines run. A touch pan clears pointerIn, so also check
+		// ev.X against the old side's width.
+		if old := &d.eds[0]; old.c != nil && (old.pointerIn || d.width > 0 && ev.X < d.split.widths(d.width)[0]) {
 			return old.onScroll(dx, dy)
 		}
 		return d.eds[1].onScroll(dx, dy)
@@ -183,6 +187,23 @@ func (d *DiffState) tellView() {
 
 // diffMountHook, in tests, hears of the viewers mounted.
 var diffMountHook func(d *DiffState)
+
+// diffOver places what is over the lines again when what one of the parts
+// holds changed, as an annotation's content: the viewer around them is not laid
+// out for it, and the content would show only once something else had it so.
+type diffOver struct{ d *DiffState }
+
+func (diffOver) ContentSize() (float32, float32) { return 0, 0 }
+
+// Place has each part laid out where placeParts put it: one with nothing
+// changed in it is left as it is, so scrolling parts into view costs no more.
+func (o diffOver) Place(w, h float32) {
+	for _, n := range o.d.elems {
+		if n.pass == o.d.partsPass {
+			n.place(n.box.X, n.box.Y, n.box.W, n.box.H)
+		}
+	}
+}
 
 // diffPlacer places the sides of a diff viewer and what is over them.
 type diffPlacer struct{ d *DiffState }
@@ -243,6 +264,7 @@ func (p *diffPlacer) Place(w, h float32) {
 // (prepare), and the scroll the sides share.
 func (d *DiffState) placing(ed *editor, w, h float32) {
 	scale := ed.scaleOr1()
+	beforeVer := d.model.version
 	d.ensure()
 	d.split.gap = d.bridgeGap()
 	if d.Layout == DiffUnified {
@@ -253,6 +275,7 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		d.oldView.setStyle(ed.view.font, ed.o.lineHeight, scale, ed.tabSize())
 		d.oldView.setWrapIndent(ed.view.wrapIndentMode)
 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
+		d.oldView.setInvisibles(!d.NoInvisibleCharacters)
 		d.prepare()
 		ed.layout(w, h, scale)
 		if k := d.takeKept(); k != nil && ed.reveal == revealNone {
@@ -307,9 +330,9 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 			d.scroll.set(ed.scrollY)
 		}
 	}
-	if d.blocksV != before {
-		// The other side's blocks changed with this one's: it places its
-		// lines again.
+	if d.blocksV != before || d.model.version != beforeVer {
+		// The other side's blocks or changes changed with this one's: it
+		// places its lines and updates its scroll bar again.
 		for i := range d.eds {
 			if e := &d.eds[i]; e != ed {
 				e.update()
@@ -616,7 +639,7 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 			key = fmt.Sprint(key, " side ", side)
 		}
 		n := d.elem(key, func(e ui.Element) {
-			e.Style(style.Cursor(style.CursorDefault)).OnPointer(func(ui.PointerEvent) {})
+			e.Style(style.Cursor(style.CursorDefault)).OnPress(func(bool) {})
 			switch {
 			case s.Blank:
 				// Read once, as the old side's half.
@@ -642,7 +665,7 @@ func (d *DiffState) placeSeparators(ed *editor, x, width float32, side int) {
 			render(e, s)
 		})
 		y := float32(math.Round((top-ed.scrollY)*float64(ed.scaleOr1()))) / ed.scaleOr1()
-		n.el.Place(x, y, width, b.height)
+		n.place(x, y, width, b.height)
 	})
 }
 
@@ -743,14 +766,14 @@ func (d *DiffState) placeAnnotations(ed *editor, x float32, old bool) {
 			}
 		}
 		el := d.elem(key, func(e ui.Element) {
-			e.OnPointer(func(ui.PointerEvent) {})
+			e.OnPress(func(bool) {})
 			// RenderAnnotation runs when this element is mounted. A keyed
 			// element is not mounted again when only its line changes, so a
 			// is that mount's annotation; content following the annotation's
 			// current data reads it by Key.
 			e.Children(func() { d.RenderAnnotation(a) })
 		})
-		el.el.Place(x+ed.gutterW, float32(top-ed.scrollY), max(ed.r.W-ed.gutterW-ed.trackWidth(), 0), a.Height)
+		el.place(x+ed.gutterW, float32(top-ed.scrollY), max(ed.r.W-ed.gutterW-ed.trackWidth(), 0), a.Height)
 	}
 }
 
@@ -805,12 +828,12 @@ func (d *DiffState) placeHunkActions(ed *editor, x float32) {
 	hunk := DiffHunk{hk.A0, hk.A1, hk.B0, hk.B1}
 	key := fmt.Sprint("hunk actions ", active, " ", hunk)
 	n := d.elem(key, func(e ui.Element) {
-		e.Style(style.Direction(style.Horizontal), style.Cursor(style.CursorDefault)).OnPointer(func(ui.PointerEvent) {})
+		e.Style(style.Direction(style.Horizontal), style.Cursor(style.CursorDefault)).OnPress(func(bool) {})
 		d.hold(e, overPart{key: key, hunk: active, line: -1})
 		render(e, &DiffHunkActions{Index: active, Hunk: hunk, d: d})
 	})
 	bw, bh := n.el.MeasureWithin(ed.r.W, v.lineHeight)
-	n.el.Place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
+	n.place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
 }
 
 // placeLineActions places what RenderLineActions makes at the right edge
@@ -827,6 +850,10 @@ func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 		return
 	}
 	unified := side == DiffNew && d.sides[1].unified
+	newLines := 0
+	if unified {
+		newLines = d.shownLines(v.text, false)
+	}
 	y0, y1 := ed.viewRange()
 	first, last := h.lineAt(y0), h.lineAt(y1)
 	for _, a := range d.LineActions {
@@ -840,7 +867,8 @@ func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 			case ok:
 				line = nl
 			case a.Line < d.Old.LineCount():
-				line, top = -1, d.deletedTop(a.Line)
+				top, _ = d.deletedLineRows(a.Line, newLines)
+				line = -1
 			default:
 				continue
 			}
@@ -862,11 +890,11 @@ func (d *DiffState) placeLineActions(ed *editor, x float32, side DiffSide) {
 		}
 		key := fmt.Sprint("line actions ", a.Side, " ", a.Line, " ", a.Key)
 		n := d.elem(key, func(e ui.Element) {
-			e.Style(style.Direction(style.Horizontal), style.Cursor(style.CursorDefault)).OnPointer(func(ui.PointerEvent) {})
+			e.Style(style.Direction(style.Horizontal), style.Cursor(style.CursorDefault)).OnPress(func(bool) {})
 			d.RenderLineActions(e, a)
 		})
 		bw, bh := n.el.MeasureWithin(ed.r.W, 1e30)
-		n.el.Place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
+		n.place(x+ed.r.W-ed.trackWidth()-6-bw, float32(top-ed.scrollY)+2, bw, bh)
 	}
 }
 
@@ -909,7 +937,7 @@ func (d *DiffState) placeGutterButton(ed *editor, x float32, side DiffSide) {
 		e.Style(style.Cursor(style.CursorPointer)).OnClick(func() { d.OnGutterButton(line) })
 		render(e, line)
 	})
-	n.el.Place(x+2, float32(g.rows-ed.scrollY)+2, 16, v.lineHeight-4)
+	n.place(x+2, float32(g.rows-ed.scrollY)+2, 16, v.lineHeight-4)
 }
 
 // followBuffers has the viewer show Old and New as they are now, when
@@ -924,29 +952,38 @@ func (d *DiffState) followBuffers() {
 	if d.New == nil {
 		d.New = NewBuffer("")
 	}
+	if d.watched != [2]*Buffer{d.Old, d.New} {
+		d.watchTexts(d.c)
+	}
 	if ed := &d.eds[0]; ed.c != nil {
 		ed.setBuffer(d.Old)
 	}
-	if ed := &d.eds[1]; ed.c != nil && ed.view.buf != d.New {
-		d.watchNew(d.c)
+	if ed := &d.eds[1]; ed.c != nil {
 		ed.setBuffer(d.New)
 	}
 }
 
-// watchNew follows the edits of the new text: a large comparison runs
-// off the main thread for a window showing them, which draws again once
-// it is done.
-func (d *DiffState) watchNew(c *ui.Context) {
+// watchTexts follows the edits of both texts, as an edit of either changes
+// what both sides show, and a unified view has no editor of the old one. A
+// large comparison runs off the main thread for a window showing them,
+// which draws again once it is done.
+func (d *DiffState) watchTexts(c *ui.Context) {
 	if d.unwatch != nil {
 		d.unwatch()
 	}
-	d.unwatch = d.New.watch(func(bool) {
+	follow := func(bool) {
 		c.Post(func() {
 			if d.c != nil {
 				d.update()
 			}
 		})
-	})
+	}
+	d.watched = [2]*Buffer{d.Old, d.New}
+	unwatchOld, unwatchNew := d.Old.watch(follow), d.New.watch(follow)
+	d.unwatch = func() {
+		unwatchOld()
+		unwatchNew()
+	}
 }
 
 // update has the viewer show its state in the next frame: its sides

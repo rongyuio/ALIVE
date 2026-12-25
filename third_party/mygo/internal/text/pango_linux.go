@@ -514,12 +514,17 @@ func (e *pangoEngine) clearFastCaches() {
 }
 
 // setFontRendering takes the desktop's settings (platform.FontRendering)
-// for the fonts made from now on.
-func (e *pangoEngine) setFontRendering(r fontRendering) {
-	e.antialias = map[string]int32{"none": cairoAntialiasNone, "gray": cairoAntialiasGray, "subpixel": cairoAntialiasSubpixel}[r.antialias]
-	e.hintStyle = map[string]int32{"none": cairoHintStyleNone, "slight": cairoHintStyleSlight, "medium": cairoHintStyleMedium, "full": cairoHintStyleFull}[r.hinting]
-	e.subpixels = map[string]int32{"rgb": 1, "bgr": 2, "vrgb": 3, "vbgr": 4}[r.subpixels]
-	e.hintMetrics = r.hintMetrics
+// for the fonts made from now on; nil returns to GTK 4's automatic font
+// rendering, which a fresh engine starts with.
+func (e *pangoEngine) setFontRendering(r *fontRendering) {
+	if r == nil {
+		e.antialias, e.hintStyle, e.subpixels, e.hintMetrics = cairoAntialiasGray, cairoHintStyleSlight, 0, false
+	} else {
+		e.antialias = map[string]int32{"none": cairoAntialiasNone, "gray": cairoAntialiasGray, "subpixel": cairoAntialiasSubpixel}[r.antialias]
+		e.hintStyle = map[string]int32{"none": cairoHintStyleNone, "slight": cairoHintStyleSlight, "medium": cairoHintStyleMedium, "full": cairoHintStyleFull}[r.hinting]
+		e.subpixels = map[string]int32{"rgb": 1, "bgr": 2, "vrgb": 3, "vbgr": 4}[r.subpixels]
+		e.hintMetrics = r.hintMetrics
+	}
 	e.applyOptions()
 	e.clearFastCaches()
 	for _, sf := range e.scaled {
@@ -979,7 +984,7 @@ func (e *pangoEngine) shapeLines(text []rune, style Style, spans []Span, width f
 		over := -1
 		for i := 0; i < len(lines) && !wholeWords; i++ {
 			l := lines[i]
-			if w, _ := paddedWidth(l, text, nil); w > width+max(style.LetterSpacing, 0)+1e-2 && dropKept(kept, l.start, l.end) {
+			if w, _ := paddedWidth(l, text, nil, false); w > width+max(style.LetterSpacing, 0)+1e-2 && dropKept(kept, l.start, l.end) {
 				over = i
 				break
 			}

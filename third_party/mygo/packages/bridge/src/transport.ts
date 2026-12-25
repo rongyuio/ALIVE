@@ -12,6 +12,10 @@ export interface Transport {
   show?(): void;
 }
 
+/** Where a browser tab of `mygo dev` finds its transport (browser-tab.ts),
+ * which the bridge takes when its configuration names an endpoint. */
+export const BROWSER_TRANSPORT = Symbol.for("mygo.browser");
+
 /** The page's way to Go, or null outside a MyGo window. With ipc, WebKit's
  * messages go with fetch (ipc.ts), as the bridge's do on older WebKit. */
 export function transport(w: any, ipc?: IPCConfig): Transport | null {

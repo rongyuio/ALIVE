@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"bytes"
+	"image"
 	"math"
 	"reflect"
 	"strings"
@@ -331,5 +333,35 @@ func TestMinimapShownOfLongLine(t *testing.T) {
 	got := minimapShown(long)
 	if len(got) > 240 || len(got) < 237 || !strings.HasPrefix(long, got) || !strings.HasSuffix(got, "界") {
 		t.Errorf("got %d bytes", len(got))
+	}
+}
+
+// The tabs of a minimap are as wide as the editor's once TabSize changes.
+func TestMinimapFollowsTheTabSize(t *testing.T) {
+	source := strings.Repeat("\t\tvalue\n", 20)
+	state := &State{Buffer: NewBuffer(source), TabSize: 2}
+	tt := besideMinimap(state)
+	before := tt.Image()
+	state.TabSize = 8
+	state.Refresh()
+	tt.Frame()
+	tt.Frame()
+	got := tt.Image()
+	want := besideMinimap(&State{Buffer: NewBuffer(source), TabSize: 8}).Image()
+	// The minimap alone: the editor is at its left.
+	minimap := func(img *image.RGBA) []byte {
+		b := img.Bounds()
+		b.Min.X = b.Max.X - b.Dx()*86/400
+		var pix []byte
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			pix = append(pix, img.Pix[img.PixOffset(b.Min.X, y):img.PixOffset(b.Max.X-1, y)+4]...)
+		}
+		return pix
+	}
+	if bytes.Equal(minimap(before), minimap(want)) {
+		t.Fatal("the tab size shows nowhere in the minimap")
+	}
+	if !bytes.Equal(minimap(got), minimap(want)) {
+		t.Fatal("the minimap kept the tabs it had")
 	}
 }

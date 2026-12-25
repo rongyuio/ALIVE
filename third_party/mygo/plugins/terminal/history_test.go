@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -231,6 +232,41 @@ func TestPrependHistoryKeepsState(t *testing.T) {
 	_, _, marks2 := readUnlocked(term)
 	if got := marks2[len(marks2)-1]; got != vt.PromptContinuation {
 		t.Errorf("the row the input wrapped onto is marked %v, want a continuation (%v)", got, marks2)
+	}
+}
+
+// TestPrependHistoryKeepsRows: the rows the terminal has stay as they were
+// under the rows added, soft wraps, links and backgrounds included, as do
+// the cursor's shape and the mouse's format: the terminal is as one shown
+// the whole session.
+func TestPrependHistoryKeepsRows(t *testing.T) {
+	loadLib(t)
+	newTerm := func() *Terminal {
+		term, err := New(Options{Conn: newPipe()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { term.Close() })
+		term.Resize(20, 6)
+		return term
+	}
+	older := "older 1\r\nolder 2, wrapped at the edge\r\n"
+	for _, out := range []string{
+		"", "\x1b[6 q", "\x1b[?1000h\x1b[?1002h\x1b[?1015h\x1b[?1006h", "\x1b]133;A\a$ \x1b]133;B\als",
+	} {
+		t.Run(fmt.Sprintf("%q", out), func(t *testing.T) {
+			whole, term := newTerm(), newTerm()
+			whole.Feed([]byte(older + sessionOutput + out))
+			term.Feed([]byte(sessionOutput + out))
+			if n, err := term.PrependHistory([]byte(older)); n != 3 || err != nil {
+				t.Errorf("added %d rows, %v; want 3", n, err)
+			}
+			sameSession(t, "with older rows", whole, term)
+			// Soft wraps join as the terminal grows.
+			whole.Resize(50, 6)
+			term.Resize(50, 6)
+			sameSession(t, "wider", whole, term)
+		})
 	}
 }
 

@@ -3,9 +3,7 @@ package vt
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -332,7 +330,7 @@ type Mode uint16
 // Modes.
 const (
 	ModeCursorKeys     Mode = 1
-	ModeOrigin         Mode = 6
+	ModeAutowrap       Mode = 7
 	ModeCursorVisible  Mode = 25
 	ModeFocusEvent     Mode = 1004
 	ModeAltScroll      Mode = 1007
@@ -500,17 +498,6 @@ func (t *Terminal) Row(y int) (prompt RowPrompt, wrap bool) {
 	return rowOf(&ref)
 }
 
-// ScreenRowPrompt returns how row y of the screen belongs to a shell's prompt,
-// and whether it soft-wraps into the next: the screen's own rows, whatever
-// the viewport shows.
-func (t *Terminal) ScreenRowPrompt(y int) (prompt RowPrompt, wrap bool) {
-	ref := GridRef{size: unsafe.Sizeof(GridRef{})}
-	if terminalGridRef(t.h, point{tag: 0, y: uint32(max(y, 0))}, &ref) != 0 {
-		return NoPrompt, false
-	}
-	return rowOf(&ref)
-}
-
 // rowOf returns how the row of ref belongs to a shell's prompt, and whether
 // it soft-wraps into the next.
 func rowOf(ref *GridRef) (prompt RowPrompt, wrap bool) {
@@ -614,19 +601,39 @@ func (t *Terminal) Text() string {
 // formatVT is GHOSTTY_FORMATTER_FORMAT_VT: text with escape sequences.
 const formatVT = 1
 
-// VT returns the terminal's state as escape sequences, which restore it in
-// a terminal of the same size: the scrollback and the screen with their
-// styles and hyperlinks, then the modes, the scrolling region, the tab
-// stops, the working directory, the keyboard's flags and the cursor. The
-// palette is left out, as the terminal it restores in has colors of its
-// own.
-func (t *Terminal) VT() []byte {
-	opts := formatterOptions{size: unsafe.Sizeof(formatterOptions{}), emit: formatVT}
+// State returns the terminal's state besides its rows as escape sequences,
+// which restore it in a terminal of the same size: before are those for
+// before the rows, which set the modes, the screen with them, and the tab
+// stops; after are those for after them, which set the scrolling region,
+// the keyboard's flags, the working directory, and the cursor with its
+// style, link and character sets. The palette is left out, as the terminal
+// it restores in has colors of its own.
+func (t *Terminal) State() (before, after []byte) {
+	// The formatter always writes cells between the two: here one, which
+	// it writes the same without the state, to cut out again.
+	ref, found := t.CellAt(0, 0)
+	if !found {
+		return nil, nil
+	}
+	one := Selection{size: unsafe.Sizeof(Selection{}), start: ref, end: ref}
+	cell := t.format(&one, false)
+	const home = "\x1b[H" // where the tab stops end and the cells start
+	before, after, _ = bytes.Cut(t.format(&one, true), []byte(home))
+	return before, bytes.TrimPrefix(after, cell)
+}
+
+// format returns the cells of sel as escape sequences, with the state of
+// the terminal around them.
+func (t *Terminal) format(sel *Selection, state bool) []byte {
+	var pin runtime.Pinner
+	pin.Pin(sel)
+	defer pin.Unpin()
+	opts := formatterOptions{size: unsafe.Sizeof(formatterOptions{}), emit: formatVT, selection: uintptr(unsafe.Pointer(sel))}
 	x := &opts.extra
 	x.size = unsafe.Sizeof(opts.extra)
-	x.modes, x.scrollingRegion, x.tabstops, x.pwd, x.keyboard = true, true, true, true, true
+	x.modes, x.scrollingRegion, x.tabstops, x.pwd, x.keyboard = state, state, state, state, state
 	x.screen.size = unsafe.Sizeof(opts.extra.screen)
-	x.screen.cursor, x.screen.style, x.screen.hyperlink, x.screen.protection, x.screen.kittyKeyboard, x.screen.charsets = true, true, true, true, true, true
+	x.screen.cursor, x.screen.style, x.screen.hyperlink, x.screen.protection, x.screen.kittyKeyboard, x.screen.charsets = state, state, state, state, state, state
 	var f uintptr
 	if formatterTerminalNew(0, &f, t.h, opts) != 0 {
 		return nil
@@ -640,34 +647,7 @@ func (t *Terminal) VT() []byte {
 	if p != 0 {
 		call(fnFree, 0, p, n)
 	}
-	return t.padRows(b)
-}
-
-// padRows adds the blank rows at the end of the screen, which the
-// formatter leaves out, to the rows of a VT snapshot. Without them, the
-// rows written scroll fewer into the scrollback of the terminal they are
-// replayed in: what was scrollback shows on the screen, as after clear,
-// and the cursor, on a blank row under the last one written, lands on
-// that row, whose text what is written next overwrites. The rows end
-// where the snapshot places the cursor, one "\r\n" after the other.
-func (t *Terminal) padRows(b []byte) []byte {
-	_, rows := t.Size()
-	total := int(t.Scrollbar().Total)
-	if total <= rows || t.AltScreen() {
-		// No scrollback, or a full-screen program's screen, which has
-		// none: the cursor's position alone places it.
-		return b
-	}
-	x, y := t.Cursor()
-	end := bytes.LastIndex(b, fmt.Appendf(nil, "\x1b[%d;%dH", y+1, x+1))
-	if end < 0 {
-		return b
-	}
-	pad := total - (bytes.Count(b[:end], []byte("\r\n")) + 1)
-	if pad <= 0 {
-		return b
-	}
-	return slices.Concat(b[:end], bytes.Repeat([]byte("\r\n"), pad), b[end:])
+	return b
 }
 
 // Compress compresses some of the scrollback, as when the terminal is

@@ -211,7 +211,7 @@ ui.ScrollView().PullToRefresh(refreshing, func() {
 
 ## 自定义滚动处理
 
-自己滚动内容的元素，如终端、代码编辑器或可平移的图表，可以用 `Element.OnScroll` 在外层滚动容器之前截获滚轮和触控板输入：
+自己滚动内容的元素，如终端、代码编辑器或可平移的图表，可以用 `Element.OnScroll` 在外层滚动容器之前截获滚轮和触控板输入，以及触摸屏上手指的滑动：
 
 ```go
 ui.Box().Style(s.Grow(1)).OnScroll(func(ev ui.ScrollEvent) bool {

@@ -321,7 +321,9 @@ ui.For(files, func(f File) string { return f.Path }, func(f File) {
 ```
 
 A row is given its item as a value, so a row whose item changed under
-the same key is made anew: changed as `==` says, or `reflect.DeepEqual`
+the same key is made anew: changed as its `Equal` method says
+(`func (T) Equal(T) bool`, or on `*T`, for a non-pointer `T`, as
+[stores](data.md#stores) use), otherwise `==`, or `reflect.DeepEqual`
 for items `==` can't compare, as a struct holding a slice, so an item
 equal to the one before keeps its row. **`ui.ForStore`** keeps the row
 instead: its rows are given the item's **store**, as Solid 2's `For`
@@ -401,7 +403,10 @@ Its function runs as a view's body does: a signal it reads with `Get`
 is reported as read untracked in development, as it never makes the
 elements anew. Read it with `Peek`, or bind it.
 
-A key is the same as `==` tells. A pointer is the same only as itself:
+A key is the same as `==` tells. For a key `==` does not compare, as the
+ids of the rows chosen, `ui.DynamicOnFunc` takes how to compare it:
+`ui.DynamicOnFunc(selected.Get, detailsView, slices.Equal)`. A pointer is
+the same only as itself:
 a memo returning a new pointer to the same contents (a copy of the
 model) keys a `DynamicOn` that makes everything it shows anew on each
 update, though nothing changed, and its sizes, scroll offsets and `Enter`
@@ -578,6 +583,23 @@ go func() {
 Outside a view, `Window.Update` of package mygo does the same for a
 window. A goroutine that streams many values posts each; what the posts
 change runs before the next frame, so a burst of them paints once.
+
+Reading is no safer than writing: `Get` in a goroutine makes what the main
+thread runs at that moment follow the signal, and the app panics later, in
+code that did nothing wrong. Take the value before the goroutine starts, or
+read it in the `Post`:
+
+```go
+q := query.Get() // in the handler that starts it
+go func() {
+	got := search(q)
+	c.Post(func() { results.Set(got) })
+}()
+```
+
+Development builds log the line of a goroutine that reads or writes a
+signal, and the [inspector](inspector.md)'s Issues list it; `mygo vet`
+finds the ones it can see in the code.
 
 ## Development
 

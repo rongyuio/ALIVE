@@ -97,6 +97,11 @@ func (p *Painter) flatten(id nodeID, st *effectState) {
 		st.drawn = false
 		p.e.forgetPaint(id)
 	}
+	if st.img != nil {
+		// As when the element leaves, let the renderer reclaim the
+		// texture once frames stop showing it, without waiting for GC.
+		st.img.Transient = true
+	}
 	st.img, st.bmp = nil, nil
 }
 

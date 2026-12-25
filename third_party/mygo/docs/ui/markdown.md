@@ -250,8 +250,11 @@ opts.LinkMenu = func(m *ui.Menu, url string) {
 
 When `OnLink` is nil or returns `false`, a link to `#a-heading` scrolls
 only the view where you clicked, even if several views share the same
-`*markdown.Options`. Footnote references always scroll to their footnote
-without calling `OnLink`. `Anchor`
+`*markdown.Options`. Footnote references always go to their footnote
+without calling `OnLink`, and focus a return link beside it, which
+scrolls back to the exact reference that opened it and gives it the
+keyboard focus again, even when a footnote is referenced more than once.
+`Anchor`
 opens a document at a heading, as a docs reader opens `guide.md#install`:
 a function, such as a signal's `Get`, returning its slug with or without
 the `#`. As on GitHub, a heading whose slug an earlier one has takes
@@ -511,8 +514,9 @@ as its lines, as code does.
 
 ## Styling
 
-A view inherits the window's theme and appearance (light and dark). `Theme`
-overrides only the non-zero fields over `markdown.DefaultTheme(c.Theme())`:
+A view inherits the window's theme and appearance (light and dark), and
+follows them as they change, the text size too. `Theme` overrides only the
+non-zero fields over `markdown.DefaultTheme(c.Theme())`:
 
 ```go
 opts.Theme = &markdown.Theme{

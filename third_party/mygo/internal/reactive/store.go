@@ -84,23 +84,20 @@ type storeKid interface {
 	// diff compares the part with what it last told, tells its readers
 	// if it changed, and reports whether it did.
 	diff() bool
-	// span returns where the part is now, as addresses.
-	span() (lo, hi uintptr)
 	// stale reports whether the part changed with no Update.
 	stale() bool
-	// reaches reports whether the part holds pointers, slices or maps,
-	// through which it reaches memory outside its span.
-	reaches() bool
 	// slotOf and setSlot are the kid's index in its parent's kids.
 	slotOf() int
 	setSlot(i int)
 }
 
-// storeParent is what a node tells when its own Update changed it: lo
-// and hi are where it is, and deep says the write may have reached
-// further, through pointers.
+// storeParent is what a node tells when its own Update changed it.
 type storeParent interface {
-	touched(from storeKid, lo, hi uintptr, deep bool)
+	touched(from storeKid)
+	// moving reports whether a ui.ForStore the node is under has rows to
+	// place again. No Update diffs them until they are, so that what a
+	// node under it was told last may be older than the last Update.
+	moving() bool
 }
 
 // StoreWrittenOutside, when set, is called when Update finds that a part
@@ -208,6 +205,7 @@ func (s *Store[T]) Peek() T { return *s.ptr() }
 // as a signal's; one in a view's body, a memo or an effect is reported.
 // An Update of a row whose row went does nothing.
 func (s *Store[T]) Update(fn func(v *T)) {
+	offMain(true)
 	if inOwned() {
 		checkWrite(&s.n)
 	}
@@ -218,20 +216,19 @@ func (s *Store[T]) Update(fn func(v *T)) {
 		panic("ui: Update of the item of a ForStore over a list that is not a store: change the list")
 	}
 	s.ready()
-	if StoreWrittenOutside != nil && s.stale() {
+	if StoreWrittenOutside != nil && !s.moving() && s.stale() {
 		StoreWrittenOutside()
 	}
 	Batch(func() {
 		fn(s.ptr())
-		if !s.diff() {
+		if !s.diff() && !s.moving() {
 			return
 		}
 		if s.moved != nil {
 			s.moved()
 		}
 		if s.parent != nil {
-			lo, hi := s.span()
-			s.parent.touched(s, lo, hi, s.kind.wide())
+			s.parent.touched(s)
 		}
 	})
 }
@@ -413,36 +410,22 @@ func (s *Store[T]) stale() bool {
 	return false
 }
 
-// span returns where the value is now.
-func (s *Store[T]) span() (lo, hi uintptr) {
-	lo = uintptr(unsafe.Pointer(s.ptr()))
-	return lo, lo + s.kind.size
-}
-
 func (s *Store[T]) slotOf() int   { return s.slot }
 func (s *Store[T]) setSlot(i int) { s.slot = i }
-func (s *Store[T]) reaches() bool { return !s.kind.flat }
+func (s *Store[T]) moving() bool  { return s.parent != nil && s.parent.moving() }
 
-// touched is told that from, a kid, changed with an Update of its own,
-// at lo to hi: the kids it may have changed too are diffed, and the node
-// tells its readers and its parent in turn.
-func (s *Store[T]) touched(from storeKid, lo, hi uintptr, deep bool) {
+// touched is told that from, a kid, changed with an Update of its own:
+// the other kids are diffed, and the node tells its readers and its
+// parent in turn. Where a write reached does not tell which kids it
+// changed: one may be found through what was written, as the item an
+// index picks, or share memory with it through a pointer.
+func (s *Store[T]) touched(from storeKid) {
 	for i := 0; i < len(s.kids); i++ {
-		k := s.kids[i]
-		if k == from {
-			continue
-		}
-		if deep || k.reaches() {
-			// The write may have gone through a pointer, or k may
-			// reach what it wrote through one.
-			k.diff()
-			continue
-		}
-		if klo, khi := k.span(); klo < hi && lo < khi {
+		if k := s.kids[i]; k != from {
 			k.diff()
 		}
 	}
-	if s.flags&storeGone != 0 || !s.differs() {
+	if s.flags&storeGone != 0 || !s.differs() && !s.moving() {
 		return
 	}
 	s.remember()
@@ -451,7 +434,7 @@ func (s *Store[T]) touched(from storeKid, lo, hi uintptr, deep bool) {
 		s.moved()
 	}
 	if s.parent != nil {
-		s.parent.touched(s, lo, hi, deep)
+		s.parent.touched(s)
 	}
 }
 
@@ -478,10 +461,10 @@ type StoreView interface {
 	// Diff diffs the rows against the slice now, and reports whether
 	// anything changed.
 	Diff() bool
-	// Span returns where the slice's elements are now.
-	Span() (lo, hi uintptr)
 	// Stale reports whether a row changed with no Update.
 	Stale() bool
+	// Moving reports whether the rows are to be placed again.
+	Moving() bool
 }
 
 // View is a StoreView under the store of a slice, and the parent of the
@@ -502,23 +485,19 @@ func AddView[T any](s *Store[T], v StoreView) *View {
 	return w
 }
 
-func (w *View) diff() bool             { return w.v.Diff() }
-func (w *View) span() (lo, hi uintptr) { return w.v.Span() }
-func (w *View) stale() bool            { return w.v.Stale() }
-func (w *View) slotOf() int            { return w.slot }
-func (w *View) setSlot(i int)          { w.slot = i }
-func (w *View) reaches() bool          { return true }
+func (w *View) diff() bool    { return w.v.Diff() }
+func (w *View) stale() bool   { return w.v.Stale() }
+func (w *View) moving() bool  { return w.v.Moving() || w.parent.moving() }
+func (w *View) slotOf() int   { return w.slot }
+func (w *View) setSlot(i int) { w.slot = i }
 
 // touched is told that a row changed with its own Update: its siblings are
 // parts of the same slice, which it did not write, and the store of the
 // slice is told.
-func (w *View) touched(from storeKid, lo, hi uintptr, deep bool) {
-	w.parent.touched(w, lo, hi, deep)
-}
+func (w *View) touched(from storeKid) { w.parent.touched(w) }
 
 // StoreKind is how a store tells that a value of a type changed.
 type StoreKind struct {
-	size uintptr
 	// flat says == compares the whole value, and that nothing in it is
 	// shared with other values: it holds no pointer, slice, map,
 	// interface, channel or func.
@@ -551,11 +530,7 @@ const (
 
 // deep says the value holds what may change without == or its Equal
 // seeing it: every Update reaching it may have changed it.
-func (k *StoreKind) deep() bool { return k.wide() && k.eq == nil }
-
-// wide says a write of the value may reach memory outside it, through
-// a pointer, slice or map in it, which other parts may hold.
-func (k *StoreKind) wide() bool { return !k.flat && k.elem == nil }
+func (k *StoreKind) deep() bool { return k.cmp == cmpDeep }
 
 // equaler is a type with an Equal method, as time.Time's.
 type equaler[T any] interface{ Equal(T) bool }
@@ -594,7 +569,7 @@ func KindOf[T any]() *StoreKind {
 	if k := kinds[t]; k != nil {
 		return k
 	}
-	k := &StoreKind{size: t.Size(), flat: flatType(t), eq: equalMethod[T]()}
+	k := &StoreKind{flat: flatType(t), eq: equalMethod[T]()}
 	if !k.flat && t.Kind() == reflect.Pointer && flatType(t.Elem()) {
 		k.elem = t.Elem()
 		k.elemEqual = equalFunc(t.Elem())

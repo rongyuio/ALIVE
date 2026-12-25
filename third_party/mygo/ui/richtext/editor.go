@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/internal/l10n"
 	sa "github.com/egoist/mygo/internal/styleattr"
 	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/style"
@@ -12,8 +13,8 @@ import (
 
 // EditorOptions configure an Editor.
 type EditorOptions struct {
-	// Label names the editor to assistive technology; "Rich text" when
-	// empty.
+	// Label names the editor to assistive technology; "Rich text", in the
+	// window's language, when empty.
 	Label string
 	// Placeholder shows while the text is empty.
 	Placeholder string
@@ -293,11 +294,12 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		ed.padY = 2*th.Padding[1] + 2*editorBorder
 	}
 	el.BaseStyle(st)
-	label := ed.opts.Label
-	if label == "" {
-		label = "Rich text"
+	if ed.opts.Label != "" {
+		el.Label(ed.opts.Label)
+	} else {
+		el.Label(func() string { return l10n.In(c.Locale()).RichText() })
 	}
-	el.Role(ui.RoleTextField).Label(label).Multiline(true).AccessText(ed.access)
+	el.Role(ui.RoleTextField).Multiline(true).AccessText(ed.access)
 	// A read-only editor is a client too, which input methods leave
 	// (ReadOnly), for the Edit menu's Copy and Select All.
 	el.TextInputClient(ed)

@@ -135,3 +135,42 @@ func TestSymbolBaseline(t *testing.T) {
 		}
 	}
 }
+
+// TestSymbolFollowsFontSize checks that a symbol follows the font size of
+// the theme it shows in, the window's or a Themed's, and one given a Size
+// or a Style keeps it.
+func TestSymbolFollowsFontSize(t *testing.T) {
+	sized := func(size float32) *ui.Theme {
+		th := *ui.LightTheme()
+		th.FontSize = size
+		return &th
+	}
+	window, themed := ui.NewSignal(sized(13)), ui.NewSignal(sized(15))
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Effect(func() { c.SetTheme(window.Get()) })
+		ui.Column().Children(func() {
+			Symbol("gearshape")
+			Symbol("trash").Size(32)
+			Symbol("bell").Style(style.Width(40), style.Height(40))
+			ui.Themed(themed).Children(func() { Symbol("star") })
+		})
+	}, 200, 200)
+	check := func(when string, gearshape, star float32) {
+		t.Helper()
+		tt.Frame()
+		for name, want := range map[string]float32{"gearshape": gearshape, "trash": 32, "bell": 40, "star": star} {
+			if r, ok := tt.Find(name); !ok || r.W != want || r.H != want {
+				t.Errorf("%s: %s is at %v, want %v square", when, name, r, want)
+			}
+		}
+	}
+	check("made", 13, 15)
+	window.Set(sized(26))
+	check("the window's theme larger", 26, 15)
+	themed.Set(sized(30))
+	check("the Themed's larger", 26, 30)
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}

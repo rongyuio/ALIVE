@@ -97,6 +97,9 @@ type node struct {
 	// glyphs take subpixels (Painter.opaque): what it painted is copied
 	// only on one again.
 	lcd bool
+	// holes is how many holes of web views were painted before it
+	// (Painter.holes), 255 for more.
+	holes uint8
 	// live says the node has a Pose or an Opacity of its own beyond its
 	// style's (Element.Pose, live.go): it paints what its motion state
 	// shows (paintStyle).
@@ -226,9 +229,12 @@ type nodeExt struct {
 	// it scrolls.
 	scrollX, scrollY   float32
 	contentW, contentH float32
+	// scrollsX and scrollsY say which ways it scrolled as laid out last.
+	scrollsX, scrollsY bool
 	// scrollRTL says it scrolls sideways from the right, as laid out
-	// right to left last.
+	// right to left last; endX is as far as it scrolled then, its start.
 	scrollRTL bool
+	endX      float32
 	// followEnd says it keeps its end in view as what it holds grows or
 	// it shrinks, while it shows its end (Element.FollowEnd); endY is as
 	// far as it scrolled down as last laid out, its end then.
@@ -784,6 +790,7 @@ func (e *engine) recycle() {
 	hasClips := len(e.clips) > 0
 	hasAltH := len(e.altHeight) > 0
 	hasKeys := len(e.keys) > 0
+	hasDirSigs := len(e.dirSigs) > 0
 	if need := len(e.free) + len(e.retired); need > cap(e.free) {
 		f := make([]nodeID, len(e.free), max(cap(e.free)*2, need))
 		copy(f, e.free)
@@ -812,7 +819,13 @@ func (e *engine) recycle() {
 		if hasKeys {
 			delete(e.keys, id)
 		}
+		if hasDirSigs {
+			delete(e.dirSigs, id)
+		}
 		if x := e.ext[id]; x != nil {
+			if x.dir != 0 {
+				e.dirs--
+			}
 			letGoOfLayers(x)
 		}
 		e.ext[id] = nil
@@ -1154,9 +1167,9 @@ func (e *engine) restyle(id nodeID) {
 		// Invisible, it takes the focus no more, as Hidden.
 		e.setFocus(0, false)
 	}
-	if a.Cursor != b.Cursor && n.state&stateHover != 0 {
+	if a.Cursor != b.Cursor && (n.state&stateHover != 0 || e.within(e.hovered, id)) {
 		// The pointer shows the cursor it set, or no more: as a drag
-		// grabs, under the pointer that does not move.
+		// grabs, or a control disables, under the pointer that does not move.
 		e.updateCursor()
 	}
 	d := e.styles.diff(was, r)
@@ -1179,16 +1192,18 @@ func (e *engine) restyle(id nodeID) {
 	if d&(dirtyInherit|dirtyText) != 0 {
 		e.bumpTextStyle()
 	}
+	// A text has none inside it to inherit but the elements in its lines.
+	inherited := n.kind != kindText || n.first != 0
 	if d&dirtyInherit != 0 && d&dirtyText == 0 {
 		// Only colors and lines the texts inside inherit: they paint
 		// again, and lay out nothing.
 		e.recolor(id)
-		if n.kind != kindText {
+		if inherited {
 			e.markTree(id, dirtyPaint)
 			e.mark(id, d&^dirtyInherit)
 			return
 		}
-	} else if d&dirtyInherit != 0 && n.kind != kindText {
+	} else if d&dirtyInherit != 0 && inherited {
 		e.markTree(id, dirtyText|dirtyLayout|dirtyPaint|d&dirtyAccess)
 		return
 	}

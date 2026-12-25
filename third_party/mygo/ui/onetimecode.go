@@ -35,6 +35,7 @@ var codeStyle = &lazyStyle{make: func() style.Attr {
 		style.BorderColor(style.Palette.Border),
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Invalid(style.BorderColor(style.Palette.Danger)),
+		style.Disabled(style.Cursor(style.CursorDefault)),
 	)
 }}
 

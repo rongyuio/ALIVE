@@ -25,6 +25,15 @@ ui.NumberInput(multiplier, 0.1, 10, 0.1, precise).Label("Multiplier")
 
 要对变化作出反应，在绑定、`ui.Watch` 或 `ui.Effect` 中读取该信号。
 
+`ui.NumberInput` 返回 `*ui.NumberInputElement`（内嵌代表该行的 `ui.Element`）：`Input()` 返回内部的 `*ui.TextInputElement`，`Decrease()` 和 `Increase()` 返回两个步进按钮，`Focus` 和 `AutoFocus` 将焦点移到输入框：
+
+```go
+n := ui.NumberInput(copies, 1, 99, 1).Label("Copies").Style(s.Gap(2))
+n.Input().Style(s.Width(64))
+n.Decrease().Label("减少份数")
+n.Increase().Label("增加份数")
+```
+
 输入框旁的标签也可以在指针横向拖过它时改变值，如同设计工具中那样：给它 `Scrub`，传入相同的值、界限和步长（见[拖动调值区](scrub-area.md)）。
 
 若只需按步长调整数值，用[步进器](stepper.md)；若只需粗略选择，用[滑块](slider.md)；金额无法用 `float64` 精确表示，应使用[小数输入](decimal-input.md)。

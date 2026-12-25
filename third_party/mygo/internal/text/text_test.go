@@ -976,6 +976,184 @@ func TestRepeatedMissingMaskUsesTransientRoom(t *testing.T) {
 	s.EndFrame()
 }
 
+// TestMakeRoomTrialPacksShelfWaste checks that MakeRoom sizes the atlas by
+// trial-packing kept and left-out rectangles, not by pixel area alone:
+//   - masks whose combined area is under half the atlas but whose shelves do
+//     not fit grow in a single MakeRoom call;
+//   - lasting entries plus a tall transient mask that exceed the atlas height
+//     grow in a single MakeRoom call;
+//   - stale recent glyphs are dropped when their shelves prevent fitting
+//     within keptAtlasBytes;
+//   - a ColorAtlas MakeRoom in the same frame preserves MaskAtlas transient
+//     size tracking.
+func TestMakeRoomTrialPacksShelfWaste(t *testing.T) {
+	t.Run("wideShelvesUnderHalfArea", func(t *testing.T) {
+		s := newSystem()
+		s.MaskAtlas = scene.NewAtlas(1, 512, 512)
+		sizes := []image.Point{{260, 170}, {260, 135}, {260, 105}, {260, 80}}
+		draw := func(sz image.Point, v byte) func() (int, int, []byte) {
+			return func() (int, int, []byte) {
+				pix := make([]byte, sz.X*sz.Y)
+				pix[0] = v
+				return sz.X, sz.Y, pix
+			}
+		}
+		s.BeginFrame()
+		for i, sz := range sizes {
+			s.Mask(uint64(i+1), draw(sz, byte(i+1)))
+		}
+		if !s.MaskFull() {
+			t.Fatal("expected the 4 wide masks to exceed 512×512 shelves")
+		}
+		s.MakeRoom()
+		if s.MaskAtlas.W != 1024 || s.MaskAtlas.H != 1024 {
+			t.Fatalf("atlas = %dx%d, want 1024x1024 after one MakeRoom", s.MaskAtlas.W, s.MaskAtlas.H)
+		}
+		for i, sz := range sizes {
+			if g := s.Mask(uint64(i+1), draw(sz, byte(i+1))); !g.OK || s.maskPixel(g) != byte(i+1) {
+				t.Fatalf("mask %d (%v) failed after one MakeRoom: %+v", i, sz, g)
+			}
+		}
+		if s.Full() {
+			t.Fatal("still full after one MakeRoom")
+		}
+		s.EndFrame()
+	})
+
+	t.Run("lastingPlusTallTransient", func(t *testing.T) {
+		s := newSystem()
+		s.MaskAtlas = scene.NewAtlas(1, 512, 512)
+		draw := func(w, h int, v byte) func() (int, int, []byte) {
+			return func() (int, int, []byte) {
+				pix := make([]byte, w*h)
+				pix[0] = v
+				return w, h, pix
+			}
+		}
+		// Warm a lasting mask taking ~150 rows (small area, under half of 512×512).
+		for range 2 {
+			s.BeginFrame()
+			if !s.Mask(1, draw(200, 140, 11)).OK {
+				t.Fatal("lasting warm failed")
+			}
+			s.EndFrame()
+		}
+		s.BeginFrame()
+		if !s.Mask(1, draw(200, 140, 11)).OK {
+			t.Fatal("lasting hit failed")
+		}
+		// A 4×400 transient mask fits inside 512 alone, and total area is tiny,
+		// but lasting bottom (153) + 401 > 512.
+		if s.Mask(2, draw(4, 400, 22)).OK || !s.MaskFull() {
+			t.Fatal("expected 4×400 transient mask to miss below lasting shelf")
+		}
+		s.MakeRoom()
+		if s.MaskAtlas.W != 1024 || s.MaskAtlas.H != 1024 {
+			t.Fatalf("atlas = %dx%d, want 1024x1024", s.MaskAtlas.W, s.MaskAtlas.H)
+		}
+		if g := s.Mask(2, draw(4, 400, 22)); !g.OK || s.maskPixel(g) != 22 || s.Full() {
+			t.Fatalf("transient mask failed after one MakeRoom: %+v", g)
+		}
+		s.EndFrame()
+	})
+
+	t.Run("colorMakeRoomKeepsMaskTransientSizes", func(t *testing.T) {
+		s := newSystem()
+		s.MaskAtlas = scene.NewAtlas(1, 512, 512)
+		s.ColorAtlas = scene.NewAtlas(4, 32, 32)
+		draw := func(w, h int, v byte) func() (int, int, []byte) {
+			return func() (int, int, []byte) {
+				pix := make([]byte, w*h)
+				pix[0] = v
+				return w, h, pix
+			}
+		}
+		s.BeginFrame()
+		if !s.Mask(1, draw(260, 170, 1)).OK || !s.Mask(2, draw(260, 135, 2)).OK {
+			t.Fatal("initial transient masks did not fit")
+		}
+		// Trigger ColorAtlas MakeRoom alone.
+		s.leftOut(true, 16, 16)
+		s.MakeRoom()
+		if len(s.transientSizes) != 2 {
+			t.Fatalf("ColorAtlas MakeRoom dropped MaskAtlas transientSizes: got %d, want 2", len(s.transientSizes))
+		}
+		// Now overflow MaskAtlas with two more 260-wide masks.
+		s.Mask(3, draw(260, 105, 3))
+		s.Mask(4, draw(260, 80, 4))
+		if !s.MaskFull() {
+			t.Fatal("expected MaskAtlas to fill")
+		}
+		s.MakeRoom()
+		if s.MaskAtlas.W != 1024 || s.MaskAtlas.H != 1024 {
+			t.Fatalf("MaskAtlas = %dx%d, want 1024x1024", s.MaskAtlas.W, s.MaskAtlas.H)
+		}
+		s.EndFrame()
+	})
+
+	t.Run("staleRecentShelvesDropBeforeBudgetGrowth", func(t *testing.T) {
+		s := newSystem()
+		// ColorAtlas budget is keptAtlasBytes (4 MB = 1024×1024 at 4 BPP).
+		s.ColorAtlas = scene.NewAtlas(4, 1024, 1024)
+		// Insert two recent (previous-frame) 520×340 color entries: small area
+		// (~35% of 1024×1024), yet together with a current 520×340 miss they
+		// exceed 1024 height (three shelves of ~384 > 1024, cannot share width).
+		s.BeginFrame()
+		for id := uint32(1); id <= 2; id++ {
+			x, y, ok := s.ColorAtlas.Alloc(520, 340)
+			if !ok {
+				t.Fatalf("recent entry %d did not fit", id)
+			}
+			s.glyphs[glyphKey{id: id, subpixel: true}] = &atlasEntry{
+				OK: true, Subpixel: true, X: uint16(x), Y: uint16(y), W: 520, H: 340,
+				used: s.frame,
+			}
+		}
+		s.EndFrame()
+		s.BeginFrame()
+		// New frame needs one 520×340 color glyph, which does not fit beside
+		// the two stale entries in 1024×1024.
+		s.leftOut(true, 520, 340)
+		s.MakeRoom()
+		if s.ColorAtlas.W != 1024 || s.ColorAtlas.H != 1024 {
+			t.Fatalf("ColorAtlas grew to %dx%d past budget instead of evicting stale recent entries", s.ColorAtlas.W, s.ColorAtlas.H)
+		}
+		if len(s.glyphs) != 0 {
+			t.Fatalf("kept %d stale entries whose shelves overflowed budget", len(s.glyphs))
+		}
+		s.EndFrame()
+	})
+
+	t.Run("forgetClearsTransientSizes", func(t *testing.T) {
+		s := newSystem()
+		draw := func(w, h int) func() (int, int, []byte) {
+			return func() (int, int, []byte) {
+				return w, h, make([]byte, w*h)
+			}
+		}
+		s.BeginFrame()
+		// Allocate a transient mask and record a left-out mask, then Forget.
+		if !s.Mask(1, draw(200, 200)).OK {
+			t.Fatal("initial transient mask failed")
+		}
+		s.Mask(2, draw(200, 200))
+		s.Forget()
+		if len(s.transientSizes) != 0 || len(s.wantLasting[0]) != 0 || len(s.wantTransient) != 0 {
+			t.Fatalf("Forget left stale sizing slices: transient=%d lasting=%d wantTrans=%d",
+				len(s.transientSizes), len(s.wantLasting[0]), len(s.wantTransient))
+		}
+		// Next frame only needs a single 200×200 mask after a miss: must not
+		// grow beyond 256×256 because of pre-Forget transient entries.
+		s.BeginFrame()
+		s.leftOut(false, 10, 10)
+		s.MakeRoom()
+		if s.MaskAtlas.W != 256 || s.MaskAtlas.H != 256 {
+			t.Fatalf("MaskAtlas grew to %dx%d after Forget, want 256×256", s.MaskAtlas.W, s.MaskAtlas.H)
+		}
+		s.EndFrame()
+	})
+}
+
 func TestRightToLeft(t *testing.T) {
 	s := Shared()
 	l := s.Layout(Params{Text: "שלום עולם", Style: Style{Size: 16}})
@@ -3496,4 +3674,48 @@ func TestSpanMargin(t *testing.T) {
 		Spans: EncodeSpans([]Span{{End: 5}, {End: 9, MarginLeft: m, MarginLogical: true}, {End: 12}})})
 	rtlPlain := s.Layout(Params{Text: "שלום עולם זה", Style: Style{Size: 14}})
 	moves("right to left", rtl, rtlPlain, map[int]float32{11: 0, 8: 0, 5: 0, 4: m, 0: m})
+}
+
+// A right-to-left paragraph breaks its lines, and cuts them, with its
+// spans' logical margins at the sides it draws them: a line that fits
+// stays whole, and none is wider than its width.
+func TestSpanMarginRightToLeftWraps(t *testing.T) {
+	const text = "שלום עולם זה"
+	const m = 20
+	for _, c := range []struct {
+		name string
+		span Span
+		// room is what the margin takes between the words: none at the
+		// start of the line.
+		room float32
+	}{
+		{"at its start", Span{End: 4, MarginLeft: m, MarginLogical: true}, 0},
+		{"at its end", Span{End: 4, MarginRight: m, MarginLogical: true}, m},
+	} {
+		for how, p := range map[string]Params{"wrapped": {}, "broken anywhere": {BreakAll: true}, "cut": {MaxLines: 1}} {
+			p.Text, p.Style = text, Style{Size: 14}
+			plain := newSystem().Layout(p).Width
+			p.Spans = EncodeSpans([]Span{c.span, {End: 12}})
+			lay := func(width float32) *Layout {
+				// Anew: a layout kept without a width would answer for it.
+				s := newSystem()
+				s.UseBreakAll()
+				p.Width = width
+				return s.Layout(p)
+			}
+			fits := plain + c.room
+			if l := lay(fits + 0.5); len(l.Lines) != 1 || l.Truncated {
+				t.Errorf("%s, %s: %v wide in %v, it has %d lines, cut %v", c.name, how, fits, p.Width, len(l.Lines), l.Truncated)
+			}
+			for _, less := range []float32{1, 5, m - 1} {
+				l := lay(fits - less)
+				if len(l.Lines) == 1 && !l.Truncated {
+					t.Errorf("%s, %s: %v wide, it is whole in %v", c.name, how, fits, p.Width)
+				}
+				if l.Width > p.Width+0.01 {
+					t.Errorf("%s, %s: lines %v wide in %v", c.name, how, l.Width, p.Width)
+				}
+			}
+		}
+	}
 }

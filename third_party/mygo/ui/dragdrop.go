@@ -166,6 +166,23 @@ type dragger struct {
 	// of the container it scrolls near an edge (autoScroll).
 	at        Point
 	scrolling func()
+	// copied is the element whose copy the last frame painted, of
+	// generation copiedGen, which the next paints anew (beforePaint).
+	copied    nodeID
+	copiedGen uint32
+}
+
+// eachStyleID keeps the looks of drag sources and the copy in flight.
+// The source may have changed its look since the drag started.
+func (d *dragger) eachStyleID(t *styleTable) {
+	for _, s := range d.sources {
+		if s.looks {
+			t.keep(&s.look)
+		}
+	}
+	if a := d.active; a != nil && a.looks {
+		t.keep(&a.look)
+	}
 }
 
 // valueDrag is what is dragged.
@@ -564,9 +581,9 @@ func (d *dragger) escape() bool {
 
 // paint paints a copy of the element dragging its value under the
 // pointer, above the rest. The copy paints the element's nodes anew,
-// which then paint anew in the next frame too, in the theme of the Themed
-// around it, as in place, and into layers of its own: the element's
-// layers keep what the frame draws in place.
+// which then paint anew in the next frame too (beforePaint), in the theme
+// of the Themed around it, as in place, and into layers of its own: the
+// element's layers keep what the frame draws in place.
 func (d *dragger) paint(p *Painter) {
 	a := d.active
 	e := d.e
@@ -607,12 +624,22 @@ func (d *dragger) paint(p *Painter) {
 		s.dragPaint(p)
 	}
 	p.clip = savedClip
-	e.taint(a.src)
+	d.copied, d.copiedGen = a.src, a.gen
 }
 
-// taint has id and what is inside it paint anew in the next frame,
-// without asking for one, as what it painted last is not where the node
-// keeps it.
+// beforePaint has the element whose copy the last frame painted paint anew
+// in this one, as what it painted last is not where its nodes keep it. The
+// copy does not mark it as it paints: that would ask for a frame after
+// each, for as long as the drag lasts.
+func (d *dragger) beforePaint() {
+	if d.copied != 0 && d.e.alive(d.copied, d.copiedGen) {
+		d.e.taint(d.copied)
+	}
+	d.copied = 0
+}
+
+// taint marks id and what is inside it to paint anew, without asking for
+// a frame.
 func (e *engine) taint(id nodeID) {
 	var walk func(nodeID)
 	walk = func(id nodeID) {

@@ -513,3 +513,102 @@ func TestTesterAccessBoundsWhatShows(t *testing.T) {
 		}
 	})
 }
+
+// TestTesterAccessIDAndParent checks that AccessInfo.ID and ParentID tell
+// which element holds which (including when boxes coincide or a child
+// overflows its parent, through transparent containers, inline links and
+// AccessChildren), match across AccessAll/AccessNamed/AccessByRole, and
+// keep a node's ID from frame to frame (#4391).
+func TestTesterAccessIDAndParent(t *testing.T) {
+	extra := NewSignal(false)
+	label := NewSignal("Inner")
+	tt := NewTester(func() {
+		Column().Children(func() {
+			Show(extra, func() {
+				Button("Before")
+			})
+			Column().Label("Outer").Role(RoleGroup).Children(func() {
+				Button(label.Get)
+			})
+			Button("Beside")
+			Column().Label("OverflowHost").Role(RoleGroup).Style(style.Width(40), style.Height(20), style.NoShrink(true)).Children(func() {
+				// Transparent container skipped in the accessibility tree.
+				Box().Children(func() {
+					Button("OverflowChild").Style(style.Width(120), style.Height(40), style.NoShrink(true))
+				})
+			})
+			RichText(func() {
+				Text("See ")
+				Link("Docs", "https://example.com")
+			}).Label("Help")
+		})
+	}, 300, 200)
+	defer tt.Close()
+
+	all := tt.AccessAll()
+	seen := make(map[uint64]AccessInfo, len(all))
+	for _, a := range all {
+		if a.ID == 0 {
+			t.Fatalf("node %q has zero ID: %+v", a.Name, a)
+		}
+		if prev, dup := seen[a.ID]; dup {
+			t.Fatalf("duplicate ID %d on %q and %q", a.ID, prev.Name, a.Name)
+		}
+		if a.ParentID != 0 {
+			if _, ok := seen[a.ParentID]; !ok {
+				t.Errorf("node %q (%d) names ParentID %d not seen before it", a.Name, a.ID, a.ParentID)
+			}
+		}
+		seen[a.ID] = a
+	}
+
+	outer := accessOf(t, tt, RoleGroup, "Outer")
+	inner := accessOf(t, tt, RoleButton, "Inner")
+	beside := accessOf(t, tt, RoleButton, "Beside")
+	if outer.ParentID != 0 {
+		t.Errorf("Outer ParentID = %d, want 0", outer.ParentID)
+	}
+	if inner.ParentID != outer.ID {
+		t.Errorf("Inner ParentID = %d, want Outer ID %d", inner.ParentID, outer.ID)
+	}
+	if beside.ParentID != 0 {
+		t.Errorf("Beside ParentID = %d, want 0", beside.ParentID)
+	}
+	if named, ok := tt.AccessNamed("Inner"); !ok || named.ID != inner.ID || named.ParentID != outer.ID {
+		t.Errorf("AccessNamed(Inner) = %+v, %v; want ID=%d ParentID=%d", named, ok, inner.ID, outer.ID)
+	}
+	if !slices.ContainsFunc(all, func(a AccessInfo) bool { return a.ID == inner.ID && a.ParentID == outer.ID }) {
+		t.Errorf("AccessAll did not have Inner with ID=%d ParentID=%d", inner.ID, outer.ID)
+	}
+
+	host := accessOf(t, tt, RoleGroup, "OverflowHost")
+	child := accessOf(t, tt, RoleButton, "OverflowChild")
+	if child.ParentID != host.ID {
+		t.Errorf("OverflowChild ParentID = %d, want OverflowHost ID %d", child.ParentID, host.ID)
+	}
+
+	help := accessOf(t, tt, RoleText, "Help")
+	link := accessOf(t, tt, RoleLink, "Docs")
+	if link.ID == 0 || link.ID == help.ID || link.ParentID != help.ID {
+		t.Errorf("Docs link ID=%d ParentID=%d, want non-zero under Help %d", link.ID, link.ParentID, help.ID)
+	}
+
+	// Across frames, inserting a sibling before Outer and renaming Inner
+	// keeps the surviving elements' IDs and parent links the same.
+	extra.Set(true)
+	label.Set("Inner renamed")
+	tt.Frame()
+
+	outer2 := accessOf(t, tt, RoleGroup, "Outer")
+	inner2 := accessOf(t, tt, RoleButton, "Inner renamed")
+	beside2 := accessOf(t, tt, RoleButton, "Beside")
+	if outer2.ID != outer.ID || outer2.ParentID != 0 {
+		t.Errorf("Outer after update: ID=%d ParentID=%d, want ID=%d ParentID=0", outer2.ID, outer2.ParentID, outer.ID)
+	}
+	if inner2.ID != inner.ID || inner2.ParentID != outer.ID {
+		t.Errorf("Inner after update: ID=%d ParentID=%d, want ID=%d ParentID=%d", inner2.ID, inner2.ParentID, inner.ID, outer.ID)
+	}
+	if beside2.ID != beside.ID || beside2.ParentID != 0 {
+		t.Errorf("Beside after update: ID=%d ParentID=%d, want ID=%d ParentID=0", beside2.ID, beside2.ParentID, beside.ID)
+	}
+}
