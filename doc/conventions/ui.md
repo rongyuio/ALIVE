@@ -14,6 +14,19 @@
 
 这一层只做 headers、尺寸、alpha。真正的播放全在 mpv 里；往这层加逻辑之前，先问它是不是该变成一个 mpv 参数。
 
+## 浮层的「指针唤醒」绑 surface，「是否在窗口」绑窗口根
+
+MyGo 的 `OnHover` / `OnPointerMove` 都是**元素（子树）作用域**：事件沿命中链的祖先分发，没有「窗口级指针位置」这种原语（engine 内部的 `pointerIn` 不外露）。所以「范围」不是写出来的，是**你把 handler 挂在哪**隐式决定的——挂错节点，范围就错，调用点还看不出来。
+
+播放页浮层要两件事，范围不同，必须分开挂：
+
+- **唤醒**（指针动了 → 把藏起来的控件叫回来）绑在承载它的 surface 上，播放页就是画面 `stage` 的 `OnPointerMove`（`internal/ui/player.go` 的 `stage.OnPointerMove` 是唯一唤醒入口）。
+- **在场**（指针离开整扇窗口 → 立刻让位）只有窗口根 `root.OnHover` 能做：灵动岛、顶栏是播放页的**兄弟根**，页面级的 hover 会把「挪到岛 / 顶栏」误判成离开窗口。
+
+不要在窗口根上挂 `OnPointerMove` 去驱动某个 surface 的显隐：根覆盖整窗，指针掠过顶栏、灵动岛也会命中，藏好的控件自己冒出来。
+
+症状：看直播时鼠标扫过顶部标题栏（平台 tab / 窗口按钮那块），画面里已经淡出的控件重新浮现。`internal/ui/player_chrome_test.go` 的 `TestPlayerChromeIgnoresPointerOverShellBar` 与 `TestPlayerChromeIgnoresReenterOverShellBar` 盯着这条，把 handler 挪回根上会当场红。
+
 ## 一间房的元数据只认一个写入口
 
 房间的展示元数据（昵称、标题、封面、背景图、头像、人气）在**三个地方各存一份**，读者不同：`roomSession.room`（播放页读它画黑边底）、观测墙记录（墙格重建时拿它建会话）、关注记录（冷启动和关注页读它）。
