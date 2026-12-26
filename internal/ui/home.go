@@ -676,11 +676,12 @@ func (a *App) shellBody() {
 	// 一块：灵动岛、顶栏是它的兄弟根，指针挪上去时页面收到 OnHover(false)，
 	// 旧写法立刻把控制条收走，人还在窗口里就把按钮弄没了。
 	root.OnHover(func(in bool) {
-		if a.routePath() != routePlayer {
-			return
-		}
-		if in {
-			a.chromeActive()
+		// 只认「离开窗口」这半边：进入窗口不再直接把浮层叫醒——叫醒只归
+		// stage 上的指针移动（player.go）。以前这里一旦 in 就 chromeActive，
+		// 指针从外面回来时若正落在顶栏 / 灵动岛上（非画面），人还没碰画面，
+		// 藏好的控件就自己冒出来了。真从画面进来时，进入那一刻的移动走
+		// stage.OnPointerMove，照样叫醒。
+		if in || a.routePath() != routePlayer {
 			return
 		}
 		if a.popoverOpen() || a.shortcutsFlag().Value() || a.syncFlag().Value() {
@@ -691,11 +692,11 @@ func (a *App) shellBody() {
 		a.chrome.outside = true
 		a.hideChrome()
 	})
-	root.OnPointerMove(func(x, y float32) {
-		if a.routePath() == routePlayer {
-			a.chromeActive()
-		}
-	})
+	// 「指针动一下就把浮层叫回来」挂在播放页的 stage 上，不挂这扇窗口的
+	// 根：根覆盖整扇窗口，顶栏、灵动岛是它的后代，指针在它们上面移动也会
+	// 命中祖先链，于是人只是在顶栏（平台 tab / 窗口按钮）上划一下，画面里
+	// 已经藏好的控件就自己冒出来。stage 只罩住画面那一块，动的是画面才叫
+	// 「回来了」；动外壳顶栏不算。
 	a.applyTheme()
 	c.SetTheme(theme.Theme())
 

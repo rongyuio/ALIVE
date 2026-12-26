@@ -95,6 +95,11 @@ func (a *App) PlayerPage() {
 					}
 					return s.CursorDefault
 				}))
+				// 指针在画面这块上动一下就把浮层全叫回来：stage 盖住整个播放
+				// 页（画面 + 顶栏 + 控制条 + 弹幕面板都是它的子树），动画面、
+				// 动浮层本身都算。动外壳顶栏 / 灵动岛不叫醒浮层——那两块是
+				// Shell 的兄弟根，不在 stage 里。
+				stage.OnPointerMove(func(x, y float32) { a.chromeActive() })
 				stage.Children(func() {
 					a.stageFrame()
 					a.danmuLayer()
