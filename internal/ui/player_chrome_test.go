@@ -110,6 +110,71 @@ func TestPlayerChromeHidesWhenPointerRests(t *testing.T) {
 	assertChromeShown(t, tt, "指针再动一下")
 }
 
+// 指针移到播放页之外的外壳顶栏（平台 tab / 窗口按钮那一条）上，浮层不该
+// 被叫回来：顶栏是 Shell 的兄弟根，不是画面，动它不该算「人回来了」。
+//
+// 唤醒挂在 stage 上而不是窗口根上就是为了这个——挂根上时指针在顶栏上划
+// 一下，祖先链照样命中根，藏好的控件会自己冒出来。
+func TestPlayerChromeIgnoresPointerOverShellBar(t *testing.T) {
+	a := newPlayingPlayerApp(t, true)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+
+	tt.MoveTo(ui.Point{X: 640, Y: 420}) // 画面中央
+	tt.Frame()
+	tt.Frame()
+	assertChromeShown(t, tt, "指针在画面里")
+
+	tt.Advance(chromeIdleAfter + 100*time.Millisecond)
+	tt.Frame()
+	assertChromeGone(t, tt, a, "指针停住之后")
+
+	// 移到外壳顶栏：画面没动，浮层不该回来。
+	tt.MoveTo(ui.Point{X: 200, Y: 20})
+	tt.Frame()
+	tt.Frame()
+	assertChromeGone(t, tt, a, "指针移到外壳顶栏")
+
+	// 再回到画面：立刻亮。
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
+	tt.Frame()
+	tt.Frame()
+	assertChromeShown(t, tt, "指针回到画面")
+}
+
+// 指针离开窗口后从顶栏（非画面）回来，浮层不该被叫回来：叫醒只归画面里
+// 的移动，落在顶栏上不算「回来了」。
+//
+// 守的是 root.OnHover 的进入那半边：以前它一进来就 chromeActive，指针划过
+// 窗口顶边再落回顶栏，藏好的控件就自己冒出来；现在进入只清「离开」，叫醒
+// 交给 stage 上的移动。
+func TestPlayerChromeIgnoresReenterOverShellBar(t *testing.T) {
+	a := newPlayingPlayerApp(t, true)
+	tt := ui.NewTesterWith(a.Shell, 1280, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
+	tt.Frame()
+	tt.Frame()
+	assertChromeShown(t, tt, "指针在画面里")
+
+	// 离开窗口：立刻让位。
+	tt.FingerUp(ui.Point{X: 640, Y: 420})
+	tt.Frame()
+	tt.Frame()
+	assertChromeGone(t, tt, a, "指针离开窗口")
+
+	// 从顶栏（非画面）回来：不该亮。
+	tt.MoveTo(ui.Point{X: 200, Y: 20})
+	tt.Frame()
+	tt.Frame()
+	assertChromeGone(t, tt, a, "从顶栏回来")
+
+	// 真正回到画面：亮。
+	tt.MoveTo(ui.Point{X: 640, Y: 420})
+	tt.Frame()
+	tt.Frame()
+	assertChromeShown(t, tt, "指针回到画面")
+}
+
 // 指针离开窗口：立刻让位，不等那几秒。
 //
 // Tester 没有单独的 PointerLeave；FingerUp 末尾会发一条
