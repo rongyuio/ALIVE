@@ -5,6 +5,20 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [doc/conventions/release.md](doc/conventions/release.md)。
 
+## 0.3.4
+
+### 修复
+
+**看直播时，鼠标扫过顶部标题栏不会再让播放控件自己冒出来。** 播放页的控件在指针停住或移开窗口后会淡出；以前指针扫到顶部那条标题栏（平台标签、窗口按钮那块）上，画面里已经藏好的控件会被重新叫回来。现在只有指针在画面里移动才唤醒控件，掠过标题栏和灵动岛都不算。
+
+### 安装
+
+下载 `alive-setup-0.3.4-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.3.3
 
 ### 修复
