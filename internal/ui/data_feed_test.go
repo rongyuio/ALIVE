@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"alive/internal/live"
@@ -356,5 +359,154 @@ func TestNavbarSearchFollowsTab(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("搜索"); !ok {
 		t.Fatal("回到首页后搜索入口没回来")
+	}
+}
+
+// recordingFeed 是订阅列表的假数据源：记下被要过几次，回一份固定的首屏。
+type recordingFeed struct {
+	stubProvider
+	calls atomic.Int32
+}
+
+func (p *recordingFeed) Rooms(context.Context, string, int, int) (live.Page, error) {
+	p.calls.Add(1)
+	return live.Page{Rooms: roomsN(100, 40), HasMore: false}, nil
+}
+
+// 进入订阅分区时要按 feedCache 的 TTL 复核：过期就刷新首屏。
+//
+// 旧实现用 subKey 做永久闩，同一 chip 重进永远走不到过期检查，列表停在
+// 上一次看到的那一份。
+func TestEnteringSubsRefreshesStaleFeed(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.setSubs([]Subscription{{PlatformID: "bilibili", Platform: "B站", Group: "手游", Name: "鸣潮", CategoryID: "1"}})
+	a.setSubIndex(0)
+	a.setFollowsSection(followsSectionStreamers)
+
+	key := subFeedKey(a.getSubs()[0])
+	old := convertRooms(roomsN(0, 40))
+	a.setSubRooms(old)
+	a.subKey = key
+	a.subCursor = 40
+	a.feedCache[key] = feedEntry{
+		rooms: old, cursor: 40, hasMore: true,
+		at: time.Now().Add(-2 * feedTTL),
+	}
+
+	probe := &recordingFeed{}
+	origProvider := providerFor
+	providerFor = func(live.Platform) (live.Provider, bool) { return probe, true }
+	t.Cleanup(func() { providerFor = origProvider })
+
+	origWin := a.Win
+	a.Win = new(mygo.Window)
+	t.Cleanup(func() { a.Win = origWin })
+
+	done := make(chan struct{}, 4)
+	origRun := a.runOnMain
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool {
+		fn()
+		done <- struct{}{}
+		return true
+	}
+	t.Cleanup(func() { a.runOnMain = origRun })
+
+	t.Cleanup(func() {
+		if a.stateTimer != nil {
+			a.stateTimer.Stop()
+		}
+	})
+
+	a.selectFollowsSection(followsSectionSubs)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("进入订阅分区没有刷新过期的订阅列表")
+	}
+
+	if got := probe.calls.Load(); got != 1 {
+		t.Fatalf("provider 被调 %d 次，应为 1", got)
+	}
+	got := a.getSubRooms()
+	if len(got) == 0 || got[0].RoomID != roomsN(100, 40)[0].RoomID {
+		t.Fatalf("订阅列表没有刷新成新房间：%+v", got)
+	}
+}
+
+// 路由回到关注页也要复核订阅列表：页面可能被复用，内容层的 DynamicOn
+// 不会重跑，只有 FollowsEntered 这条边沿能补上。
+func TestFollowsEnteredRefreshesStaleSubsFeed(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.setSubs([]Subscription{{PlatformID: "bilibili", Platform: "B站", Group: "手游", Name: "鸣潮", CategoryID: "1"}})
+	a.setSubIndex(0)
+	a.setFollowsSection(followsSectionSubs)
+	a.setFollows([]FollowRecord(nil))
+
+	key := subFeedKey(a.getSubs()[0])
+	old := convertRooms(roomsN(0, 40))
+	a.setSubRooms(old)
+	a.subKey = key
+	a.subCursor = 40
+	a.feedCache[key] = feedEntry{
+		rooms: old, cursor: 40, hasMore: true,
+		at: time.Now().Add(-2 * feedTTL),
+	}
+
+	probe := &recordingFeed{}
+	origProvider := providerFor
+	providerFor = func(live.Platform) (live.Provider, bool) { return probe, true }
+	t.Cleanup(func() { providerFor = origProvider })
+
+	origWin := a.Win
+	a.Win = new(mygo.Window)
+	t.Cleanup(func() { a.Win = origWin })
+
+	done := make(chan struct{}, 4)
+	origRun := a.runOnMain
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool {
+		fn()
+		done <- struct{}{}
+		return true
+	}
+	t.Cleanup(func() { a.runOnMain = origRun })
+
+	t.Cleanup(func() {
+		if a.stateTimer != nil {
+			a.stateTimer.Stop()
+		}
+	})
+
+	a.FollowsEntered()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("FollowsEntered 没有刷新过期的订阅列表")
+	}
+
+	if got := probe.calls.Load(); got != 1 {
+		t.Fatalf("provider 被调 %d 次，应为 1", got)
+	}
+	got := a.getSubRooms()
+	if len(got) == 0 || got[0].RoomID != roomsN(100, 40)[0].RoomID {
+		t.Fatalf("订阅列表没有刷新成新房间：%+v", got)
+	}
+}
+
+// 旧订阅回填 CategoryID 后内容层身份必须变，否则 DynamicOn 不重跑，
+// 列表一直是空的。
+func TestFollowsFeedKeyChangesOnCategoryBackfill(t *testing.T) {
+	a := newApp()
+	a.setFollowsSection(followsSectionSubs)
+	a.setSubs([]Subscription{{PlatformID: "bilibili", Platform: "B站", Group: "手游", Name: "鸣潮"}})
+	before := a.followsFeedKeyNow().chip
+	a.setSubs([]Subscription{{PlatformID: "bilibili", Platform: "B站", Group: "手游", Name: "鸣潮", CategoryID: "1"}})
+	after := a.followsFeedKeyNow().chip
+	if before == "" || after == "" {
+		t.Fatalf("内容层身份为空：回填前 %q、回填后 %q", before, after)
+	}
+	if before == after {
+		t.Fatalf("回填 CategoryID 后内容层身份没变：%q", after)
 	}
 }
