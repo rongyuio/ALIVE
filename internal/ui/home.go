@@ -79,8 +79,11 @@ type App struct {
 	subLoadingMoreSig *ui.Signal[bool]
 	subHasMoreSig     *ui.Signal[bool]
 	subErrSig         *ui.Signal[string]
-	subKey            string // 已经发起过的 platform|areaId
-	subSeq            int
+	subKey            string // 当前订阅列表承载的 platform|areaId
+	// subFetching 是 cursor == 0 首屏请求在途标记：进入边沿和内容层都可能调
+	// ensureSubFeed，缓存过期时不能连发两条。
+	subFetching bool
+	subSeq      int
 	// subResolve 记「缺分区 id 的旧订阅」上一次回填请求的时刻，值是下一次
 	// 可以再试的时刻（键见 subResolveKey）。ensureSubFeed 在渲染路径上每帧
 	// 都跑，没有它一条旧订阅就是每帧一次 Categories 请求。

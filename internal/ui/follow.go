@@ -282,7 +282,14 @@ const (
 func (a *App) RefreshFollows() { a.refreshFollows(false, followsBoot) }
 
 // FollowsEntered 在进入关注页那一帧调一次（Shell 求路由边沿）。
-func (a *App) FollowsEntered() { a.maybeRefreshFollows(followsEnterFresh, followsEnter) }
+func (a *App) FollowsEntered() {
+	a.maybeRefreshFollows(followsEnterFresh, followsEnter)
+	if a.getFollowsSection() == followsSectionSubs {
+		// 路由回来时页面可能被复用、内容层的 DynamicOn 不会重跑，
+		// 这里补一次按 TTL 的复核。
+		a.ensureSubFeed()
+	}
+}
 
 // FollowsRestored 在窗口从最小化回来时调一次。
 func (a *App) FollowsRestored() { a.maybeRefreshFollows(followsRestoreFresh, followsRestore) }

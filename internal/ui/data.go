@@ -734,6 +734,9 @@ func subResolveKey(s Subscription) string { return s.PlatformID + "|" + s.Group 
 //
 // 订阅页的平台和分区可以跟首页完全不同，所以它有一套自己的列表状态，
 // 但缓存跟首页共用 feedCache——同一个分区在哪边看都是同一份数据。
+//
+// 新鲜度规则和首页 loadRooms 一致：同一项 60s 后重进也复核，不再让
+// subKey 永久挡住。
 func (a *App) ensureSubFeed() {
 	if !a.LiveMode || len(a.getSubs()) == 0 {
 		return
@@ -767,11 +770,20 @@ func (a *App) ensureSubFeed() {
 		return
 	}
 	key := subFeedKey(sub)
-	if key == a.subKey {
+	same := key == a.subKey
+	cached, hit := a.feedCache[key]
+	if same && hit && time.Since(cached.at) < feedTTL {
+		return
+	}
+	if same && a.subFetching {
 		return
 	}
 	a.subKey = key
 	a.subSeq++
+	// 新代次作废旧请求：旧回包不会再清 subFetching，旧标记要当场抹掉，
+	// 否则它挂在新的这一项上，下次过期刷新会被当成在途而直接跳过。
+	a.subFetching = false
+	seq := a.subSeq
 	a.subCursor = 0
 	a.setSubLoadingMore(false)
 
@@ -783,13 +795,13 @@ func (a *App) ensureSubFeed() {
 		return
 	}
 
-	if cached, hit := a.feedCache[key]; hit {
+	if hit {
 		a.setSubRooms(cached.rooms)
 		a.setSubHasMore(cached.hasMore)
 		a.setSubLoading(false)
 		a.setSubErr("")
 		a.subCursor = cached.cursor
-		if time.Since(cached.at) < feedTTL {
+		if !same && time.Since(cached.at) < feedTTL {
 			return
 		}
 	} else {
@@ -797,9 +809,8 @@ func (a *App) ensureSubFeed() {
 		a.setSubHasMore(false)
 		a.setSubLoading(true)
 		a.setSubErr("")
-		a.subCursor = 0
 	}
-	a.fetchSubChunk(sub.PlatformID, sub.CategoryID, key, a.subSeq, 0)
+	a.fetchSubChunk(sub.PlatformID, sub.CategoryID, key, seq, 0)
 }
 
 // fetchSubChunk 从 cursor 往后取订阅列表的一段；cursor 0 是首屏重置。
@@ -812,6 +823,9 @@ func (a *App) fetchSubChunk(platform, areaID, key string, seq, cursor int) {
 	if !ok {
 		return
 	}
+	if cursor == 0 {
+		a.subFetching = true
+	}
 	// 首屏刷新（cursor 0）期间「加载更多」可能已经把列表往前推了。那一份
 	// 首屏属于旧代次：换上去会把列表从 120 条打回 40 条，而缓存里记的还是
 	// 更远的 cursor，界面和缓存两份真相。发请求时记下位置，回包时比一次。
@@ -821,9 +835,12 @@ func (a *App) fetchSubChunk(platform, areaID, key string, seq, cursor int) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		chunk, err := fetchFeedChunk(ctx, provider, areaID, cursor, listPageSize)
-		win.Update(func() {
+		a.scheduleOnMain(win, func() {
 			if seq != a.subSeq {
 				return
+			}
+			if cursor == 0 {
+				a.subFetching = false
 			}
 			a.setSubLoading(false)
 			a.setSubLoadingMore(false)
