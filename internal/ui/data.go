@@ -780,6 +780,9 @@ func (a *App) ensureSubFeed() {
 	}
 	a.subKey = key
 	a.subSeq++
+	// 新代次作废旧请求：旧回包不会再清 subFetching，旧标记要当场抹掉，
+	// 否则它挂在新的这一项上，下次过期刷新会被当成在途而直接跳过。
+	a.subFetching = false
 	seq := a.subSeq
 	a.subCursor = 0
 	a.setSubLoadingMore(false)

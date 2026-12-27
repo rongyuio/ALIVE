@@ -516,3 +516,100 @@ func TestFollowsFeedKeyChangesOnCategoryBackfill(t *testing.T) {
 		t.Fatalf("回填 CategoryID 后内容层身份没变：%q", after)
 	}
 }
+
+// gatedFeed 的第一项请求卡在 release 上，第二项立刻回；用来构造
+// 「旧代次首屏还在路上时切到一项新鲜缓存」的时序。
+type gatedFeed struct {
+	stubProvider
+	aStarted chan struct{}
+	release  chan struct{}
+	bCalls   atomic.Int32
+}
+
+func (p *gatedFeed) Rooms(ctx context.Context, areaID string, _, _ int) (live.Page, error) {
+	if areaID == "1" {
+		close(p.aStarted)
+		select {
+		case <-p.release:
+		case <-ctx.Done():
+			return live.Page{}, ctx.Err()
+		}
+		return live.Page{Rooms: roomsN(200, 40)}, nil
+	}
+	p.bCalls.Add(1)
+	return live.Page{Rooms: roomsN(300, 40)}, nil
+}
+
+// 旧代次的首屏被切走作废后，不能把 subFetching 留在新的一项上：
+// 那份旧回包按序号被丢弃、不会清标记，留下的话新一项的过期刷新会被
+// 「在途」挡住，永远不发请求。
+func TestSupersededSubFirstPageDoesNotBlockLaterRefresh(t *testing.T) {
+	a := newApp()
+	a.LiveMode = true
+	a.setSubs([]Subscription{
+		{PlatformID: "bilibili", Platform: "B站", Group: "手游", Name: "鸣潮", CategoryID: "1"},
+		{PlatformID: "bilibili", Platform: "B站", Group: "手游", Name: "原神", CategoryID: "2"},
+	})
+	a.setSubIndex(0)
+	a.setFollowsSection(followsSectionStreamers)
+
+	keyB := subFeedKey(a.getSubs()[1])
+	oldB := convertRooms(roomsN(10, 40))
+	a.feedCache[keyB] = feedEntry{rooms: oldB, cursor: 40, hasMore: false, at: time.Now()}
+
+	probe := &gatedFeed{aStarted: make(chan struct{}), release: make(chan struct{})}
+	origProvider := providerFor
+	providerFor = func(live.Platform) (live.Provider, bool) { return probe, true }
+	t.Cleanup(func() { providerFor = origProvider })
+
+	origWin := a.Win
+	a.Win = new(mygo.Window)
+	t.Cleanup(func() { a.Win = origWin })
+
+	done := make(chan struct{}, 4)
+	origRun := a.runOnMain
+	a.runOnMain = func(_ *mygo.Window, fn func()) bool {
+		fn()
+		done <- struct{}{}
+		return true
+	}
+	t.Cleanup(func() { a.runOnMain = origRun })
+	t.Cleanup(func() {
+		if a.stateTimer != nil {
+			a.stateTimer.Stop()
+		}
+	})
+
+	// 进第一项：首屏在途。
+	a.selectFollowsSection(followsSectionSubs)
+	<-probe.aStarted
+
+	// 切到第二项，命中新鲜缓存，不请求。
+	a.setSubIndex(1)
+	a.ensureSubFeed()
+
+	// 第一项的回包这时才回来：序号不匹配，被丢弃。
+	close(probe.release)
+	<-done
+
+	// 第二项缓存过期后重进：必须能发请求，不能被旧的 subFetching 挡住。
+	entry := a.feedCache[keyB]
+	entry.at = time.Now().Add(-2 * feedTTL)
+	a.feedCache[keyB] = entry
+	a.ensureSubFeed()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("旧代次的 subFetching 没清，第二项过期后没有刷新")
+	}
+	if got := probe.bCalls.Load(); got != 1 {
+		t.Fatalf("第二项 provider 被调 %d 次，应为 1", got)
+	}
+	got := a.getSubRooms()
+	if len(got) == 0 || got[0].RoomID != roomsN(300, 40)[0].RoomID {
+		t.Fatalf("第二项没刷成新房间：%+v", got)
+	}
+	if a.subFetching {
+		t.Error("第二项首屏回包后 subFetching 没有清掉")
+	}
+}
