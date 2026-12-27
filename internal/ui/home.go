@@ -156,16 +156,10 @@ type App struct {
 	DanmuLog []danmuLine
 	danmu    danmuState
 
-	// 弹幕时钟：在播时按墙钟走，用户按暂停时停。
-	//
-	// 它是一条独立的实时钟，只跟「用户是不是在看」走，不跟视频帧走：直播缓冲、
-	// 主播推流一抖时画面会停住，但弹幕是另一条 WebSocket 流，聊天该照常滚。
-	// 步长取墙钟而不是位置增量——time-pos 只按视频帧率更新（实测 30fps 流上约
-	// 30 次/秒、间隔 20–40ms），拿它做步长就会一帧走一帧停。clock 可注入，
-	// 测试直接推进它，不 sleep。
-	clock     func() time.Time
-	danmuNow  time.Time
-	danmuLast time.Time
+	// clock 是可注入的时钟，也是弹幕唯一的时间基准（见 danmuTime）。
+	// 弹幕不维护自己的时钟：入队时记下 Born 和 Dur，位置由墙钟直接算出，
+	// 跟视频状态无关。测试直接推进它，不 sleep。
+	clock func() time.Time
 	// danmuTracks 是上一帧算出来的实际轨道数；danmuLanes 记每条轨道最后
 	// 一条弹幕的出生时刻与估算宽度。分配必须用实际轨道数，不能拿 seq 取模
 	// 一个写死的 14；同轨能不能接力，要看后一条会不会追上前一条。

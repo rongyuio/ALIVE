@@ -1853,7 +1853,6 @@ func (a *App) resetDanmuHistory() {
 	a.panelSeen = 0
 	a.panelPending = 0
 	a.danmuLanes = nil
-	a.danmuLast = time.Time{}
 }
 
 func (m *playerMedia) closeDanmaku() {
@@ -2033,8 +2032,9 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 	line.Seq = a.danmu.seq
 	a.appendDanmuLog(line)
 
-	// 画面：只有聊天弹幕上屏，且要开着弹幕、在播放
-	if !a.getDanmuOn() || !a.focusPlaying() || kind != danmuChat {
+	// 画面：只有聊天弹幕上屏，且要开着弹幕。视频状态不在闸门里：下播、
+	// 暂停、缓冲时人都还在聊，弹幕照飞。
+	if !a.getDanmuOn() || kind != danmuChat {
 		return
 	}
 	if len(a.Danmu) >= danmuFlyMax {
