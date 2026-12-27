@@ -258,44 +258,16 @@ func (a *App) stopDanmuLoop() {
 	a.danmu.startMu.Unlock()
 }
 
-// danmuTime 是弹幕当前用的时间，第一次用到时用注入的时钟落一个初值。
+// danmuTime 是弹幕用的时间：就是墙钟（clock 可注入）。
+//
+// 弹幕只有时间点，没有自己的时钟：一条弹幕入队时记下 Born 和 Dur，之后
+// 走到哪了由墙钟直接算。视频在播、暂停、缓冲、下播都不在里面——弹幕是
+// 聊天流的投影，聊天连接活着，时间就在走。
 func (a *App) danmuTime() time.Time {
-	if a.danmuNow.IsZero() {
-		a.danmuNow = a.clock()
+	if a.clock == nil {
+		return time.Now()
 	}
-	return a.danmuNow
-}
-
-// danmuAdvance 决定这一拍弹幕时钟该走多少。
-//
-// 判据只有一条：用户是不是在看着。在播就按墙钟 dt 走，按了暂停就停。画面有没有
-// 真的前进**不参与**判断——直播缓冲、主播推流一抖时视频帧会停住，但弹幕是另一条
-// 实时流（WebSocket），聊天该照常从静止的画面上滚过去。以前这里还看 time-pos
-// 有没有动、停超过一个宽限就冻住，结果画面一缓冲弹幕就跟着一起冻，观众那边就是
-// 「画面卡了弹幕也卡了」；而弹幕本来跟视频帧没有任何关系。
-//
-// 步长取墙钟而不是位置增量：time-pos 只按视频帧率更新（实测 30fps 流上约 30 次/秒、
-// 间隔 20–40ms 不等），拿它做步长会一帧走一帧停。暂停时整拍丢掉、不补时长，恢复
-// 后弹幕从停下的地方接着走，不会瞬移。
-func danmuAdvance(dt time.Duration, playing bool) time.Duration {
-	if dt <= 0 || !playing {
-		return 0
-	}
-	return dt
-}
-
-// advanceDanmuClock 把弹幕时钟往前推。
-//
-// 在播按墙钟推进、暂停就停；不读播放位置（理由见 danmuAdvance）。
-func (a *App) advanceDanmuClock() {
-	now := a.clock()
-	if a.danmuLast.IsZero() {
-		a.danmuLast = now
-		return
-	}
-	dt := now.Sub(a.danmuLast)
-	a.danmuLast = now
-	a.danmuNow = a.danmuNow.Add(danmuAdvance(dt, a.focusPlaying()))
+	return a.clock()
 }
 
 // danmuLane 是一条轨道上最后一条弹幕的参数。
@@ -479,9 +451,8 @@ func danmuWidthEstimate(d danmuLine, font float32) float32 {
 	return w * 1.15
 }
 
-// tickDanmu 在主线程推进弹幕：清掉过期的，按间隔补新的。
+// tickDanmu 在主线程清掉已经走完的弹幕。
 func (a *App) tickDanmu() {
-	a.advanceDanmuClock()
 	now := a.danmuTime()
 	// 新分配，不原地压缩：danmuLayer 在构建路径里直接 range a.Danmu，
 	// 两者虽然都在主线程，但一次顺序调整就会变成"边遍历边左移"。
@@ -508,8 +479,8 @@ const danmuFlyWeight = 700
 // danmuLayer 把飞屏层挂到画面上：关着就整层不建，开着就跟着帧号重建。
 //
 // 位置每帧都在变，所以这一层必须是「每帧重建」的：帧循环（tickDanmuLayer）
-// 推进弹幕时钟并把帧号加一，DynamicOn 看到新帧号就重画一遍。关掉时不建、
-// 也不加帧号，一帧都不花。
+// 把帧号加一，DynamicOn 看到新帧号就按当前墙钟重画一遍。关掉时不建、也不
+// 加帧号，一帧都不花。
 func (a *App) danmuLayer() {
 	// 关掉的那一刻清场：飞屏和轨道表丢掉，重开时不会从半路复活。
 	// 写在 Watch 的 apply 里（写信号要在 handler/apply），不在视图体里做。
@@ -537,17 +508,14 @@ func (a *App) dropDanmuFlight() {
 	}
 }
 
-// tickDanmuLayer 是飞屏层的推动器，由播放页的帧循环每帧调一次。
-//
-// 33ms 的 ticker 只负责补充与清理；如果时钟也只在 tick 里推进，弹幕就是
-// 30Hz，配 60fps 的画面看起来像掉帧。所以时钟在帧循环里走。
+// tickDanmuLayer 是飞屏层的推动器，由播放页的帧循环每帧调一次：把帧号加一，
+// DynamicOn 看到新帧号就按当前墙钟重画一遍。33ms 的 ticker 只负责清走完的那批。
 func (a *App) tickDanmuLayer() {
 	if !a.getDanmuOn() {
 		// 弹幕是中途关掉的：飞屏这一批和轨道表一起作废，别把位置冻住。
 		a.dropDanmuFlight()
 		return
 	}
-	a.advanceDanmuClock()
 	a.pl().danmuSeq.Update(func(v int) int { return v + 1 })
 }
 

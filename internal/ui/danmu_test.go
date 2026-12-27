@@ -20,68 +20,78 @@ func testDanmuApp(font float32, dur time.Duration) *App {
 	return a
 }
 
-// TestDanmuAdvance 钉住弹幕时钟的两条走法：在播按墙钟走，用户暂停就冻住。
+// TestDanmuKeepsRollingRegardlessOfVideoState 钉住「飘屏的时间轴就是墙钟」。
 //
-// 判据只有「用户是不是在看」这一条。画面有没有真的前进（缓冲、卡死、换路）
-// **不参与**判断——弹幕是独立的实时流，不跟视频帧走。以前这里把 time-pos
-// 停住当成冻结，结果直播一缓冲弹幕就跟着一起冻。
-func TestDanmuAdvance(t *testing.T) {
-	const tick = danmuTick
-	cases := []struct {
-		name    string
-		dt      time.Duration
-		playing bool
-		want    time.Duration
-	}{
-		{name: "在播：按墙钟走", dt: tick, playing: true, want: tick},
-		{name: "用户按了暂停：当场冻住", dt: tick, playing: false, want: 0},
-		{name: "dt 为零：时钟不动", dt: 0, playing: true, want: 0},
-		{name: "dt 为负（时钟回拨）：忽略", dt: -time.Millisecond, playing: true, want: 0},
+// 弹幕是聊天流的投影，只跟聊天连接的生死走。视频在播、用户暂停、缓冲、
+// 下播都只是视频那一路的状态，跟聊天无关；不管哪一档，一条弹幕走满 Dur
+// 就该离场。以前时钟读 focusPlaying()，下播把 playing 放下后整片弹幕冻在
+// 画面上永不离场。
+func TestDanmuKeepsRollingRegardlessOfVideoState(t *testing.T) {
+	base := time.Unix(1000, 0)
+	offline := func() *roomSession {
+		s := &roomSession{key: "bilibili|1"}
+		// markSessionOffline 落下的那一档。
+		s.offline, s.err, s.playing = true, "主播暂时没有开播", false
+		return s
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := danmuAdvance(c.dt, c.playing); got != c.want {
-				t.Errorf("danmuAdvance(dt=%v playing=%v) = %v, want %v",
-					c.dt, c.playing, got, c.want)
+	states := []struct {
+		name  string
+		focus *roomSession
+	}{
+		{name: "在播", focus: &roomSession{key: "bilibili|1", playing: true}},
+		{name: "用户暂停", focus: &roomSession{key: "bilibili|1", playing: false}},
+		{name: "已下播", focus: offline()},
+		{name: "无焦点", focus: nil},
+	}
+	for _, st := range states {
+		t.Run(st.name, func(t *testing.T) {
+			now := base
+			a := testDanmuApp(danmuFontSize, danmuDuration)
+			a.clock = func() time.Time { return now }
+			a.focus = st.focus
+			a.Danmu = []danmuLine{{Text: "还在飞", Born: now, Dur: danmuDuration}}
+			now = base.Add(danmuDuration)
+			a.tickDanmu()
+			if len(a.Danmu) != 0 {
+				t.Fatalf("%s：走满 Dur 的弹幕还留在画面上，飘屏被冻住了", st.name)
 			}
 		})
 	}
 }
 
-// TestDanmuAdvanceWhileBuffering 是「流缓冲把弹幕一起冻住」的回归判据。
+// TestDanmuEntersFlightRegardlessOfVideoState 钉住上屏闸门不读视频状态。
 //
-// 直播缓冲 = 播放意图还在、画面时间轴停住。弹幕走的是另一条实时流（WebSocket），
-// 不该跟着视频帧冻结——观众要的是聊天照常从静止的画面上滚过去。修法是让时钟
-// 根本拿不到播放位置（见 danmuAdvance），所以缓冲这一路和正常播放走的是同一条
-// 分支；这条断言把它钉住：只要「在播」，时钟就必须按墙钟走。
-func TestDanmuAdvanceWhileBuffering(t *testing.T) {
-	if add := danmuAdvance(danmuTick, true); add != danmuTick {
-		t.Fatalf("缓冲时弹幕冻住了：这一拍只推进 %v，应为 %v", add, danmuTick)
+// 聊天连接还在，新消息就该进飞行层；下播/暂停时新弹幕不进飞行层，右侧
+// 面板却在滚，两块数据就对不上。
+func TestDanmuEntersFlightRegardlessOfVideoState(t *testing.T) {
+	now := time.Unix(1000, 0)
+	cases := []struct {
+		name    string
+		playing bool
+		offline bool
+	}{
+		{name: "在播", playing: true},
+		{name: "用户暂停", playing: false},
+		{name: "已下播", playing: false, offline: true},
 	}
-}
-
-// TestDanmuAdvanceNeverGoesBackwards 连续推进时弹幕时间只增不减：
-// 在播按墙钟走、暂停停住、恢复又继续——但从不倒退。
-func TestDanmuAdvanceNeverGoesBackwards(t *testing.T) {
-	var clock time.Duration
-	for i := range 60 {
-		// 中间的 10 拍（30..39）模拟用户按了暂停。
-		playing := i < 30 || i >= 40
-		add := danmuAdvance(danmuTick, playing)
-		if add < 0 {
-			t.Fatalf("第 %d 拍推进了负时长 %v", i, add)
-		}
-		if playing && add != danmuTick {
-			t.Fatalf("第 %d 拍在播却只推进了 %v", i, add)
-		}
-		if !playing && add != 0 {
-			t.Fatalf("第 %d 拍暂停却推进了 %v", i, add)
-		}
-		clock += add
-	}
-	// 60 拍里 50 拍在播、10 拍暂停：总推进必须正好是 50 拍。
-	if want := 50 * danmuTick; clock != want {
-		t.Errorf("总推进 %v，应为 %v", clock, want)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := newApp()
+			a.clock = func() time.Time { return now }
+			a.focus = &roomSession{
+				key:     "bilibili|1",
+				room:    Streamer{Platform: "bilibili", RoomID: "1"},
+				playing: c.playing,
+				offline: c.offline,
+			}
+			a.applyDanmu(a.media.danmuSeq, live.Danmu{Content: "还在聊"})
+			if len(a.Danmu) != 1 {
+				t.Fatalf("%s：新弹幕没进飞行层", c.name)
+			}
+			if len(a.DanmuLog) != 1 {
+				t.Fatalf("%s：历史也没记上", c.name)
+			}
+		})
 	}
 }
 
