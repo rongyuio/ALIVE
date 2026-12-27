@@ -41,9 +41,9 @@ type followsFeedKey struct {
 	empty bool
 	// none 是一条关注都没有：空态文案分「还没关注」和「筛选后没命中」两档。
 	none bool
-	// chip 是订阅区当前选中项的身份（分区名 + 活动平台）：切 chip / 切
-	// 平台才需要重跑 ensureSubFeed。不能拿列表内容的指纹当代次——翻页、
-	// 回包一变就重建整块网格，滚动位置会跟着回顶。
+	// chip 是订阅区当前选中项的身份（分区名 + 活动平台 + 分区 id）：切
+	// chip / 切平台 / 回填 CategoryID 后才需要重跑 ensureSubFeed。不能拿
+	// 列表内容的指纹当代次——翻页、回包一变就重建整块网格，滚动位置会跟着回顶。
 	chip string
 }
 
@@ -62,7 +62,8 @@ func (a *App) followsFeedKeyNow() followsFeedKey {
 		if i < 0 || i >= len(chips) {
 			i = 0
 		}
-		k.chip = subChipKey(chips[i].Name) + "|" + a.activeSub(chips[i]).PlatformID
+		sub := a.activeSub(chips[i])
+		k.chip = subChipKey(chips[i].Name) + "|" + sub.PlatformID + "|" + sub.CategoryID
 		return k
 	case followsSectionWatch:
 		// 墙自己按尺寸 + 房间表代次换代（见 watchWall）。
@@ -403,11 +404,15 @@ func (a *App) selectFollowsSection(i int) {
 	}
 	a.navFlip(a.ensureFollowsSeq())
 	a.setFollowsSection(i)
-	if i == followsSectionStreamers {
+	switch i {
+	case followsSectionStreamers:
 		// 从「订阅分区」或「悲鸣观测」切回关注主播，也是「进来看关注列表」
 		// 的一条路：路由没变，Shell 的边沿看不到它，得在这里补一次。
 		// 门槛和路由那条一样（30s），连着切来切去不会变成连环请求。
 		a.FollowsEntered()
+	case followsSectionSubs:
+		// 进入订阅分区时按 TTL 复核，过期就刷新首屏。
+		a.ensureSubFeed()
 	}
 	// 下次打开还停在这一区。只记身份，不记 tab 顺序。
 	a.markDirty()

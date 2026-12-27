@@ -432,6 +432,9 @@ func TestEnteringSubsRefreshesStaleFeed(t *testing.T) {
 	if len(got) == 0 || got[0].RoomID != roomsN(100, 40)[0].RoomID {
 		t.Fatalf("订阅列表没有刷新成新房间：%+v", got)
 	}
+	if a.subFetching {
+		t.Error("首屏回包后 subFetching 没有清掉")
+	}
 }
 
 // 路由回到关注页也要复核订阅列表：页面可能被复用，内容层的 DynamicOn
@@ -491,6 +494,9 @@ func TestFollowsEnteredRefreshesStaleSubsFeed(t *testing.T) {
 	got := a.getSubRooms()
 	if len(got) == 0 || got[0].RoomID != roomsN(100, 40)[0].RoomID {
 		t.Fatalf("订阅列表没有刷新成新房间：%+v", got)
+	}
+	if a.subFetching {
+		t.Error("首屏回包后 subFetching 没有清掉")
 	}
 }
 
