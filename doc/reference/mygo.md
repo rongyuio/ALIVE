@@ -43,7 +43,7 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 `timers` 里，它会被丢掉引用但继续留在队列里；每次唤醒都多挂一个。墙上多路真实取流跑一会儿
 后，主线程一直在 `runTimers` 里循环处理越来越多的 16ms tick，窗口变「未响应」。
 本地改成 tick 开头先 `p.cancelTick()`（从定时器回调进来时该定时器已由 `runTimers` 摘掉，
-取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。v1.0.0-beta.16 的上游仍然没修（`tick` 开头仍只 `p.timer = nil`），保留。
+取消是空操作；从引擎唤醒进来时会真正停掉挂着的那个）。v1.0.0-beta.18 的上游仍然没修（`tick` 开头仍只 `p.timer = nil`），保留。
 
 ## F 组：隐藏页里的 tight 布局盒（上游已修，补丁已删）
 
@@ -66,7 +66,7 @@ Router 留在后台的页面仍然建着，它的 Popover 与显示中的页面�
 本地在 `ui/overlay.go` 的 `popoverBase` 里记下锚点的 id 与 generation，开窗条件加上
 「锚点还活着（`alive`）且显示着（`anchorShown`）」。回归测试
 `ui/popover_hidden_page_test.go` 覆盖「切走再回来，隐藏页的弹窗不关显示页的开关」。
-v1.0.0-beta.16 的上游仍然没有这条（`ui/overlay.go` 里没有 `anchorShown`），保留。
+v1.0.0-beta.18 的上游仍然没有这条（`popoverBase` 开窗仍只看 `open.Get() || held()`，不等锚点可见），保留。
 
 ## H 组：动效量宽按帧时间
 
@@ -74,7 +74,7 @@ v1.0.0-beta.16 的上游仍然没有这条（`ui/overlay.go` 里没有 `anchorSh
 显示按帧节奏给时间时，`e.now` 可以落在主机钟后面；`sized` 用 `e.now`（布局量出的宽），
 `arranged` 的盒子却若用主机钟推进轨道，一帧里右对齐的横向子项会把右缘顶出去几个像素，下一帧
 再弹回来。回归测试 `ui/transition_clock_test.go` 的 `TestWidthTransitionUsesFrameTime` 把
-`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.16 的上游仍然用 `e.clock()`，保留。
+`host.clock` 和 `e.now` 错开 20ms 盯住这条。v1.0.0-beta.18 的 `ui/transition.go` 里那几处仍用 `e.clock()`，保留。
 
 ## I 组：netimage 按请求顺序取图
 
@@ -82,7 +82,25 @@ v1.0.0-beta.16 的上游仍然没有这条（`ui/overlay.go` 里没有 `anchorSh
 
 本地把普通取图队列改成先进先出，预取单独排队，最多占 `preloadWorkers` 个 worker；已经离开视口的请求在轮到时直接丢弃，不再等固定宽限期。回归测试是 `ui/netimage/netimage_test.go` 的 `TestImageListFirstAskedFirst` 和 `TestFirstAskedFirst`。
 
-升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.16 的上游仍是后进先出，保留。
+升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.18 的上游仍是后进先出，保留。
+
+## 上游 v1.0.0-beta.16 → v1.0.0-beta.18 的变化
+
+两版一起升（beta.17、beta.18）。这一版对本仓库用到的面：
+
+- **Element.DragAxis 变参**（Breaking，#4656，`...style.Axis`，另加 `DragWhere`）：ALIVE 没用，编译不受影响。
+- **主题多一对菜单高亮色**（#4251）：`Theme.MenuHighlight` / `MenuHighlightText`，菜单、下拉与组合框的悬停高亮改读这一对，不再借用 Accent。
+- **对话框在窄窗口里收在窗口内**（#4618）：面板最小宽随主题 Spacing，窗口太窄时取更小值。这是 `ui/overlay.go` 的上游改动，与本仓库 G 组的弹窗补丁同文件，三路合并自动合上。
+- **节点冷字段按需分配**（#4709，`ui/transition.go` 等）：`ext[id]` 的 motion / scroll / access 收进 `more` 子结构，`ext[id].motion` 变 `ext[id].more.motion`。H 组补丁的 `e.time()` 落点照旧，合并后逐处核。
+- **指针拖动**（#4328）、**右键菜单后不再弹提示**（#4554）、**触控打开菜单与下拉**（#4581）、**组合框/输入框的撤销重做触发 OnChange**（#4635）、**按钮消失时失焦**（#4636）、**OnFocus/OnHover/OnPress/OnPointerMove 链式而非覆盖**（#4677）、**单行输入框拖选到边缘自动滚动**（#4679）、**Sidebar 键盘导航**（#4683）、**虚拟列表选中边缘滚动与行高变化**（#4736、#4746、#4752）等修错。
+- **文字**：Windows 模拟粗体均匀加粗（#4603）、组合符去除 DirectWrite 点圈（#4674）、段落方向按 Unicode bidi 类判定（#4673）、字体变化后重新排版（#4347）、OpenType 替换落到 .notdef 时去掉特性重试（#4606）。
+- **视频与播放器**：Windows Media Foundation 引擎构造与释放的 COM 初始化配平（#4572）；`ui/video` 的 E 组 tick 泄漏上游仍未修。
+- **更新器**：重启前连续安装两次更新不再丢版本（#4543）。
+- **性能**：`DecodeBitmapScaled` 逐行缩放（#4555）、reactive 节点池与链接池（#4707、#4745）、列表与虚拟列表对账走 LIS（#4711）、小面积重绘时回收未用样式与字形图集（#4613）。
+- **l10n**：pt-PT 语言包；`docs/ui/migration.md` 的 `Silent changes` 无新增。
+- 其余大多是 darwin/macOS、iOS/Android、Linux、浏览器、终端、编辑器等本仓库不用的面；`internal/gpu/d3d11` 只改了测试。
+
+升级后 `make check` 全绿（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.18 build`）。
 
 ## 上游 v1.0.0-beta.15 → v1.0.0-beta.16 的变化
 
@@ -168,6 +186,15 @@ v1.0.0-beta.15 → beta.16 那次三路合并两处冲突，都在安装器：`c
 `ui/window.go` 四处本地补丁无冲突落地，合并后逐处核：B、C、E、G、H、I 上游 beta.16 都还没做，
 保留（`internal/gpu/d3d11`、`ui`、`ui/netimage`、`plugins/video` 测试全过）；A 组不变。
 `go tool mygo migrate-ui` 报 “nothing to migrate”。
+
+v1.0.0-beta.16 → beta.18 那次三路合并三处重叠文件：`ui/overlay.go`、`ui/transition.go`、
+`ui/window.go`，三处都无冲突自动合上（`git merge-file` 退出码 0），合并后逐处核：G、H、B
+三组补丁仍在，上游新改的对话框窄窗收边与 `more` 子结构都在。其余上游改动文件直接取
+beta.18；本地新增的 20 个文件上游没碰同名路径。逐组核：A 不动（`ui/engine_export.go`）；
+B 的 `r.sink == nil` 仍在（`internal/gpu/d3d11/d3d11.go` 上游未改）；C 上游没有 `plugins/video`；
+E、G、H、I 上游仍未做，保留。`go mod tidy` 更新了 go.sum（4 行）；`go tool mygo migrate-ui`
+报 “nothing to migrate”；`make skills-check` 通过（技能文件与 beta.18 的 CLI 逐字节一致）。
+`make check` 全绿（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.18 build`）。
 
 ## 核对
 
