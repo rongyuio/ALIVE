@@ -5,6 +5,22 @@
 这一节同时是 release 页的正文和客户端「检查更新」窗口里显示的说明——只写一份。
 规矩在 [doc/conventions/release.md](doc/conventions/release.md)。
 
+## 0.3.9
+
+### 修复
+
+**界面框架升到 MyGo 1.0.0-beta.19。** 窗口隐藏超过 30 秒（最小化或留在托盘）后，框架会放掉 GPU 渲染器和共用的 GPU 设备，把这块驱动占的内存还给系统，再显示时重新创建，画面不变。Windows 上统一用 `Present1` 提交画面，GamePP、RTSS 这类叠加层不会再因为应用在两种提交方式之间来回切而抖动。另修了部分行的 `GridView` 格子列宽、聚焦的列表行滚进视野、跨像素摆位对齐整像素，以及 Windows 无障碍（UIA 表格单元、角色词本地化、键盘焦点校验）和 DirectWrite 的并发问题。ALIVE 的直播取流、首帧、暂停、音量、截图和观测墙的多路内存共用行为不变。
+
+升级不用重新登录，也不会重建配置。
+
+### 安装
+
+下载 `alive-setup-0.3.9-amd64.exe` 安装（也可以 `irm https://github.com/rongyuio/ALIVE/releases/latest/download/install.ps1 | iex`）。
+
+安装器没有代码签名，Windows 首次运行：更多信息 → 仍要运行。
+
+已装旧版的话，客户端会自己提示更新（增量包，几 MB）。
+
 ## 0.3.8
 
 ### 修复
