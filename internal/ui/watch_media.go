@@ -166,9 +166,6 @@ type wallMedia struct {
 	// 分区），不是「点进某一间看」——从墙上点进播放页，背后还是这面墙，
 	// 其余格子继续播。停掉的会话关引擎、留签名地址，回墙时 watchShow 重建。
 	parked bool
-	// pausedBehind 是墙躲到播放页背后时被暂停的格子（watchHide），回墙时
-	// watchShow 恢复它们。
-	pausedBehind map[string]bool
 }
 
 // wallResume 是一格关掉引擎之后留下的"重启凭据"。
@@ -614,13 +611,6 @@ func (a *App) watchShow(rects map[string]watch.Rect) {
 	// 走 watchOpenSession，签名地址还在有效期就跳过平台往返）。
 	a.watch.hiddenSince = time.Time{}
 	a.watch.parked = false
-	// 墙背后的格子被 watchHide 暂停过：回墙就恢复。
-	for key := range a.watch.pausedBehind {
-		if s := a.watch.sessions[key]; s != nil && s.player != nil {
-			s.player.Play()
-		}
-		delete(a.watch.pausedBehind, key)
-	}
 	seen := make(map[string]bool, len(a.ensureWatchRooms().Peek()))
 	for _, room := range a.ensureWatchRooms().Peek() {
 		key := watchKey(room)
@@ -683,38 +673,14 @@ func (a *App) watchShow(rects map[string]watch.Rect) {
 // watchHide 在墙不可见时调用：只记一个时刻。
 //
 // 不在这里关会话，也没有「看不见多久就回收」的窗口：离开墙由 watchPark
-// 单独判断（播放页不算离开）。连接、签名地址、解码器都留着。
+// 单独判断（播放页不算离开）。隐藏时只停渲染，解码、连接、签名地址都留着，
+// 也不暂停播放：直播暂停后恢复只会从暂停点接着放，进度永远落后实时。
 func (a *App) watchHide() {
 	a.watch.init()
 	if a.watch.hiddenSince.IsZero() {
 		a.watch.hiddenSince = time.Now()
-		a.pauseWallBehind()
 		diag.Ref{Sub: "wall"}.Logger().Info().
 			Str(diag.Event, diag.EvWallHide).Msg("墙隐藏")
-	}
-}
-
-// pauseWallBehind 暂停墙背后还在播的格子（进了播放页）。
-//
-// 「其余格子继续播」的代价不是留着解码器那么轻：每一路每秒几十次 mpv
-// 事件都会把 tick 投回主线程，还有解码和音频输出，播放页的帧节奏被它们
-// 拖得忽长忽短——实测 6 格时约每 200ms 掉一拍（33–45ms 的空档夹着 9–14ms
-// 的短间隔），弹幕看着一顿一顿；把这几格暂停，播放页立刻回到 16.6ms 的
-// 稳帧。暂停不关会话：流、解码器、连接都还在，回墙时 watchShow 恢复。
-// 焦点那一间就是播放页自己在放，不动；用户自己暂停过的格子不记，回来不替他播。
-func (a *App) pauseWallBehind() {
-	if a.routePath() != routePlayer {
-		return
-	}
-	if a.watch.pausedBehind == nil {
-		a.watch.pausedBehind = map[string]bool{}
-	}
-	for key, s := range a.watch.sessions {
-		if key == a.focusKey() || s.player == nil || !s.player.Playing() {
-			continue
-		}
-		s.player.Pause()
-		a.watch.pausedBehind[key] = true
 	}
 }
 

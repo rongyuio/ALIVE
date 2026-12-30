@@ -329,13 +329,12 @@ func TestWatchShownLeavesHiddenForWatchShow(t *testing.T) {
 	}
 }
 
-// 进了播放页，墙背后的格子要停播；回墙再恢复。
+// 进了播放页，墙背后的格子不能暂停：直播暂停后再恢复会从暂停点接着放。
 //
-// 墙在播放页背后时其余格子继续播，每一路每秒几十次 mpv 事件都会把 tick 投回
-// 主线程，播放页的帧节奏被拖得忽长忽短（真流实测 6 格时约每 200ms 掉一拍，
-// 33–45ms 的空档夹着 9–14ms 的短间隔），弹幕看着一顿一顿。暂停不关会话：
-// 流和解码器都还在，回墙一拍就能接着播。焦点那一间是播放页自己在放，不动。
-func TestWallBehindPlayerPausesOtherTiles(t *testing.T) {
+// mpv 暂停时播放位置冻在原地，连接那一端却还在按实时产数据；恢复后从旧位置
+// 继续，进度就永远落后直播。真引擎 + 实时 HTTP-FLV 探针实测：暂停 10 秒，
+// 恢复后落后 11.7 秒且一直保持。所以墙背后照样播，墙格回墙时画面和进度才对。
+func TestWallBehindPlayerKeepsTilesPlaying(t *testing.T) {
 	a := newApp()
 	a.Router = ui.NewRouter(routePlayer)
 	rooms := []Streamer{
@@ -357,8 +356,8 @@ func TestWallBehindPlayerPausesOtherTiles(t *testing.T) {
 	}
 
 	a.watchHide()
-	if tile.player.Playing() {
-		t.Error("进了播放页，墙背后的格子还在播：tick 继续往主线程投，播放页的帧会被拖得一顿一顿")
+	if !tile.player.Playing() {
+		t.Error("进了播放页，墙背后的格子被暂停了：恢复后进度永远落后直播")
 	}
 	if !focus.player.Playing() {
 		t.Error("焦点那一间是播放页自己在放，不该被暂停")
@@ -366,6 +365,6 @@ func TestWallBehindPlayerPausesOtherTiles(t *testing.T) {
 
 	a.watchShow(map[string]watch.Rect{focus.key: {}, tile.key: {}})
 	if !tile.player.Playing() {
-		t.Error("回到墙上，被暂停的格子没有恢复播放")
+		t.Error("回到墙上，墙格没在播")
 	}
 }
