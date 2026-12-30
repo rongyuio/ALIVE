@@ -98,7 +98,7 @@ mygo.KeepState(a)
 It also brings the app back as the system ended it in the background, and across
 reloads or discarded background tabs in browsers (in the tab's `sessionStorage`,
 which any script of the same origin can read). It keeps
-data: functions, channels, interfaces and pointers to other packages' types stay
+data: functions, channels, interfaces and pointers to other modules' types stay
 as the program makes them, and a field whose type the change altered stays as
 made. `App.OnSaveState` and `App.RestoredState` are there for more control. All
 of it works under `mygo dev` on desktops too.

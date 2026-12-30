@@ -47,6 +47,166 @@ func reddish(r, g, b uint8) bool { return r > 180 && g < 80 && b < 80 }
 
 func greenish(r, g, b uint8) bool { return g > 150 && r < 80 && b < 80 }
 
+func blueish(r, g, b uint8) bool { return r < 80 && g < 80 && b > 150 }
+
+func orangish(r, g, b uint8) bool { return r > 190 && g > 90 && g < 200 && b < 80 }
+
+// pixelReader reads the color the screen shows at (x, y), in DIPs, of a
+// window showing native UI, as GetPixel does, 0x00BBGGRR.
+type pixelReader func(x, y float64) (uint32, bool)
+
+// TestContentWindowWebViewGrowsCovered grows a red page's web view in a
+// transparent window over a blue one, at once, in steps, and by resizing
+// the host window: the area its hole gains shows the page or the web view's
+// own background, never the window behind it (#2870).
+func TestContentWindowWebViewGrowsCovered(t *testing.T) {
+	newWindow(t, mygo.WindowOptions{X: 40, Y: 40, Width: 400, Height: 500, Frameless: true, Content: ui.View(func() {
+		setBackground(style.RGB(0, 0, 255))
+	})})
+	view := ui.NewSignal[*mygo.WebView](nil)
+	top := ui.NewSignal(float32(0))
+	height := ui.NewSignal(float32(100))
+	// A footer right below the web view: at the probe, it tells the hole's
+	// bottom on screen, so blue there is the window behind showing through,
+	// not a hole that has not grown yet.
+	w := newWindow(t, mygo.WindowOptions{X: 40, Y: 40, Width: 400, Height: 300, Frameless: true,
+		Transparent: true, AlwaysOnTop: true, Content: ui.View(func() {
+			clearBackground()
+			ui.Box().Style(fill).Children(func() {
+				ui.Box().Style(style.Dynamic(func() style.Attr {
+					return style.Of(style.Width(style.Fill), style.Height(top.Get()), style.Background(style.RGB(255, 140, 0)))
+				}))
+				webViewSlot(view, style.Dynamic(func() style.Attr {
+					return style.Height(height.Get())
+				}))
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(255, 140, 0)))
+			})
+		})})
+	v, err := w.NewWebView(mygo.WebViewOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setOnMain(view, v)
+	v.Page().LoadHTML(`<!doctype html><body style="margin:0;height:100vh;background:#f00">
+<script>requestAnimationFrame(() => requestAnimationFrame(() => { window.ready = true }))</script></body>`, "")
+	waitForPage(t, v.Page(), "window.ready")
+	w.Focus()
+	// Only a window of Windows composites what is behind it into what the
+	// screen reads; the ARM64 runners' GDI never shows what DirectComposition
+	// composes, as in TestContentWindowTransparent.
+	noRedirect, _, onWindows := composition(w)
+	if !onWindows {
+		t.Skip("reads the screen through a window of Windows")
+	}
+	if !canCompose() {
+		t.Skip("no DirectComposition: the window keeps its bitmap")
+	}
+	if !noRedirect {
+		t.Fatal("a transparent window of native UI has a redirection bitmap")
+	}
+	// Some displays never show GDI what DirectComposition composes: without
+	// the footer reading, nothing tells a growing hole from an unread one.
+	if !wait.Poll(func() bool {
+		r, g, b, ok := screenPixel(w, 200, 160)
+		return ok && orangish(r, g, b)
+	}) {
+		t.Skip("the screen does not show the window's footer: not reading what it composites")
+	}
+	read := newScreenSampler(w)
+	if read == nil {
+		t.Skip("the screen is not readable without the main thread")
+	}
+	// sampleUntil polls (200, y) tightly off the main thread until want holds,
+	// failing immediately if the blue backdrop behind the transparent window
+	// ever shows through.
+	sampleUntil := func(what string, y float64, want func(r, g, b uint8) bool) {
+		t.Helper()
+		deadline := time.Now().Add(wait.Guard)
+		var seen string
+		for time.Now().Before(deadline) {
+			px, ok := read(200, y)
+			if !ok {
+				runtime.Gosched()
+				continue
+			}
+			r, g, b := uint8(px), uint8(px>>8), uint8(px>>16)
+			seen = fmt.Sprintf("#%02x%02x%02x", r, g, b)
+			if blueish(r, g, b) {
+				t.Fatalf("%s at y=%.0f: display showed backdrop %s", what, y, seen)
+			}
+			if want(r, g, b) {
+				return
+			}
+		}
+		t.Fatalf("%s at y=%.0f never settled (last %s)", what, y, seen)
+	}
+	grow := func(to float32, probeY float64) {
+		t.Helper()
+		setOnMain(height, to)
+		sampleUntil(fmt.Sprintf("growing to %v", to), probeY, reddish)
+	}
+	waitOrange := func(what string) {
+		t.Helper()
+		wait.Until(t, what, func() bool {
+			r, g, b, ok := screenPixel(w, 200, 120)
+			return ok && orangish(r, g, b)
+		})
+	}
+	grow(260, 120)
+	for range 3 {
+		setOnMain(height, 100)
+		waitOrange("footer to return after shrink")
+		for h := float32(120); h <= 260; h += 20 {
+			grow(h, float64(h)-10)
+		}
+	}
+	// Host-window resize growth: start at 200px tall (webview 100px, footer
+	// 100..200) and grow both window and webview at once and in steps.
+	mygo.RunOnMain(func() {
+		w.SetSize(400, 200)
+		height.Set(100)
+	})
+	waitOrange("host to reset to 200")
+	mygo.RunOnMain(func() {
+		w.SetSize(400, 420)
+		height.Set(340)
+	})
+	sampleUntil("resizing host to 420", 120, reddish)
+	mygo.RunOnMain(func() {
+		w.SetSize(400, 200)
+		height.Set(100)
+	})
+	waitOrange("host to reset to 200 (stepped)")
+	for h := 240; h <= 440; h += 40 {
+		mygo.RunOnMain(func() {
+			w.SetSize(400, h)
+			height.Set(float32(h) - 80)
+		})
+		sampleUntil(fmt.Sprintf("resizing host to %d", h), float64(h)-100, reddish)
+	}
+	// Resizing the host while keeping a web view at a fixed, non-zero offset
+	// must undo any temporary WM_SIZE stretch once the new frame lands, rather
+	// than leaving clipVis shifted down and exposing the backdrop at its top.
+	mygo.RunOnMain(func() {
+		w.SetSize(400, 200)
+		top.Set(40)
+		height.Set(100)
+	})
+	wait.Until(t, "fixed offset web view to settle", func() bool {
+		tr, tg, tb, tok := screenPixel(w, 200, 20)
+		r, g, b, ok := screenPixel(w, 200, 50)
+		return tok && orangish(tr, tg, tb) && ok && reddish(r, g, b)
+	})
+	mygo.RunOnMain(func() { w.SetSize(400, 420) })
+	wait.Until(t, "host resize footer to show at y=350", func() bool {
+		r, g, b, ok := screenPixel(w, 200, 350)
+		return ok && orangish(r, g, b)
+	})
+	if r, g, b, ok := screenPixel(w, 200, 50); !ok || !reddish(r, g, b) {
+		t.Fatalf("after host resize with fixed web view at y=40..140: (200, 50) = #%02x%02x%02x (ok=%v), want red", r, g, b, ok)
+	}
+}
+
 // TestContentWindowWebViewRoundedScaled shows a red page in a rounded web
 // view over a window of native UI with nothing painted around it, as a
 // peek panel over a live window does, in a panel that then scales by

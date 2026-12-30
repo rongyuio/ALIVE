@@ -9,6 +9,83 @@ import (
 	"github.com/egoist/mygo/internal/platform"
 )
 
+func TestUIAHasKeyboardFocusMatchesNativeFocus(t *testing.T) {
+	tree := newTestTree(t, false)
+	s := &surface{}
+	tree.s = s
+	tree.update(&platform.AccessTree{Nodes: []platform.AccessNode{
+		{ID: 1, Parent: -1, Role: platform.RoleTextField, Label: "First"},
+		{ID: 2, Parent: -1, Role: platform.RoleTextField, Label: "Second"},
+	}, Focus: 1})
+
+	old := surfaceHasKeyboardFocus
+	t.Cleanup(func() { surfaceHasKeyboardFocus = old })
+	native := true
+	surfaceHasKeyboardFocus = func(got *surface) bool {
+		if got != s {
+			t.Errorf("native focus checked on %p, want %p", got, s)
+		}
+		return native
+	}
+	property := func(e *uiaElement) bool {
+		var v variant
+		e.property(uiaHasKeyboardFocusProperty, &v)
+		return v == boolVariant(true)
+	}
+
+	if !property(tree.nodes[1]) || property(tree.nodes[2]) {
+		t.Fatal("logical focus did not follow the native-focused surface")
+	}
+	native = false
+	if property(tree.nodes[1]) {
+		t.Fatal("logical focus reported keyboard focus while a dialog/background owned native focus")
+	}
+	tree.focus = 2
+	if property(tree.nodes[2]) {
+		t.Fatal("logical focus change reported keyboard focus in the dialog/background")
+	}
+	native = true
+	if property(tree.nodes[1]) || !property(tree.nodes[2]) {
+		t.Fatal("logical focus was not restored when native focus returned")
+	}
+}
+
+func TestUIANativeKeyboardFocusStates(t *testing.T) {
+	const (
+		owner   = uintptr(1)
+		surface = uintptr(2)
+		dialog  = uintptr(3)
+		other   = uintptr(4)
+	)
+	for _, tc := range []struct {
+		name       string
+		active     uintptr
+		focus      uintptr
+		foreground uintptr
+		want       bool
+	}{
+		{"surface focused", owner, surface, owner, true},
+		{"owned popup focused", dialog, surface, dialog, true},
+		{"embedded child focused", owner, 5, owner, false},
+		{"dialog focused", dialog, dialog, dialog, false},
+		{"dialog child focused", dialog, 5, dialog, false},
+		{"owner in background", owner, surface, other, false},
+		{"no active window", 0, surface, owner, false},
+		{"no focus", owner, 0, owner, false},
+		{"no surface", 0, 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hwnd := surface
+			if tc.name == "no surface" {
+				hwnd = 0
+			}
+			if got := keyboardFocusMatches(hwnd, tc.active, tc.focus, tc.foreground); got != tc.want {
+				t.Fatalf("keyboardFocusMatches = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 type focusAccessHandler struct {
 	platform.WindowHandler
 	s *surface

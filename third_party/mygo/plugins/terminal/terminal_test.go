@@ -1871,6 +1871,81 @@ func TestOnClear(t *testing.T) {
 	}
 }
 
+// TestClearScreenKeepsTheLine: a clear keeps all the rows a command wrapped
+// onto, wherever the cursor is in it, and cuts nothing off that arrives in
+// parts around it.
+func TestClearScreenKeepsTheLine(t *testing.T) {
+	loadLib(t)
+	long := "$ " + strings.Repeat("abcdefghij", 5) // three rows of 20
+	kept := []string{long[:20], long[20:40], long[40:]}
+	for _, c := range []struct {
+		name, before, after string
+		rows                []string
+		x, y                int
+	}{
+		{"at its end", "old\r\n" + long, "", kept, 12, 2},
+		{"within it", "old\r\n" + long + "\x1b[3;5H", "", kept, 4, 1},
+		{"at the top already", long, "", kept, 12, 2},
+		{"after a full row of output", strings.Repeat("o", 20) + "\r\n$ ls", "", []string{"$ ls"}, 4, 0},
+		{"from the scrollback", strings.Repeat("old\r\n", 30) + long, "", kept, 12, 2},
+		{"in a color", "old\r\n$ \x1b[3", "1mred", []string{"$ red"}, 5, 0},
+		{"in a character", "old\r\n$ \xe4\xb8", "\xadx", []string{"$ 中x"}, 5, 0},
+		{"in a character at the top", "$ \xe4\xb8", "\xadx", []string{"$ 中x"}, 5, 0},
+		{"in a title", "old\r\n$ \x1b]2;ti", "tle\x07ls", []string{"$ ls"}, 4, 0},
+		{"in a notification", "old\r\n$ \x1b]9;hel", "lo\x07ls", []string{"$ ls"}, 4, 0},
+		{"in a clipboard write", "old\r\n$ \x1b]52;c;SGVs", "bG8=\x07ls", []string{"$ ls"}, 4, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var notes []string
+			term, err := New(Options{
+				Conn:     newPipe(),
+				OnNotify: func(_, body string) { notes = append(notes, body) },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer term.Close()
+			term.Resize(20, 6)
+			term.Feed([]byte(c.before))
+			if !term.ClearScreen() {
+				t.Fatal("ClearScreen did not clear")
+			}
+			if c.name == "in a title" && term.Title() != "" {
+				t.Errorf("ClearScreen dispatched a partial title %q", term.Title())
+			}
+			term.Feed([]byte(c.after))
+			if got, want := strings.TrimSpace(term.Text()), strings.Join(c.rows, ""); strings.ReplaceAll(got, "\n", "") != want {
+				t.Errorf("the screen shows %q, want %q", got, want)
+			}
+			for i, want := range c.rows {
+				if got := strings.TrimRight(term.RowText(i), " "); got != want {
+					t.Errorf("row %d shows %q, want %q", i, got, want)
+				}
+			}
+			if x, y := term.term.Cursor(); x != c.x || y != c.y {
+				t.Errorf("the cursor is at %d,%d, want %d,%d", x, y, c.x, c.y)
+			}
+			if n := term.term.ScrollbackRows(); n != 0 {
+				t.Errorf("%d rows are left in the scrollback", n)
+			}
+			if c.name == "in a title" && term.Title() != "title" {
+				t.Errorf("the title is %q", term.Title())
+			}
+			if c.name == "in a notification" && (len(notes) != 1 || notes[0] != "hello") {
+				t.Errorf("notifications = %q, want [hello]", notes)
+			}
+			if c.name == "in a clipboard write" {
+				term.mu.Lock()
+				clips := append([]string(nil), term.clipOut...)
+				term.mu.Unlock()
+				if len(clips) != 1 || clips[0] != "Hello" {
+					t.Errorf("clipboard writes = %q, want [Hello]", clips)
+				}
+			}
+		})
+	}
+}
+
 func TestAppearance(t *testing.T) {
 	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
@@ -4279,5 +4354,133 @@ func TestPerformableCommandC(t *testing.T) {
 	tt.Key(ui.Super, ui.KeyC)
 	if got := conn.take(term); got != "" {
 		t.Errorf("Command+C in the legacy encoding sent %q", got)
+	}
+}
+
+// TestZoomMenuCommands: the View menu's zoom, which takes Command and =, +,
+// - and 0 before the view on macOS, zooms the terminal when bound and falls
+// through otherwise.
+func TestZoomMenuCommands(t *testing.T) {
+	loadLib(t)
+	var zooms []Zoom
+	term, err := New(Options{
+		Conn:   newPipe(),
+		OnZoom: func(z Zoom) bool { zooms = append(zooms, z); return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	tt.Frame()
+	for _, name := range []string{"zoomIn", "zoomOut", "resetZoom"} {
+		if !term.v.Command(name, false) {
+			t.Errorf("%s reported disabled", name)
+		}
+	}
+	if zooms != nil {
+		t.Errorf("probing enabled zoomed %v", zooms)
+	}
+	for _, name := range []string{"zoomIn", "zoomOut", "resetZoom"} {
+		if !tt.Command(name) {
+			t.Errorf("%s not taken", name)
+		}
+	}
+	want := []Zoom{{Steps: 1}, {Steps: -1}, {Reset: true}}
+	if !slices.Equal(zooms, want) {
+		t.Errorf("zooms = %v, want %v", zooms, want)
+	}
+
+	// Without OnZoom, the menu commands resize the terminal's font.
+	plain, err := New(Options{Conn: newPipe(), Font: Font{Size: 14}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	pt := newTester(func() { show(plain) }, 400, 200)
+	pt.Frame()
+	pt.Command("zoomIn")
+	if got := plain.v.font.size; got != 15 {
+		t.Errorf("zoomIn font size = %v, want 15", got)
+	}
+	pt.Command("zoomOut")
+	if got := plain.v.font.size; got != 14 {
+		t.Errorf("zoomOut font size = %v, want 14", got)
+	}
+	pt.Command("zoomIn")
+	pt.Command("resetZoom")
+	if got := plain.v.font.size; got != 14 {
+		t.Errorf("resetZoom font size = %v, want 14", got)
+	}
+
+	// Unbinding Cmd+= leaves Cmd+Shift+= (Cmd+Plus) and menu clicks zooming,
+	// while Cmd+= falls through.
+	zooms = nil
+	shifted, err := New(Options{
+		Conn:   newPipe(),
+		OnZoom: func(z Zoom) bool { zooms = append(zooms, z); return true },
+		Keybinds: []Keybind{
+			{Mods: ui.Cmd, Key: ui.KeyEqual, Action: ActionNone},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shifted.Close()
+	st := newTester(func() { show(shifted) }, 400, 200)
+	st.Frame()
+	st.HoldModifiers(ui.Cmd)
+	if shifted.v.Command("zoomIn", false) || st.Command("zoomIn") {
+		t.Error("unbound Cmd+= took zoomIn")
+	}
+	st.HoldModifiers(ui.Cmd | ui.Shift)
+	if !shifted.v.Command("zoomIn", false) || !st.Command("zoomIn") {
+		t.Error("bound Cmd+Shift+= did not take zoomIn")
+	}
+	st.HoldModifiers(0)
+	if !shifted.v.Command("zoomIn", false) || !st.Command("zoomIn") {
+		t.Error("View › Zoom In click did not take zoomIn when Cmd+Shift+= is bound")
+	}
+	if !slices.Equal(zooms, []Zoom{{Steps: 1}, {Steps: 1}}) {
+		t.Errorf("shifted zooms = %v, want two +1 zooms", zooms)
+	}
+
+	// Unbound keys and non-zoom bindings are not taken, leaving them to
+	// window shortcuts.
+	zooms = nil
+	cleared := false
+	unbound, err := New(Options{
+		Conn:              newPipe(),
+		NoDefaultKeybinds: true,
+		OnZoom:            func(z Zoom) bool { zooms = append(zooms, z); return true },
+		OnClear:           func(Clear) bool { cleared = true; return true },
+		Keybinds: []Keybind{
+			{Mods: ui.Cmd, Key: ui.KeyEqual, Action: ActionClearScreen},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unbound.Close()
+	var shortcutIn int
+	ut := newTester(func() {
+		ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { shortcutIn++ })
+		show(unbound)
+	}, 400, 200)
+	ut.Frame()
+	for _, name := range []string{"zoomIn", "zoomOut", "resetZoom"} {
+		if unbound.v.Command(name, false) {
+			t.Errorf("unbound %s reported enabled", name)
+		}
+	}
+	if ut.Command("zoomOut") || ut.Command("resetZoom") {
+		t.Error("unbound zoomOut/resetZoom taken")
+	}
+	tookIn := ut.Command("zoomIn")
+	if cleared || zooms != nil {
+		t.Errorf("non-zoom binding ran on zoomIn: cleared=%v zooms=%v", cleared, zooms)
+	}
+	if runtime.GOOS == "darwin" && (!tookIn || shortcutIn != 1) {
+		t.Errorf("macOS zoomIn did not fall through to window shortcut: took=%v shortcutIn=%d", tookIn, shortcutIn)
 	}
 }

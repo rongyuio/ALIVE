@@ -36,3 +36,26 @@ func TestAccessAtWhatShows(t *testing.T) {
 		}
 	}
 }
+
+// TestAccessAtHitOrder: a control earlier in tree order that paints above
+// a later sibling (HitOrder) wins hit tests where both Visible boxes overlap (#4917).
+func TestAccessAtHitOrder(t *testing.T) {
+	closeRect := platform.RectF{X: 320, Y: 12, W: 56, H: 36}
+	rowRect := platform.RectF{X: 0, Y: 0, W: 390, H: 60}
+	s := &surface{
+		access: platform.AccessTree{
+			Nodes: []platform.AccessNode{
+				{ID: 1, Parent: -1, Role: platform.RoleButton, Bounds: closeRect, Visible: closeRect},
+				{ID: 2, Parent: -1, Role: platform.RoleText, Bounds: rowRect, Visible: rowRect},
+			},
+			HitOrder: []int{1, 0},
+		},
+		elements: map[uint64]*accessElement{1: {obj: 101}, 2: {obj: 102}},
+	}
+	if got := s.accessAt(348, 30); got != 101 {
+		t.Errorf("accessAt(348, 30) = %d, want 101 (Close)", got)
+	}
+	if got := s.accessAt(40, 30); got != 102 {
+		t.Errorf("accessAt(40, 30) = %d, want 102 (Row)", got)
+	}
+}

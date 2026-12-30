@@ -540,9 +540,10 @@ on to the program, as if unbound: Control+C interrupts when nothing is
 selected. A performable copy also lets go of the selection, so that the
 key's next press interrupts. `ActionClearScreen` clears the scrollback and
 the screen above the cursor's line, which moves to the top with the
-shell's prompt, as Kitty's `clear_terminal to_cursor`, and the context
-menu's Clear does it too; `Terminal.ClearScreen` does the same from code,
-and `Terminal.ClearScrollback` clears the scrollback alone.
+shell's prompt, all the rows it soft-wrapped onto, as Kitty's
+`clear_terminal to_cursor`, and the context menu's Clear does it too;
+`Terminal.ClearScreen` does the same from code, and
+`Terminal.ClearScrollback` clears the scrollback alone.
 `ActionIgnore` takes the key and does nothing.
 
 A key goes first to `OnKey`, then to the keybinds, then to the program;

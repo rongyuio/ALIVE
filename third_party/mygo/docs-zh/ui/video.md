@@ -141,7 +141,7 @@ func (f *frames) Rewind() error { f.next = 0; return nil }
 | -------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | macOS    | AVFoundation（`AVPlayer`），用 VideoToolbox 解码          | 由 IOSurface 支撑的 NV12 `CVPixelBuffer`，Metal 把它们包装为纹理：无复制                                  |
 | Windows  | Media Foundation（`IMFMediaEngine`），用 DXVA 解码        | 引擎在自己的 Direct3D 设备上转换成的 BGRA 纹理，与窗口的设备共享：在 GPU 上复制一次   |
-| Linux    | GStreamer 1.x（`playbin`），安装了 VA-API 时用它解码 | NV12 平面，每像素 1.5 字节，OpenGL 按原样上传，由着色器转换                               |
+| Linux    | GStreamer 1.x（`playbin`），安装了 VA-API 时用它解码 | 来自 GPU 解码器的 NV12 DMA-BUF（GStreamer 1.24 及更高版本），由 Vulkan 直接导入：无复制；否则为 NV12 平面，每像素 1.5 字节，渲染器按原样上传，由着色器转换 |
 | 浏览器 | video 元素                                             | 元素本身，WebGL 从 GPU 到 GPU 上传                                                                            |
 
 `video.Open` 打开文件，`video.OpenURL` 打开 `file:`、`http:` 或 `https:` URL 或 HLS 播放列表，`video.OpenData` 打开内存中的字节，无需写入临时文件。`video.ErrUnsupported` 表示系统没有视频框架（如 Linux 上没有 GStreamer 及其基础插件），让应用可以回退到 GIF。

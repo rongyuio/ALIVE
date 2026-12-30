@@ -188,7 +188,7 @@ pay for it.
 | `Drawer` | A panel sliding in from the side |
 | `PageView`, `PageDots` | Pages a finger swipes between, built as they come near |
 | `SwipeRow` | A row a finger swipes aside to reveal actions, each with an optional `Icon` over its label, as rounded tiles with `SwipeOptions.Rounded` |
-| `Wheel`, `DatePicker`, `TimePicker` | Wheels that spin, with a tick as the choice changes; times of 12 hours or 24 as the user's region writes them |
+| `Wheel`, `DatePicker`, `TimePicker` | Wheels that spin, under a finger, a mouse's wheel or a touchpad, with a tick as the choice changes; times of 12 hours or 24 as the user's region writes them |
 | `TopBar`, `BottomBar`, `FloatingButton` | Bars drawn by the app, for one window that routes within it |
 | `ListRow`, `Section` | Rows and groups of them, with a press's look |
 | `Ink` | Material's ripple |

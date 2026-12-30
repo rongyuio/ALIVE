@@ -3,7 +3,10 @@ package video
 import (
 	"image/color"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -147,6 +150,44 @@ func TestEndBeforeSeekPassedOver(t *testing.T) {
 func stopHearingEnds(e *avEngine) {
 	send(send(class("NSNotificationCenter"), "defaultCenter"), "removeObserver:name:object:",
 		endObserver, objc.ID(avPlayedToEnd), e.item)
+}
+
+// TestDelegateClassOnce checks that goroutines that each open the first
+// video in memory register the class of its loader's delegates once: a
+// second of its name fails.
+func TestDelegateClassOnce(t *testing.T) {
+	if os.Getenv("MYGO_VIDEO_FIRST_OPENS") == "" {
+		// Each of a process of its own, whose first videos they are.
+		if runtime.GOOS == "ios" {
+			t.Skip("an app of iOS starts no process")
+		}
+		for range 5 {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestDelegateClassOnce$")
+			cmd.Env = append(os.Environ(), "MYGO_VIDEO_FIRST_OPENS=1")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		}
+		return
+	}
+	if err := loadAVFoundation(); err != nil {
+		t.Skip(err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			<-start
+			e, err := newEngine(source{data: rgbMP4})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			e.Close()
+		})
+	}
+	close(start)
+	wg.Wait()
 }
 
 // openedPaused opens rgb.mp4 in an engine, which stands paused at its

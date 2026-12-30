@@ -87,3 +87,96 @@ func TestGridGapAsSpacingChanges(t *testing.T) {
 		}
 	}
 }
+
+// Cells in a partially filled last row have the same width and column
+// alignment as cells in full rows, across column counts, custom cell
+// padding or borders, theme Spacing changes, resizes and RTL.
+func TestGridViewPartialRowCellWidth(t *testing.T) {
+	t.Run("default two columns", func(t *testing.T) {
+		items := []int{0, 1, 2, 3, 4}
+		tt := NewTester(func() {
+			GridView(items, self, func(i int, r ListRow) {
+				Box().Label(fmt.Sprint("cell ", i)).Style(style.Height(style.Fill), style.Width(style.Fill))
+			}).CellSize(560, 320).Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(8), style.Padding(16))
+		}, 1200, 760)
+		tt.Frame()
+		first := box(t, tt, "cell 0")
+		if absf(first.W-568) > 0.01 {
+			t.Fatalf("cell 0 width = %v, want 568", first.W)
+		}
+		for i := range items {
+			b := box(t, tt, fmt.Sprint("cell ", i))
+			if absf(b.W-first.W) > 0.01 {
+				t.Errorf("cell %d width = %v, want %v", i, b.W, first.W)
+			}
+		}
+		last := box(t, tt, "cell 4")
+		if absf(last.X-first.X) > 0.01 {
+			t.Errorf("cell 4 X = %v, want %v", last.X, first.X)
+		}
+		// Right to left, the lone cell in the last row aligns under column 0 on the right.
+		tt.SetDirection(RightToLeft)
+		firstRTL := box(t, tt, "cell 0")
+		lastRTL := box(t, tt, "cell 4")
+		if absf(lastRTL.W-firstRTL.W) > 0.01 || absf(lastRTL.X-firstRTL.X) > 0.01 {
+			t.Errorf("RTL: cell 4 = %v, cell 0 = %v", lastRTL, firstRTL)
+		}
+	})
+
+	t.Run("four columns, resize, spacing, and custom cell padding", func(t *testing.T) {
+		spacing := NewSignal[float32](4)
+		cellPad := NewSignal[float32](-1) // <0 leaves gridCellStyle's own padding
+		tt := NewTester(func() {
+			c := Current()
+			Effect(func() {
+				th := *LightTheme()
+				th.Spacing = spacing.Get()
+				c.SetTheme(&th)
+			})
+			GridView(ints(5), self, func(i int, r ListRow) {
+				r.Element().Style(style.Dynamic(func() style.Attr {
+					if p := cellPad.Get(); p >= 0 {
+						return style.Padding(p)
+					}
+					return style.Attr{}
+				}))
+				if i == 0 {
+					r.Element().Style(style.BorderWidth(2), style.BorderColor(style.RGB(0, 0, 0)))
+				}
+				Box().Label(fmt.Sprint("cell ", i)).Style(style.Height(style.Fill), style.Width(style.Fill))
+			}).CellSize(100, 60).Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(8), style.Padding(0))
+		}, 448, 300)
+
+		check := func(name string, cols int) {
+			t.Helper()
+			tt.Frame()
+			// Outer cell widths are identical for every item in full and partial rows;
+			// compare cells 1..4 (which share the same padding and border).
+			ref := box(t, tt, "cell 1")
+			for i := 2; i < 5; i++ {
+				b := box(t, tt, fmt.Sprint("cell ", i))
+				if absf(b.W-ref.W) > 0.01 {
+					t.Errorf("%s: cell %d width = %v, want %v (cols=%d)", name, i, b.W, ref.W, cols)
+				}
+			}
+			// Cell 0 has a 2 DIP border on each side, so its inner box is 4 DIP narrower
+			// without shifting any sibling's width.
+			c0 := box(t, tt, "cell 0")
+			if absf((c0.W+4)-ref.W) > 0.01 {
+				t.Errorf("%s: bordered cell 0 inner width = %v, want %v", name, c0.W, ref.W-4)
+			}
+		}
+
+		check("4 cols default", 4)
+		spacing.Set(8)
+		check("4 cols spacing 8", 4)
+		cellPad.Set(0)
+		check("4 cols custom padding 0", 4)
+		cellPad.Set(14)
+		check("4 cols custom padding 14", 4)
+		tt.Resize(332, 300) // 3 columns: rows 3 + 2
+		check("3 cols after resize", 3)
+		tt.Resize(224, 300) // 2 columns: rows 2 + 2 + 1
+		check("2 cols after resize", 2)
+	})
+}

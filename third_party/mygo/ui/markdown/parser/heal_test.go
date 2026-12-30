@@ -116,10 +116,9 @@ func TestHealingDollarMath(t *testing.T) {
 	}
 }
 
-// TestDollarMathDigits reads math whose first character is a digit
-// ($1+z$, $4$), as Pandoc does, while money ($5 and $10, $5-$10,
-// $5 and $x$) stays text, and a later formula keeps its dollars (#3225).
-func TestDollarMathDigits(t *testing.T) {
+// TestDollarMathBoundaries keeps prices and shell variables out of math
+// without taking the dollars of a later formula.
+func TestDollarMathBoundaries(t *testing.T) {
 	m := func(x string) string { return `<span class="math inline">` + x + `</span>` }
 	for _, c := range []struct {
 		src, want string
@@ -129,6 +128,21 @@ func TestDollarMathDigits(t *testing.T) {
 			want: "<p>Values: " + m("1+z") + ", " + m("1/2") + ", " + m(`2\ln 2`) + ", " + m("a&lt;0") + ", " + m("4") + ".</p>\n"},
 		{src: `Sum $0=\int_0^1 f(t)dt$ and **$8/e^2$**.`,
 			want: "<p>Sum " + m(`0=\int_0^1 f(t)dt`) + " and <strong>" + m("8/e^2") + "</strong>.</p>\n"},
+		{src: "$HOME/$USER", want: "<p>$HOME/$USER</p>\n"},
+		{src: "$HOME,$PATH and $x$", want: "<p>$HOME,$PATH and " + m("x") + "</p>\n"},
+		{src: "$HOME/$_dir", want: "<p>$HOME/$_dir</p>\n"},
+		{src: "$HOME/$__dir", want: "<p>$HOME/$__dir</p>\n"},
+		{src: "_$x$_", want: "<p><em>" + m("x") + "</em></p>\n"},
+		{src: "__$x$__", want: "<p><strong>" + m("x") + "</strong></p>\n"},
+		{src: "_where $x_i + y_i$_", want: "<p><em>where " + m("x_i + y_i") + "</em></p>\n"},
+		{src: "_$x$_, _$y$_", want: "<p><em>" + m("x") + "</em>, <em>" + m("y") + "</em></p>\n"},
+		{src: "公式$x$是", want: "<p>公式" + m("x") + "是</p>\n"},
+		{src: `$a\$b$`, want: "<p>" + m(`a\$b`) + "</p>\n"},
+		{src: "$HOME/$USER", want: "<p>$HOME/$USER</p>\n", streaming: true},
+		{src: "$HOME/$_dir", want: "<p>$HOME/$_dir</p>\n", streaming: true},
+		{src: "$HOME/$USER and *more", want: "<p>$HOME/$USER and <em>more</em></p>\n", streaming: true},
+		{src: "$HOME/$x$", want: "<p>$HOME/" + m("x") + "</p>\n", streaming: true},
+		{src: "$HOME,$PATH and $x_i", want: "<p>$HOME,$PATH and " + m("x_i") + "</p>\n", streaming: true},
 		{src: "costs $5 and $10", want: "<p>costs $5 and $10</p>\n"},
 		{src: "costs $5-$10 today", want: "<p>costs $5-$10 today</p>\n"},
 		{src: "costs $5 and $x$", want: "<p>costs $5 and " + m("x") + "</p>\n"},

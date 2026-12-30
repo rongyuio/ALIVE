@@ -1469,6 +1469,8 @@ func (t *Terminal) Feed(data []byte) { t.write(data) }
 // which moves to the top, as ActionClearScreen does and Kitty's
 // clear_terminal to_cursor: the prompt the shell shows stays, and the
 // shell, which moves its cursor from where it is, goes on drawing there. A
+// line that soft-wrapped stays whole, but where ConPTY's console clears all
+// but the cursor's row of it, which the shell then draws anew or not. A
 // full-screen program's screen, which this would break, is left alone, as
 // in Ghostty; it reports whether it cleared. A server calls it for a
 // window that shows its terminal (Options.OnClear).
@@ -1481,15 +1483,30 @@ func (t *Terminal) ClearScreen() bool {
 	t.clearSelectionLocked()
 	t.term.ScrollToBottom()
 	x, y := t.term.Cursor()
-	seq := "\x1b[3J"
-	if y > 0 {
-		// Delete the rows above the cursor's from the top, then put the
-		// cursor back on its line, now the first.
-		seq += "\x1b[H\x1b[" + strconv.Itoa(y) + "M\x1b[1;" + strconv.Itoa(x+1) + "H"
+	// The first row of the cursor's line, which may have soft-wrapped.
+	first := y
+	for first > 0 {
+		if _, wraps := t.term.Row(first - 1); !wraps {
+			break
+		}
+		first--
+	}
+	unfinished := t.term.Unfinished()
+	// CAN aborts any unfinished sequence without dispatching a partial OSC
+	// (title, notification, clipboard write) when \x1b[3J begins.
+	seq := "\x18\x1b[3J"
+	if first > 0 {
+		// Delete the rows above the line from the top.
+		seq += "\x1b[H\x1b[" + strconv.Itoa(first) + "M"
+	}
+	if first > 0 || len(unfinished) > 0 {
+		// Put the cursor back on its line, now at the top. A character cut
+		// off by this, which shows as U+FFFD, is overwritten by the whole.
+		seq += "\x1b[" + strconv.Itoa(y-first+1) + ";" + strconv.Itoa(x+1) + "H"
 	}
 	// Under the lock, so that no output comes between the cursor read and
-	// the rows deleted.
-	t.vtWrite([]byte(seq))
+	// the rows deleted. Output cut off in a sequence goes on after it.
+	t.vtWrite(append([]byte(seq), unfinished...))
 	proc := t.proc
 	t.mu.Unlock()
 	if proc != nil {

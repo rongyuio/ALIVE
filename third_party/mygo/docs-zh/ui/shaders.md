@@ -1,6 +1,6 @@
 # 着色器
 
-着色器在 GPU 上计算一个矩形中每个像素的颜色，依据是像素的位置、应用每帧传给它的值，以及它读取的图像：会动的噪声和渐变、逐像素打光的纹理、掠过窗口的涟漪。`ui/shader` 包编译以 Go 语法编写的着色器，并在绘制窗口的 GPU 渲染器（Metal、Direct3D 11、OpenGL 或 WebGL 2）上绘制它们；没有可用的 GPU 渲染器时在 CPU 上绘制，像素在舍入误差内相同。
+着色器在 GPU 上计算一个矩形中每个像素的颜色，依据是像素的位置、应用每帧传给它的值，以及它读取的图像：会动的噪声和渐变、逐像素打光的纹理、掠过窗口的涟漪。`ui/shader` 包编译以 Go 语法编写的着色器，并在绘制窗口的 GPU 渲染器（Metal、Direct3D 11、Vulkan、OpenGL 或 WebGL 2）上绘制它们；没有可用的 GPU 渲染器时在 CPU 上绘制，像素在舍入误差内相同。
 
 ```go
 import (
@@ -78,7 +78,7 @@ ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.
 
 每个四边形的绘制效果与用 `Draw` 单独绘制它的矩形相同：`pos` 从它的角开始，`rectSize()` 返回它的尺寸，`Options.Radius` 为它加圆角，选项中的 uniform 和图像对所有四边形都相同。在着色器中，`instanceData(i)` 返回四边形自有的第 `i` 个浮点数，取自 `Data[index*Stride:]`，`instanceIndex()` 返回它在 `Rects` 中的索引；用 `Draw` 绘制时两者都为 0。
 
-GPU 渲染器用一次实例化绘制来绘制它们（Metal、Direct3D 11、OpenGL 和 WebGL 2 都是如此），数据随每个四边形的实例传递；CPU 渲染器则逐个绘制，如同同样多次的 `Draw`，像素相同。一次调用最多绘制 `shader.MaxInstances` 个四边形（65,536），每个最多 `shader.MaxInstanceStride` 个浮点数（16）；超出时 `DrawInstances` 会 panic，`Data` 的长度不等于 `len(Rects)*Stride` 时，以及着色器读取背景（它只绘制一个矩形）时也一样。
+GPU 渲染器用一次实例化绘制来绘制它们（Metal、Direct3D 11、Vulkan、OpenGL 和 WebGL 2 都是如此），数据随每个四边形的实例传递；CPU 渲染器则逐个绘制，如同同样多次的 `Draw`，像素相同。一次调用最多绘制 `shader.MaxInstances` 个四边形（65,536），每个最多 `shader.MaxInstanceStride` 个浮点数（16）；超出时 `DrawInstances` 会 panic，`Data` 的长度不等于 `len(Rects)*Stride` 时，以及着色器读取背景（它只绘制一个矩形）时也一样。
 
 ## 元素上的效果
 

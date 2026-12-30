@@ -23,7 +23,9 @@ that the list follows. `key` returns a unique comparable key for each item,
 and `row` makes the content of a row once while it shows. When the items
 change, rows for keys that stay are kept; a row whose item changed under its
 key is made anew (as [`ui.For`](views.md#structure-that-changes) does). Keep
-fields of an item that change independently in signals of their own.
+fields of an item that change independently in signals of their own; rows
+holding inputs and check boxes are
+[editable rows](views.md#editable-rows).
 
 Each row receives a `ui.ListRow` with:
 

@@ -11,10 +11,16 @@ previous and next buttons choosing the current match, and Done.
 finding, query, match := ui.NewSignal(false), ui.NewSignal(""), ui.NewSignal(0)
 found := ui.NewMemoFunc(func() []int { return find(doc.Get(), query.Get()) }, nil)
 
-ui.Shortcut(ui.Cmd, ui.KeyF, func() { finding.Set(true) })
-ui.FindBar(finding, query, func() int { return len(found.Get()) }, match)
+bar := ui.FindBar(finding, query, func() int { return len(found.Get()) }, match)
+ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+	finding.Set(true)
+	bar.Focus()
+})
 ```
 
+Calling `bar.Focus()` beside `finding.Set(true)` brings the keyboard back
+to the find field with the query selected when the bar is already open,
+as browsers and editors do when Cmd+F is pressed again from the document.
 The app finds: the function counts the matches of the query, and the bar
 follows it, keeping the current match, from 0, below the count; the app
 shows the current match, following its signal.

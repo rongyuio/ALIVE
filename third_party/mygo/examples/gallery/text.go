@@ -48,16 +48,19 @@ func (g *gallery) text() {
 	card("Find", func() {
 		const text = "The quick brown fox jumps over the lazy dog. The dog sleeps; the fox runs on."
 		finding, query, at := ui.NewSignal(false), ui.NewSignal(""), ui.NewSignal(0)
-		ui.Shortcut(ui.Cmd, ui.KeyF, func() { finding.Set(true) })
 		ui.Show(func() bool { return !finding.Get() }, func() {
 			ui.Button("Find…").Style(s.AlignSelf(s.Start)).OnClick(func() { finding.Set(true) })
 		})
-		ui.FindBar(finding, query, func() int {
+		bar := ui.FindBar(finding, query, func() int {
 			if q := query.Get(); q != "" {
 				return strings.Count(strings.ToLower(text), strings.ToLower(q))
 			}
 			return 0
 		}, at)
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+			finding.Set(true)
+			bar.Focus()
+		})
 		ui.Text(text)
 	})
 	card("Typography", func() {

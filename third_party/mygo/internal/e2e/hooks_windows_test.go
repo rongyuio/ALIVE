@@ -335,6 +335,19 @@ func screenColor(w *mygo.Window, x, y float64) (r, g, b uint8, ok bool) {
 	return r, g, b, ok
 }
 
+// newScreenSampler makes a pixelReader of a window showing native UI that
+// reads from any thread: what the display composes between the window's
+// frames must be sampled without waiting for them, which changes what
+// composes.
+func newScreenSampler(w *mygo.Window) pixelReader {
+	var s *win.TestScreenSampler
+	mygo.RunOnMain(func() { s = win.TestNewScreenSampler(w.NativeHandle()) })
+	if s == nil {
+		return nil
+	}
+	return s.Read
+}
+
 // Only macOS has key-value observing.
 func observe(*mygo.Window) (func(), bool) { return nil, false }
 

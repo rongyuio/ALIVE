@@ -516,7 +516,9 @@ st.SetDiagnostics(buf.Version(), lsp.Diagnostics())
 ```
 
 - `OnCompletion` / `ShowCompletions` — filters and ranks completions as typing
-  continues; Enter or Tab inserts the selection.
+  continues; Enter or Tab inserts the selection. Set `Completion.Range` when an
+  item (such as an LSP `textEdit`) replaces a specific byte range, including
+  text after the caret.
 - `OnHover` / `ShowHover(start, end, text, build)` — triggers after
   `HoverDelay` (600 ms default) or Cmd+K Cmd+I (`NoPointerHover` disables
   pointer hover).

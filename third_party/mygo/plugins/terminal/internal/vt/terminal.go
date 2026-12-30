@@ -133,6 +133,7 @@ const (
 	optClipboardWrite      = 26
 	optClipboardRead       = 38
 	optScrollbackMaxBytes  = 27
+	optContinuationMax     = 31
 	optDesktopNotification = 29
 	optProgressReport      = 30
 	optModeDefault         = 33
@@ -191,8 +192,13 @@ func NewTerminal(cols, rows int, effects Effects) (*Terminal, error) {
 	// Images of the Kitty graphics protocol are refused until SetImageLimit
 	// takes them, so that programs fall back to something else.
 	t.SetImageLimit(0)
+	n := uintptr(maxUnfinished)
+	t.set(optContinuationMax, unsafe.Pointer(&n))
 	return t, nil
 }
+
+// maxUnfinished is the longest unfinished sequence Unfinished returns.
+const maxUnfinished = 4 << 10
 
 // set sets an option to a pointer to its value. The pointer is converted
 // in the call, so that the value stays put while the library reads it
@@ -235,6 +241,19 @@ func (t *Terminal) Write(p []byte) {
 		// it is for that read alone.
 		t.silent = false
 	}
+}
+
+// Unfinished returns what Write last took of an escape sequence, or of a
+// character, whose rest is still to come: nothing between two of them, or
+// when it is longer than maxUnfinished. What is written of one's own there
+// cuts it off, so write it again after.
+func (t *Terminal) Unfinished() []byte {
+	b := make([]byte, maxUnfinished)
+	var n uintptr
+	if !ok(call(fnTerminalContinuationBuf, t.h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&n)))) || n == 0 {
+		return nil
+	}
+	return b[:n]
 }
 
 // Resize sets the size of the screen in cells, and of a cell in pixels.

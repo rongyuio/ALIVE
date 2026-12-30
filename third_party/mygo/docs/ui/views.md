@@ -425,6 +425,104 @@ remake for a new key; only a key that goes to a new pointer printing as
 the last three times in a row, as a memo's copy does on each update, is
 reported as one that prints the same.
 
+### Editable rows
+
+Inputs and check boxes in rows — a spreadsheet's cells, a list of
+settings — bind the row's own signals, the way the to-do's `Done` above
+does, taken further: every part the user edits is a `*ui.Signal` of the
+row. A row whose item changed under its key is made anew (a `For`'s
+rows, a `List`'s and a `Table`'s), which would drop an input's focus,
+caret and selection as the model changed; a row whose edits write its
+signals never changes under its key at all. Keep the rows in a slice of
+pointers, and make each row with `ui.NewSignal` in model or setup code —
+where rows are created or added, never inside a binding, where
+`ui.NewSignal` makes a new one each time the binding runs:
+
+```go
+type Row struct {
+	ID   int
+	Name *ui.Signal[string]
+	Done *ui.Signal[bool]
+}
+
+func newRow(id int, name string, done bool) *Row {
+	return &Row{ID: id, Name: ui.NewSignal(name), Done: ui.NewSignal(done)}
+}
+
+rows := ui.NewSignalFunc([]*Row{
+	newRow(1, "Alpha", false),
+	newRow(2, "Beta", true),
+}, nil)
+```
+
+Keeping `*Row` pointers gives each row stable identity under `ui.For`,
+`ui.List` and `ui.Table`: `append` growing the slice or rows reordering
+moves only the pointers, never the rows or their signals, and `ui.NewSignal`
+gives each cell equality checking so unchanged cells do not wake. What a
+cell edits is bound at the row itself, wherever the list takes it:
+
+```go
+cols := []ui.TableColumn{{Title: "Name"}, {Title: "Done", Width: 90}}
+
+ui.Table(rows, func(r *Row) int { return r.ID }, cols, func(r *Row, col int) {
+	switch col {
+	case 0:
+		ui.TextInput(r.Name).Label(fmt.Sprintf("Name %d", r.ID))
+	case 1:
+		ui.Checkbox(r.Done, fmt.Sprintf("Done %d", r.ID))
+	}
+})
+```
+
+Typing or clicking writes the row's signal alone; the slice the table
+follows changes only as rows come, go and move, so each row keeps what
+its input holds, by its key. A `ui.For` row binds the same `r.Name`.
+
+Data that replaces the rows from outside — a JSON editor's reply, undo,
+a sync — is written the same way, in a handler: match the fresh entries
+to the rows by key, take the values through the surviving rows' signals,
+and make or drop rows as their keys come and go:
+
+```go
+type rowData struct {
+	ID   int
+	Name string
+	Done bool
+}
+
+func takeRows(rows *ui.Signal[[]*Row], fresh []rowData) {
+	old := rows.Peek()
+	byID := make(map[int]*Row, len(old))
+	for _, r := range old {
+		byID[r.ID] = r
+	}
+	out := make([]*Row, len(fresh))
+	for i, d := range fresh {
+		if r, ok := byID[d.ID]; ok {
+			r.Name.Set(d.Name) // unchanged rows do not wake; edited rows keep focus and caret
+			r.Done.Set(d.Done)
+			out[i] = r
+		} else {
+			out[i] = newRow(d.ID, d.Name, d.Done)
+		}
+	}
+	if !slices.Equal(old, out) {
+		rows.Set(out)
+	}
+}
+```
+
+A row whose key stays keeps its signals, and with them its input's focus
+and caret: the cell shows the fresh value, and typing goes on from where
+the caret was. When the keys and their order did not change, `slices.Equal`
+skips setting the slice: only the signals whose values changed wake what
+shows them. `ui.Reconcile` is for plain records (see
+[stores](data.md#reconciling-fresh-data)): it would write each fresh row
+over the one whose key stayed, copying its fresh signals over the ones
+the view binds, which would stop following. Rows that show plain records
+rather than edit them belong in a [store](data.md#stores), with
+`ui.ForStore` and `ui.Reconcile`.
+
 ### Moving an element
 
 `ReparentTo` moves an element, with what is inside it, to the end of

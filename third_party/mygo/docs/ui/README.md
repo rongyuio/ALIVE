@@ -4,7 +4,7 @@ A window can show a user interface that MyGo draws itself instead of a web
 page. You write it in Go with package `ui`: there is no HTML, no JavaScript
 and no frontend build, and the window starts no webview, so it opens at
 once and uses little memory. MyGo draws it on the GPU, with Metal on macOS,
-Direct3D 11 on Windows and OpenGL on Linux.
+Direct3D 11 on Windows and Vulkan on Linux.
 
 ```go
 package main

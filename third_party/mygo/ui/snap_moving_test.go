@@ -15,13 +15,18 @@ import (
 // that renderer snaps them (raster.Renderer.Snap).
 func TestCPUWindowSnapsMovingText(t *testing.T) {
 	draw := func(x float32) []byte {
+		// Moving: it comes from elsewhere in the last frame. At rest it
+		// lies on whole pixels (TestRestingMovedTextIsAsLaidOut).
+		at := NewSignal(x - 3)
 		tt := NewTester(func() {
-			Column().Style(style.X(x), style.Opacity(0.5)).Children(func() {
+			Column().Style(style.X(at), style.Opacity(0.5)).Children(func() {
 				Text("moving text, a pixel at a time")
 				Text("and its second line")
 			})
 		}, 300, 80)
 		tt.SetScale(2)
+		tt.Frame()
+		at.Set(x)
 		tt.Frame()
 		r := raster.Renderer{Snap: true}
 		r.Render(tt.scene())

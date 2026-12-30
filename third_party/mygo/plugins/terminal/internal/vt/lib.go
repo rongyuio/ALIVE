@@ -27,6 +27,7 @@ var lib struct {
 var (
 	fnTerminalNew, fnTerminalFree, fnTerminalReset, fnTerminalResize, fnTerminalSet, fnTerminalGet,
 	fnTerminalVTWrite, fnTerminalCompress, fnTerminalCompressionActivity uintptr
+	fnTerminalContinuationBuf uintptr
 
 	fnRenderStateNew, fnRenderStateFree, fnRenderStateBeginUpdate, fnRenderStateEndUpdate, fnRenderStateClean,
 	fnRenderStateGet, fnRowIteratorNew, fnRowIteratorFree, fnRowIteratorNext, fnRowGet,
@@ -77,6 +78,7 @@ var symbols = []struct {
 	{"ghostty_terminal_set", &fnTerminalSet},
 	{"ghostty_terminal_get", &fnTerminalGet},
 	{"ghostty_terminal_vt_write", &fnTerminalVTWrite},
+	{"ghostty_terminal_continuation_buf", &fnTerminalContinuationBuf},
 	{"ghostty_terminal_compress", &fnTerminalCompress},
 	{"ghostty_terminal_compression_activity", &fnTerminalCompressionActivity},
 	{"ghostty_terminal_scroll_viewport", &fnTerminalScrollViewport},
@@ -327,6 +329,7 @@ var enums = []struct {
 	{"GhosttyMouseButton", "FIVE", WheelDown},
 	{"GhosttyRenderStateCursorVisualStyle", "BLOCK_HOLLOW", int64(CursorBlockHollow)},
 	{"GhosttyRenderStateDirty", "FULL", int64(Full)},
+	{"GhosttyTerminalOption", "CONTINUATION_MAX_BYTES", optContinuationMax},
 	{"GhosttyTerminalData", "KITTY_GRAPHICS", dataKittyGraphics},
 	{"GhosttyTerminalData", "COLOR_FOREGROUND", dataColorFg},
 	{"GhosttyTerminalData", "COLOR_FOREGROUND_DEFAULT", dataColorFgDefault},

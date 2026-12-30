@@ -2,7 +2,7 @@
 
 An app of native UI also runs in a browser, compiled to WebAssembly: its
 windows show on canvases of a page, drawn with WebGL 2 by the same
-renderer as on Linux, with the same shaders. Nothing changes in the app:
+renderer as on Android, with the same shaders. Nothing changes in the app:
 
 ```go
 func main() {

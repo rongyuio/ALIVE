@@ -5,7 +5,7 @@ from its position, values the app passes it each frame and images it
 reads: noise and gradients that move, a texture lit pixel by pixel, a
 ripple across the window. Package `ui/shader` compiles shaders written in
 Go's syntax, and draws them on whichever GPU renderer draws the window
-(Metal, Direct3D 11, OpenGL or WebGL 2), and on the CPU where none can,
+(Metal, Direct3D 11, Vulkan, OpenGL or WebGL 2), and on the CPU where none can,
 the same pixels within rounding.
 
 ```go
@@ -103,7 +103,7 @@ the options' uniforms and images are the same for all. In the shader,
 are 0 for `Draw`.
 
 The GPU renderers draw them with one instanced draw (Metal, Direct3D 11,
-OpenGL and WebGL 2 alike), the data traveling in each quad's instance;
+Vulkan, OpenGL and WebGL 2 alike), the data traveling in each quad's instance;
 the CPU renderer draws them one by one, as that many `Draw`s would,
 the same pixels. A call draws at most `shader.MaxInstances` quads (65,536) of at
 most `shader.MaxInstanceStride` floats each (16), and `DrawInstances`

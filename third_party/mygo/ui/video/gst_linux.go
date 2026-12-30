@@ -955,7 +955,12 @@ func (e *gstEngine) handle(msg uintptr, kind uint32) {
 		if debug != 0 {
 			gFree(debug)
 		}
-		e.state, e.err = ui.VideoFailed, errors.New("video: "+text)
+		if e.state != ui.VideoFailed {
+			// The first error says why: those of the elements before the
+			// one that failed, which stop as it does, come after it, and
+			// say "Internal data stream error." alone.
+			e.state, e.err = ui.VideoFailed, errors.New("video: "+text)
+		}
 		e.seeking, e.changing = false, false
 	case gstMessageBuffering:
 		var percent int32

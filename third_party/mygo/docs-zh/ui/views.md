@@ -270,6 +270,77 @@ ui.DynamicOn(page.Get, func(p Page) {
 
 它的函数像视图主体一样运行：在开发构建中，它用 `Get` 读取的信号会被报告为未跟踪的读取，因为这种读取永远不会重新创建元素。用 `Peek` 读取它，或者绑定它。
 
+### 可编辑的行
+
+行中的输入和复选框——电子表格的单元格、设置列表——绑定行自己的信号，就像上面待办事项的 `Done` 那样，再进一步：用户编辑的每个部分都是该行的一个 `*ui.Signal`。条目在键下变化了的行会重新创建（`For`、`List` 和 `Table` 的行都是如此），这会在模型变化时丢掉输入的焦点、光标和选区；而编辑只写入自己信号的行，在它的键下根本不会变化。把行放在指针切片中，在模型或初始化代码里用 `ui.NewSignal` 创建每一行及其信号——在创建或添加行的地方，绝不在绑定里，`ui.NewSignal` 在绑定里每次运行都会创建一个新的：
+
+```go
+type Row struct {
+	ID   int
+	Name *ui.Signal[string]
+	Done *ui.Signal[bool]
+}
+
+func newRow(id int, name string, done bool) *Row {
+	return &Row{ID: id, Name: ui.NewSignal(name), Done: ui.NewSignal(done)}
+}
+
+rows := ui.NewSignalFunc([]*Row{
+	newRow(1, "Alpha", false),
+	newRow(2, "Beta", true),
+}, nil)
+```
+
+用 `*Row` 指针保存能让每一行在 `ui.For`、`ui.List` 和 `ui.Table` 下保有稳定的身份：`append` 扩大切片或行重新排序移动的只是指针，绝不是行或其中的信号，且 `ui.NewSignal` 自带相等比较，值未变的单元格不会被唤醒。单元格编辑的内容绑定在行本身，无论列表把它移到哪里：
+
+```go
+cols := []ui.TableColumn{{Title: "Name"}, {Title: "Done", Width: 90}}
+
+ui.Table(rows, func(r *Row) int { return r.ID }, cols, func(r *Row, col int) {
+	switch col {
+	case 0:
+		ui.TextInput(r.Name).Label(fmt.Sprintf("Name %d", r.ID))
+	case 1:
+		ui.Checkbox(r.Done, fmt.Sprintf("Done %d", r.ID))
+	}
+})
+```
+
+输入或点击只写入该行的信号；表格跟随的切片只在行到来、离开和移动时变化，因此每行都按它的键保有其输入中的内容。`ui.For` 的行绑定同样的 `r.Name`。
+
+从外部替换行的数据——JSON 编辑器的回复、撤销、同步——也以同样的方式在处理器中写入：按键把新条目匹配到行上，通过保留下来的行的信号取得新值，并随键的来去创建或丢弃行：
+
+```go
+type rowData struct {
+	ID   int
+	Name string
+	Done bool
+}
+
+func takeRows(rows *ui.Signal[[]*Row], fresh []rowData) {
+	old := rows.Peek()
+	byID := make(map[int]*Row, len(old))
+	for _, r := range old {
+		byID[r.ID] = r
+	}
+	out := make([]*Row, len(fresh))
+	for i, d := range fresh {
+		if r, ok := byID[d.ID]; ok {
+			r.Name.Set(d.Name) // unchanged rows do not wake; edited rows keep focus and caret
+			r.Done.Set(d.Done)
+			out[i] = r
+		} else {
+			out[i] = newRow(d.ID, d.Name, d.Done)
+		}
+	}
+	if !slices.Equal(old, out) {
+		rows.Set(out)
+	}
+}
+```
+
+键保留下来的行保有它的信号，也随之保有输入的焦点和光标：单元格显示新的值，输入从光标所在的位置继续。当键和它们的顺序没有变化时，`slices.Equal` 会跳过设置切片：只有值真正变化的信号才会唤醒显示它们的视图。`ui.Reconcile` 用于普通的记录（见 [store](data.md#协调新数据)）：把新行写在键保留下来的行上，会把新行的信号复制到视图绑定的信号之上，让它们不再被跟随。显示普通记录而非编辑它们的行应该放在 [store](data.md#store) 里，配以 `ui.ForStore` 和 `ui.Reconcile`。
+
 ## 事件和处理器
 
 处理器执行用户所做的操作：`OnClick`、`OnKey`、`OnHover`、`OnFocus`、文本输入的 `OnSubmit`，以及用于窗口内任意位置按键的 `ui.Shortcut`：

@@ -17,6 +17,41 @@ type Todo struct {
 	Done  *ui.Signal[bool]
 }
 
+type EditableRow struct {
+	ID   int
+	Name *ui.Signal[string]
+	Done *ui.Signal[bool]
+}
+
+func newEditableRow(id int, name string, done bool) *EditableRow {
+	return &EditableRow{ID: id, Name: ui.NewSignal(name), Done: ui.NewSignal(done)}
+}
+
+func takeEditableRows(rows *ui.Signal[[]*EditableRow], fresh []struct {
+	ID   int
+	Name string
+	Done bool
+}) {
+	old := rows.Peek()
+	byID := make(map[int]*EditableRow, len(old))
+	for _, r := range old {
+		byID[r.ID] = r
+	}
+	out := make([]*EditableRow, len(fresh))
+	for i, d := range fresh {
+		if r, ok := byID[d.ID]; ok {
+			r.Name.Set(d.Name)
+			r.Done.Set(d.Done)
+			out[i] = r
+		} else {
+			out[i] = newEditableRow(d.ID, d.Name, d.Done)
+		}
+	}
+	if !slices.Equal(old, out) {
+		rows.Set(out)
+	}
+}
+
 type app struct {
 	todos  *ui.Signal[[]*Todo]
 	filter *ui.Signal[string]
@@ -95,6 +130,26 @@ func (a *app) view() {
 			default:
 				ui.Text("Filtered")
 			}
+		})
+		rows := ui.NewSignalFunc([]*EditableRow{
+			newEditableRow(1, "Alpha", false),
+			newEditableRow(2, "Beta", true),
+		}, nil)
+		cols := []ui.TableColumn{{Title: "Name"}, {Title: "Done", Width: 90}}
+		ui.Table(rows, func(r *EditableRow) int { return r.ID }, cols, func(r *EditableRow, col int) {
+			switch col {
+			case 0:
+				ui.TextInput(r.Name).Label(fmt.Sprintf("Name %d", r.ID))
+			case 1:
+				ui.Checkbox(r.Done, fmt.Sprintf("Done %d", r.ID))
+			}
+		})
+		ui.Button("Sync").OnClick(func() {
+			takeEditableRows(rows, []struct {
+				ID   int
+				Name string
+				Done bool
+			}{{ID: 1, Name: "Updated", Done: true}})
 		})
 	})
 }

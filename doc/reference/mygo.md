@@ -1,6 +1,6 @@
 # 本地这份 MyGo 与上游的差
 
-`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.15` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
+`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.19` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
 
 差了几个文件、分别是哪些，不写在这里：跑 `make fork-diff` 现算（它按 `go.mod` 钉住的版本去模块缓存里跟 `third_party/mygo` 比）。手抄的数字没有一次活到下一次补丁。
 
@@ -83,6 +83,20 @@ v1.0.0-beta.18 的上游仍然没有这条（`popoverBase` 开窗仍只看 `open
 本地把普通取图队列改成先进先出，预取单独排队，最多占 `preloadWorkers` 个 worker；已经离开视口的请求在轮到时直接丢弃，不再等固定宽限期。回归测试是 `ui/netimage/netimage_test.go` 的 `TestImageListFirstAskedFirst` 和 `TestFirstAskedFirst`。
 
 升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.18 的上游仍是后进先出，保留。
+
+## 上游 v1.0.0-beta.18 → v1.0.0-beta.19 的变化
+
+这一版对本仓库用到的面：
+
+- **Windows 一律走 `IDXGISwapChain1::Present1`**（#4880）：`internal/gpu/d3d11` 去掉 `scPresent`，`presentCall` 连整帧也走 `Present1`（空的 `fullPresentParams`），交换链不再在 Present / Present1 之间来回切（GamePP、RTSS 这类同时钩两个会打架）。B 组只读后备缓冲、`r.sink == nil` 那条不受影响。
+- **隐藏窗口回收 GPU 渲染器**（#4914，#4132）：`ui/window.go` 的 `windowHost` 加 `hidden` / `hiddenRelease`，窗口隐藏满 `hiddenIdle`（30s）后放掉渲染器与共用的 D3D11/Vulkan 设备，显示时于 `makeGPU` 重造一个。B 组的 sink 在每次 `makeGPU` 里重新接上，隐藏期间无帧可读、放出渲染器不影响录制。
+- **`ui.FindBar` 返回 `*FindBarElement`、`ui.TimeInput` 返回 `*TimeInputElement`**（Breaking，#4872、#4878）：ALIVE 没用这两个面，编译不受影响。
+- **`Updater.JudgeStart`**（#4882）：`App.Run` 前校验启动、回滚坏更新。ALIVE 的 `mygo.json` 有 `updates`，但没接这个钩子，行为不变。
+- **Windows 无障碍与输入**：DirectWrite `usesIntegerPPEM` / `cellShifts` 并发安全（#4887）；UIA 暴露表格单元与名字（#4870）、角色词按语言本地化（#4890）、校验键盘焦点（#4920）；任务对话框不可用时 fail closed（#4902）；透明窗口里嵌入的 webview 随尺寸增长（#4911）；DirectManipulation 改由 `WM_TIMER` 驱动（#4889）。
+- **布局/渲染修错**：`GridView` 部分行的格子列宽相等（#4893）；`revealRect` 穿过虚拟容器到外层滚动视图，聚焦的 `List` 行滚进视野（#4918）；摆位移动跨像素时对齐整像素（#4840）。墙与列表受益。
+- 其余是终端、编辑器 LSP、markdown 数学、macOS/iOS Video 等本仓库不用的面。
+
+升级后 `make check` 全绿（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.19 build`）。
 
 ## 上游 v1.0.0-beta.16 → v1.0.0-beta.18 的变化
 
@@ -195,6 +209,16 @@ B 的 `r.sink == nil` 仍在（`internal/gpu/d3d11/d3d11.go` 上游未改）；C
 E、G、H、I 上游仍未做，保留。`go mod tidy` 更新了 go.sum（4 行）；`go tool mygo migrate-ui`
 报 “nothing to migrate”；`make skills-check` 通过（技能文件与 beta.18 的 CLI 逐字节一致）。
 `make check` 全绿（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.18 build`）。
+
+v1.0.0-beta.18 → beta.19 那次三路合并两处重叠文件：`internal/gpu/d3d11/d3d11.go` 与 `ui/window.go`，
+都无冲突自动合上（`git merge-file` 退出码 0），合并后逐处核：B 的 sink 字段、`r.sink == nil`、
+`makeGPU` 里的 sink 接线都在，上游新改的 Present1 与 hidden 回收也在。其余 171 个上游改动文件
+直接取 beta.19，10 个新增照拷，无删除、无重命名；本地新增的 20 个文件与 5 个未与上游重叠的补丁
+文件（`ui/netimage/netimage.go`、`netimage_test.go`、`overlay.go`、`transition.go`、`ui/video.go`）
+原样保留。逐组核：A 不动；B 保留（Present1 与隐藏回收都不影响后备缓冲回读）；C 上游没有
+`plugins/video`；E、G、H、I 上游仍未做，保留。`go mod tidy` 未改 go.sum；`go tool mygo migrate-ui`
+报 “nothing to migrate”；`make skills-check` 通过（技能文件与 beta.19 的 CLI 逐字节一致，`install-skills`
+无改动）。`make check` 全绿（build / vet / lint / test / 打包）。
 
 ## 核对
 

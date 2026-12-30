@@ -836,7 +836,9 @@ func (st *State) Diagnostics() []Diagnostic { return slices.Clone(st.ed.diags) }
 
 // ShowCompletions shows completions of the word before the caret, which
 // starts at offset start (the request's Offset less its Prefix), or -1
-// for the word there now. Typing filters them; an empty list closes them.
+// for the word there now. An item with Range set replaces that byte
+// range instead of the word up to the caret, and may extend past it.
+// Typing filters them; an empty list closes them.
 func (st *State) ShowCompletions(start int, items []Completion) {
 	st.ensure()
 	st.ed.sync()

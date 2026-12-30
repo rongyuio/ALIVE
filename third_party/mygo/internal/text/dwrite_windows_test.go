@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 	"unsafe"
 
@@ -559,5 +560,69 @@ func TestDWriteSimulatedBoldOverlap(t *testing.T) {
 	s.mu.Unlock()
 	if remaining != 0 {
 		t.Errorf("forgetFonts left %d entries in e.plain", remaining)
+	}
+}
+
+// A Font one system shaped draws in any other, each behind its own lock,
+// unhinted as a transform scales it: what the draw path caches in the Font
+// lazily crosses the systems without racing (#4856).
+func TestFontDrawsInManySystemsConcurrently(t *testing.T) {
+	laid := New()
+	l := laid.Layout(Params{Text: "iii", Style: Style{Family: "system-ui", Size: 16}})
+	if len(l.Lines) == 0 || len(l.Lines[0].Glyphs) == 0 {
+		t.Fatal("no glyphs laid out")
+	}
+	g := l.Lines[0].Glyphs[0]
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 128 {
+				g.Font.usesIntegerPPEM()
+			}
+		})
+	}
+	for range 4 {
+		d := New()
+		wg.Go(func() {
+			for i := range 128 {
+				// A new scale and pen a call, so each misses the system's
+				// glyph cache and rasterizes the font anew.
+				x := float32(i%8) / 8
+				if gi := d.Glyph(g.Font, g.ID, 1.5+float32(i)/256, x, 0, true, false); !gi.OK {
+					t.Error("a glyph drawn in another system rasterized to nothing")
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// A cell font's shifts grow a glyph at a time as shaping meets symbols,
+// while any system draws the font: the map is replaced whole, never
+// written (#4856).
+func TestCellShiftsGrowWhileDrawn(t *testing.T) {
+	c := &cellShifts{}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range 256 {
+			c.add(uint32(i), float32(i))
+		}
+	})
+	for range 4 {
+		wg.Go(func() {
+			for i := range 256 {
+				c.shift(uint32(i * 7 % 300))
+			}
+		})
+	}
+	wg.Wait()
+	for i := range 256 {
+		if !c.has(uint32(i)) || c.shift(uint32(i)) != float32(i) {
+			t.Fatalf("glyph %d's shift was lost", i)
+		}
+	}
+	if c.has(1 << 20) {
+		t.Error("a glyph never shaped has a shift")
 	}
 }

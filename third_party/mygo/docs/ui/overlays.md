@@ -146,7 +146,9 @@ methods of its elements:
   press go on to what is under it: a popover closes so.
 - `OverlayShortcut(mods, key, fn)` takes a key wherever the focus is,
   the overlay on top first and before the window's shortcuts: Escape
-  closes the topmost overlay so. An inert overlay, which ignores input
+  closes the topmost overlay so. The element with the focus takes its own
+  keys first: Enter on a dialog's Cancel button clicks it, though Enter
+  confirms elsewhere in the dialog. An inert overlay, which ignores input
   and is hidden from screen readers (`IgnoreInput` and `AccessHidden`), as
   a popover still drawn as it closes, takes none: the key goes to the one
   under it. A tooltip, which ignores input alone, still closes on Escape.

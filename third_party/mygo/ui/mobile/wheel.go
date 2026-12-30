@@ -16,7 +16,8 @@ const wheelRow = 36
 
 // Wheel shows a wheel of items a finger spins to choose one, as
 // UIPickerView, choosing value's item, with a tick of the haptics as the
-// choice changes.
+// choice changes. A mouse's wheel steps it an item a notch, and a touchpad
+// spins it, until its first item or its last: what is around it scrolls on.
 //
 //	mobile.Wheel(app.size, []string{"S", "M", "L", "XL"})
 func Wheel(value *ui.Signal[int], items []string) ui.Element {
@@ -59,6 +60,52 @@ func Wheel(value *ui.Signal[int], items []string) ui.Element {
 		return true
 	})
 	d := newDrag(c, style.Vertical)
+	// turned is how far a touchpad spun past the choice, in items, and spun
+	// says that the last scroll of its fingers was the wheel's, as is then
+	// the momentum after it: that of a page scrolled under the pointer
+	// chooses nothing.
+	turned, spun := float32(0), false
+	box.OnHover(func(over bool) {
+		if !over {
+			turned, spun = 0, false
+		}
+	})
+	box.OnScroll(func(ev ui.ScrollEvent) bool {
+		switch {
+		case d.dragging.Peek():
+			turned, spun = 0, false
+			return true // the pointer holds it
+		case ev.Phase == ui.ScrollBegan || ev.Phase == ui.ScrollCanceled:
+			turned, spun = 0, false
+		}
+		if ev.DY == 0 || abs(ev.DX) > abs(ev.DY) || ev.Mods != 0 || ev.Momentum && !spun {
+			return false
+		}
+		at := ui.Untrack(cur)
+		if ev.DY < 0 && at == 0 || ev.DY > 0 && at == n-1 {
+			turned, spun = 0, false
+			return false
+		}
+		if !ev.Precise {
+			turned, spun = 0, false
+			if ev.DY > 0 {
+				set(at + 1)
+			} else {
+				set(at - 1)
+			}
+			return true
+		}
+		spun = true
+		turned += ev.DY / wheelRow
+		items := int(turned)
+		turned -= float32(items)
+		next := max(0, min(at+items, n-1))
+		if next == 0 && turned < 0 || next == n-1 && turned > 0 {
+			turned = 0
+		}
+		set(next)
+		return true
+	})
 	box.Children(func() {
 		// The band of the choice.
 		ui.Box().Style(style.Position(style.Absolute), style.Left(4), style.Right(4), style.Top(wheelRow*2), style.Height(wheelRow),

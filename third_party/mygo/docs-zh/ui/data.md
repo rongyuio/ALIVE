@@ -249,7 +249,7 @@ func (t Toast) Equal(o Toast) bool {
 st.Update(func(m *Model) { ui.Reconcile(&m.Todos, fresh, todoID) })
 ```
 
-指针条目仍是原来的指针，新值复制进去，这样以指针本身为键的 `ForStore` 也能保留它的行。`ui.ReconcileByIndex` 改为按位置匹配条目，就像 `reconcile(value, null)`：用于形状固定、原地变化的数据，如仪表盘的数据。
+指针条目仍是原来的指针，新值复制进去，这样以指针本身为键的 `ForStore` 也能保留它的行。持有信号的行（如可编辑的行）不是可以协调的条目：改为通过保留下来的行的信号取得新值（见[视图](views.md#可编辑的行)），否则协调会把每个新行的信号复制到视图绑定的信号之上。`ui.ReconcileByIndex` 改为按位置匹配条目，就像 `reconcile(value, null)`：用于形状固定、原地变化的数据，如仪表盘的数据。
 
 ### 出错的读取和写入
 

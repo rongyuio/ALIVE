@@ -3,7 +3,10 @@
 package windows
 
 import (
+	"runtime"
+	"syscall"
 	"testing"
+	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -78,4 +81,100 @@ func TestDMTracker(t *testing.T) {
 	content(0, 1, 9, want{dmIdle, none, 0, 0, 1}) // scale 0
 	status(dmReady, dmInertia, true, false)
 	content(1, 0, 1, want{dmScroll, began, 0, 1, 1})
+}
+
+// TestDMViewportTimer runs the timer that updates a viewport's content
+// through the lifetime of a touchpad's gesture: a contact arms it, ticks
+// that come while it runs re-arm it not, the gesture's inertia keeps it,
+// and its end, or the window's destruction, stops it, so that a window
+// that settled arms no timer. WM_TIMER drives the updates on the main
+// thread: a goroutine's ticker stalled there after Modern Standby, its
+// updates bunched at the gesture's end (#4386).
+func TestDMViewportTimer(t *testing.T) {
+	runtime.LockOSThread() // the timer runs on the thread that owns its window
+	defer runtime.UnlockOSThread()
+	registerClasses()
+	registerSurfaceClass()
+	hwnd := createWindow(0, windowClass, "test", wsOverlappedWindow|wsClipChildren, 0, 0, 300, 200, 0)
+	if hwnd == 0 {
+		t.Fatal("createWindow failed")
+	}
+	defer procDestroyWindow.Call(hwnd)
+	w := &window{b: &Backend{}, h: &recordingWindowHandler{}, hwnd: hwnd}
+	s := &surface{w: w, hwnd: createWindow(0, surfaceClass, "", wsChild|wsVisible|wsClipSiblings, 0, 0, 0, 0, hwnd)}
+	if s.hwnd == 0 {
+		t.Fatal("createWindow of the surface failed")
+	}
+	defer procDestroyWindow.Call(s.hwnd)
+
+	// The update manager, which counts the updates WM_TIMER drives; its
+	// Release lets close let go of it.
+	var updates int
+	var vtbl [dmUpdate + 1]uintptr
+	vtbl[2] = syscall.NewCallback(func(this uintptr) uintptr { return sOK })
+	vtbl[dmUpdate] = syscall.NewCallback(func(this, wait uintptr) uintptr {
+		updates++
+		return sOK
+	})
+	update := &vtbl[0]
+	var pinner runtime.Pinner
+	pinner.Pin(&vtbl[0])
+	pinner.Pin(&update)
+	defer pinner.Unpin()
+	d := &dmViewport{s: s, update: uintptr(unsafe.Pointer(&update)), tracker: newDMTracker()}
+	s.dm = d
+	armed := func() bool {
+		// KillTimer takes the timer and tells whether one was armed.
+		r, _, _ := procKillTimer.Call(s.hwnd, timerDManip)
+		return r != 0
+	}
+
+	// A viewport that is idle arms no timer.
+	d.tick()
+	if armed() {
+		t.Fatal("tick armed a timer while the viewport was idle")
+	}
+
+	// A contact arms it, and ticks that come while it runs re-arm it not.
+	d.interacting = true
+	d.tick()
+	if !armed() {
+		t.Fatal("tick armed no timer while a contact was on the touchpad")
+	}
+	d.tick()
+	if armed() {
+		t.Fatal("tick re-armed a timer that was already armed")
+	}
+
+	d.interacting = false
+	d.tick()
+	if d.ticking || armed() {
+		t.Error("the timer stayed armed after the contact left")
+	}
+
+	d.statusChanged(dmRunning, dmReady)
+	d.statusChanged(dmInertia, dmRunning)
+	if !d.ticking {
+		t.Error("the timer stopped during inertia")
+	}
+	d.statusChanged(dmReady, dmInertia)
+	if armed() {
+		t.Error("the timer stayed armed after the gesture and its inertia ended")
+	}
+
+	d.statusChanged(dmRunning, dmReady)
+	if res, handled := s.message(s.hwnd, wmTimer, timerDManip, 0); !handled || res != 0 {
+		t.Fatalf("WM_TIMER = (%d, %v), want (0, true)", res, handled)
+	}
+	if updates != 1 {
+		t.Errorf("WM_TIMER ran %d updates, want 1", updates)
+	}
+	if _, handled := s.message(s.hwnd, wmTimer, timerDManip, 0); !handled || updates != 2 {
+		t.Fatalf("a second WM_TIMER ran %d updates, want 2", updates)
+	}
+
+	d.close()
+	if armed() {
+		t.Error("the timer stayed armed after the window was destroyed")
+	}
 }

@@ -441,6 +441,15 @@ func TestTableRowHeaders(t *testing.T) {
 	accessNode(t, tree, RoleText, "file 1")
 }
 
+func TestTableCellsNamedByContent(t *testing.T) {
+	tt := NewTester(func() {
+		Table(ints(1), self, []TableColumn{{Title: "Title"}}, func(row, column int) {
+			Text("A note")
+		})
+	}, 400, 300)
+	accessNode(t, tt.accessTree(), RoleCell, "A note")
+}
+
 // TestRuleToldItsOrientationByAccess: a rule taller than wide that the app
 // tells runs across, with Access, runs across only, as the e2e test reads
 // it over AT-SPI: what it is told comes before what its box suggests.

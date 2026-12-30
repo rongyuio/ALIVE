@@ -102,6 +102,42 @@ func TestRenderDrawConcurrently(t *testing.T) {
 	}
 }
 
+// Text ShapeText lays out in the shared text system, which RenderDraw's
+// own systems draw apart, several at once, unhinted as a transform scales
+// them: the fonts its layouts share race nothing (#4856). A size no other
+// test draws keeps the fonts theirs alone.
+func TestRenderDrawDrawsShapeTextConcurrently(t *testing.T) {
+	fixed := ShapeText("Shared 12 – 4 Apart", style.Of(style.FontSize(16.5)), 0)
+	draw := func(p *Painter, r Rect) {
+		p.Transform(Matrix{A: 1.5, D: 1.5}, func() {
+			p.Text(fixed, 8, 16, style.RGB(255, 255, 255))
+		})
+	}
+	start := make(chan struct{})
+	imgs := make([][]byte, 80)
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Go(func() {
+			<-start
+			for i := range 10 {
+				img := RenderDraw(240, 80, 1, draw)
+				imgs[g*10+i] = img.Pix
+				// The shared system shapes on, under its own lock, beside
+				// the others' drawing.
+				ShapeText(fmt.Sprintf("shaped beside the frames %d-%d ❤️", g, i), style.Of(style.FontSize(16.5)), 0)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	for _, pix := range imgs[1:] {
+		if !bytes.Equal(pix, imgs[0]) {
+			t.Error("a frame drawn beside others differs")
+			break
+		}
+	}
+}
+
 // shapedApart counts the runs of TestRenderDrawShapesRichTextApart.
 var shapedApart atomic.Int64
 

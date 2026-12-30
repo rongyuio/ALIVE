@@ -460,7 +460,7 @@ func (ed *editor) inLineComment(off int) (int, bool) {
 
 // afterTyping asks for completions as a word is typed.
 func (ed *editor) afterTyping(t string) {
-	if ed.o.onCompletion == nil {
+	if ed.o.onCompletion == nil && !ed.complete.shown {
 		return
 	}
 	r, _ := utf8.DecodeRuneInString(t)

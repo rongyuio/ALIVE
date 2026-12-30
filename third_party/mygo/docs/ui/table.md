@@ -180,6 +180,14 @@ both `24`. `RowHeight(h)` sets another fixed height, with each cell's
 content in the middle, as a denser table of a log; `0` measures each row
 to its tallest cell, at least the header's height.
 
+A cell may hold what the user edits, as a text input or a check box:
+keep what it edits in signals of the row itself, so the row keeps its
+focus and input state as rows come, go and move, and data replaced from
+outside reaches it through those signals (see
+[Editable rows](views.md#editable-rows)). For renaming a cell's text in
+place, cells holding an [EditableText](editable-text.md) edit as the
+table's own do (below).
+
 Chosen and hovered rows are square from edge to edge, as in Finder's list
 view; `RoundRows()` rounds their corners, for a table in a sidebar or a
 card. `Header(fn)` says which items head sections, as a list's: their rows

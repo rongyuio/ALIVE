@@ -1093,8 +1093,12 @@ serves StatusNotifierItem and dbusmenu over D-Bus itself.
   (`platform.MaterialSurface`).
 - Message boxes are task dialogs (comctl32 v6, activated from shell32's
   manifest for executables without one); their structs are packed and laid
-  out by hand. Notifications are notification-area balloons, which Windows
-  10+ shows as toasts.
+  out by hand. If the task dialog is unavailable, a plain MessageBox only
+  handles a single OK dialog; custom actions, non-zero defaults or cancel
+  buttons, destructive choices and checkboxes return `ErrUnsupported`
+  without showing a box rather than mapping them to generic buttons.
+  Notifications are notification-area balloons, which Windows 10+ shows as
+  toasts.
 
 ### Browsers (`internal/web`)
 
@@ -3670,7 +3674,7 @@ provides a surface to draw on and its input, and renderers know nothing of
 either.
 
 ```
- view (Go) ──► ui: signals, layout, paint ──► internal/scene ──► internal/gpu: d3d11 | metal | gl, or internal/raster
+ view (Go) ──► ui: signals, layout, paint ──► internal/scene ──► internal/gpu: d3d11 | metal | vulkan | gl, or internal/raster
                  ▲       └─ internal/text: DirectWrite | Core Text | Pango | canvas, glyph and mask atlases
                  │
  internal/surface.Conn ◄── content.go (package mygo) ◄── platform.Surface: darwin | linux | windows | web | fake
@@ -3807,10 +3811,12 @@ closed window is retained.
   backend sends `AccessibilityOn`, and after each frame the engine
   describes the window (`ui/access.go`) as a `platform.AccessTree`: nodes
   in pre-order with roles, names, values, ranges, states, bounds and
-  actions. It makes the tree in memory it keeps from frame to frame (two
-  trees, in turn) and tells it under `UpdateAccessibility` only where it
-  differs from the last it told (`sameAccess`): a caret blinking or a
-  color changing tells nothing. The walk takes each subtree nothing
+  actions, and the words of the app's language that a bridge reads where
+  the platform names no role of its own (`AccessTree.Words`, as
+  `Selected` comes for a chosen cell). It makes the tree in memory it
+  keeps from frame to frame (two trees, in turn) and tells it under
+  `UpdateAccessibility` only where it differs from the last it told
+  (`sameAccess`): a caret blinking or a color changing tells nothing. The walk takes each subtree nothing
   changed in from the tree told last (`ui/access_reuse.go`): nodes marked
   anything, and those holding them, are described again, as are subtrees
   entered otherwise, showing elsewhere, holding the focus, under a node
@@ -4016,7 +4022,10 @@ closed window is retained.
   LandmarkType and AriaRole. Native UI in browsers has no accessibility
   tree yet (`UpdateAccessibility` is empty in `internal/web`), so there
   is no ARIA to map them to. The other landmarks, live regions and rules
-  map as WAI-ARIA's Core Accessibility API Mappings do: `RoleRegion` is
+  map as WAI-ARIA's Core Accessibility API Mappings do (the words UI
+  Automation has no control types of its own for, as "heading", "log" and
+  "banner", come with the tree, `AccessTree.Words` of MyGo's own strings
+  in the app's language, as `AccessTree.Selected` does): `RoleRegion` is
   one only with a name (a group without), `AXLandmarkRegion`, GTK's region
   (a filler), and UIA's custom LandmarkType;
   `RoleForm` is one only with a name likewise (a group without),
@@ -6937,7 +6946,7 @@ Native library and shader generation commands are listed in [AGENTS.md](../AGENT
 | CLI | `go test ./cmd/mygo` | config, Info.plist, icons, universal binaries, template, dev launch/ready/stop (the test binary plays the app), watcher and `go list` inputs, the console's output (replayed as a terminal shows it), resources (platform directories, universal pairs, exclusions, staging, conflicts, dev placement; builds for every OS), frontend embedding (compiles an app with the overlay), `.DS_Store` against a dmgbuild golden file, a real DMG (`hdiutil`); builds and tools are skipped with `-short` |
 | runtime | `bun run test` | the injected runtime, `mygo-runtime` and the plugins' packages (against a fake Go side on the real runtime, `plugins/fake-go.ts`) |
 | plugins | `go test ./plugins/...` | the fetch plugin against `httptest` servers, the WebSocket client against a test server (ordering, fragments, pings, closing handshakes); the terminal's binding of libghostty-vt (layouts, rendering, encoders, selections), its pseudo-terminals, and its view through `Tester` with real shells: typing, keys as programs ask, input methods, mouse reports, selecting and copying, pasting, scrollback, exits (the library is downloaded, or named by `MYGO_GHOSTTY_VT`; `-short` skips them); the automation plugin's protocol (requests, errors, elements as JSON, input events) against a fake app, and its socket (mode, stale and taken paths); `mygo-automation` (`go test ./internal/automationcli ./plugins/automation/cmd/...`): lines, refs and their staleness, diffs, sessions, and its commands against a fake socket; `skills` printing `SKILL.md` as it is; the screen capture plugin's recordings (pixel orders, the frame rate on a clock the test moves, dropping the oldest frame, stopping), its SPA pods for PipeWire, and the bounds of windows on Windows, through the backend's DIPs on displays of different scales, and with `MYGO_SCREENCAPTURE=1` real captures |
-| native UI | `go test ./ui ./internal/text ./internal/scene ./internal/raster ./internal/svg ./internal/gpu/...` | the GPU renderers against the CPU renderer (Direct3D on Windows, Metal on macOS, OpenGL on Linux); views through `Tester`: input, focus, editing, lists, overlays, frames that fill the glyph atlas; text layout and caret geometry; atlas zones and repacking; the CPU renderer against its formulas; SVG parsing and drawing, with `FuzzParse`; `go test -run '^$' -bench . ./ui` times a frame |
+| native UI | `go test ./ui ./internal/text ./internal/scene ./internal/raster ./internal/svg ./internal/gpu/...` | the GPU renderers against the CPU renderer (Direct3D on Windows, Metal on macOS, Vulkan and OpenGL on Linux); views through `Tester`: input, focus, editing, lists, overlays, frames that fill the glyph atlas; text layout and caret geometry; atlas zones and repacking; the CPU renderer against its formulas; SVG parsing and drawing, with `FuzzParse`; `go test -run '^$' -bench . ./ui` times a frame |
 | GUI | `MYGO_E2E=1 go test ./internal/e2e` | the real backend: an app driven from another process through `plugins/automation`, and with `mygo-automation`'s commands, IPC, channels, protocol, Eval, geometry, capture, menus, window.open, native UI (frames, clicks, input methods replacing typed text, file drops, assistive technology reading and acting; on macOS typing, skipped while an input method is selected, and composing; on Linux, assistive technology reading over AT-SPI and setting a range's value, as GTK lets it act on nothing else); on Windows too (a GitHub Actions `windows-latest` runner has WebView2) |
 
 Browsers run the `js` tests of the renderer, the text engine and package

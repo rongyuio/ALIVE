@@ -724,7 +724,7 @@ t.List.Children(func() {
 |---|---|
 | `ui.Switch(c, &on)` | `ui.Switch(on, "Sync")`: a label, as `Checkbox` has |
 | `ui.Breadcrumbs(c, path, &chosen)` + `.Changed()` | `ui.Breadcrumbs(path, func(i int) { … })` |
-| `ui.FindBar(c, &open, &query, matches, &current)` | `ui.FindBar(open, query, func() int { … }, current)`, returning nothing |
+| `ui.FindBar(c, &open, &query, matches, &current)` | `ui.FindBar(open, query, func() int { … }, current)`, returning `*ui.FindBarElement` (with `Focus`) |
 | `ui.Image(c, src)` with `src ui.ImageSource` | `ui.Image(func() ui.ImageSource { return src })`: `Image` takes a `*ui.Bitmap`, `*ui.SVG` or texture, or a function, signal or memo of an `ImageSource`, not an interface value |
 | `ui.Video(c, player)` | `ui.Video(player)`, an `*ui.ImageElement` |
 | `el.Draggable(&offset, opts)`, `Axis: ui.Horizontal` | `el.Draggable(offset, opts)` with a `*ui.Signal[ui.Point]`, `Axis: s.Horizontal`; `Shown` follows where it shows as it glides, `OnSettle` tells it came to rest |

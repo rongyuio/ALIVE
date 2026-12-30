@@ -357,6 +357,52 @@ func TestOverlayShortcut(t *testing.T) {
 	}
 }
 
+// TestOverlayShortcutAfterTheFocusedButton checks that a button with the
+// focus takes Enter and Space before an overlay's shortcut of them, as
+// before the window's, and that the shortcut gets them elsewhere: Enter on
+// a check box, or in a field.
+func TestOverlayShortcutAfterTheFocusedButton(t *testing.T) {
+	name, agree := NewSignal(""), NewSignal(false)
+	var got []string
+	log := func(s string) func() { return func() { got = append(got, s) } }
+	tt := NewTester(func() {
+		Overlay(func() {
+			Column().Modal().OverlayShortcut(0, KeyEnter, log("enter")).OverlayShortcut(0, KeySpace, log("space")).Children(func() {
+				TextInput(name).Label("Name")
+				Checkbox(agree, "Agree")
+				Button("Cancel").OnClick(log("cancel"))
+			})
+		})
+	}, 300, 200)
+	tt.Frame()
+	for _, c := range []struct {
+		focus string
+		key   Key
+		want  string
+	}{
+		{"Cancel", KeyEnter, "cancel"},
+		{"Cancel", KeySpace, "cancel"},
+		{"Agree", KeyEnter, "enter"},
+		{"Name", KeyEnter, "enter"},
+	} {
+		got = nil
+		if err := tt.Focus(c.focus); err != nil {
+			t.Fatal(err)
+		}
+		tt.Key(0, c.key)
+		tt.Frame()
+		if !slices.Equal(got, []string{c.want}) {
+			t.Errorf("key %v on %s ran %q, want %q alone", c.key, c.focus, got, c.want)
+		}
+	}
+	tt.Focus("Agree")
+	got = nil
+	tt.Key(0, KeySpace)
+	if !agree.Peek() || got != nil {
+		t.Errorf("Space on the check box: checked %v, ran %q", agree.Peek(), got)
+	}
+}
+
 // TestModal checks that an overlay's element of Modal takes the focus,
 // keeps Tab and the pointer, and hides what is behind it from assistive
 // technology, and the focus comes back as it goes.

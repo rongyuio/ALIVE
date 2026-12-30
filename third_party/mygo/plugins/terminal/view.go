@@ -27,13 +27,19 @@ import (
 // changed, the cursor's and those of the selection, the search and the
 // link under the pointer. Each row of the grid is an element of its own.
 //
+// Screen readers read the view as a read-only text field: the rows in view
+// as its text, the cursor where it shows or what is selected over them,
+// each row where it is, and what a program writes read out as it arrives,
+// at most half a second apart and never on a full-screen program's screen.
+//
 // A key goes, in order, to Options.OnKey, to the terminal's keybinds
 // (Options.Keybinds, over DefaultKeybinds: Command+C and Command+V copy
 // and paste on macOS, as do Control+Shift+C and Control+Shift+V
 // elsewhere), and to the program; the keys it leaves go on to the
 // window's shortcuts. Other Command keys on macOS never reach the program,
 // and go to the app's shortcuts, but for one a performable keybind leaves.
-// The Edit menu's roles copy, paste and select all too; its Copy is
+// The Edit menu's roles copy, paste and select all too, and the View menu's
+// zoom roles zoom as their keys do; Edit's Copy is
 // enabled only with a selection, or for Command+C bound as a performable
 // copy, which the menu takes on macOS. The wheel scrolls the scrollback unless the program
 // takes the mouse, and zooms with Control held (Command on macOS;
@@ -73,6 +79,11 @@ func View(t *Terminal) ui.Element {
 	t.mu.Unlock()
 	root.Draw(v.paintRoot)
 	root.TextClient(v)
+	// Screen readers read the view as a read-only text field of the screen:
+	// its text, the cursor or a selection, and where its rows are; what a
+	// program writes is read out as it arrives (access.go). Read-only is
+	// what they are told: input methods still type through TextClient.
+	root.Role(ui.RoleTextField).Multiline(true).ReadOnly(true).AccessText(v.accessText)
 	root.OnKey(v.keyDown)
 	root.OnFocus(v.focus)
 	// A finger selects across, and scrolls up and down.
@@ -256,6 +267,8 @@ func (t *Terminal) viewOf(c *ui.Context) *view {
 	v.blinkStart = c.Now()
 	v.box, v.pscale = ui.Rect{}, 0
 	v.lines = v.lines[:0]
+	v.announced = nil
+	v.accessSeq++
 	return v
 }
 
@@ -458,6 +471,15 @@ type view struct {
 	// toldTop says OnNearTop was called for the view's top row toldAt.
 	toldTop bool
 	toldAt  uint64
+
+	// What assistive technology reads (access.go): the screen as it last
+	// read it, made at accessSeq, the lines of it that were told of new
+	// output (announce), and the timer waiting to tell.
+	access        accessScreen
+	accessBuilt   uint64
+	accessSeq     uint64
+	announced     []string
+	announceTimer func()
 	// built and painted count the rows made from the screen's cells and
 	// the rows painted, for the tests' budgets.
 	built, painted int
@@ -493,7 +515,7 @@ func (v *view) resetPointer() {
 
 // stopTimers stops what the view waits on.
 func (v *view) stopTimers() {
-	for _, stop := range []*func(){&v.blinkTimer, &v.holdTimer, &v.tickTimer, &v.searchTimer} {
+	for _, stop := range []*func(){&v.blinkTimer, &v.holdTimer, &v.tickTimer, &v.searchTimer, &v.announceTimer} {
 		if *stop != nil {
 			(*stop)()
 			*stop = nil
@@ -727,6 +749,9 @@ func (v *view) update(now time.Time, all bool) {
 		v.lines = v.lines[:0]
 		v.root.Repaint()
 		v.rows0.Set(0)
+		v.accessSeq++ // what assistive technology reads went with the screen
+		v.announced = nil
+		v.cancel(&v.announceTimer)
 		return
 	}
 	size := gridSize{v.cols, v.rows, v.cellW, v.cellH}
@@ -794,6 +819,7 @@ func (v *view) update(now time.Time, all bool) {
 	}
 	v.matches = append(v.matches, v.aboveMatches...)
 	reportSelection := !held && t.opts.OnSelectionChange != nil
+	live := t.term.AtBottom() && !t.term.AltScreen()
 	t.mu.Unlock()
 	rs := t.rs
 	if !held {
@@ -807,11 +833,26 @@ func (v *view) update(now time.Time, all bool) {
 	if colors != v.colors || contrast != v.contrast || len(prev) != rows || all {
 		prev = nil
 	}
-	every := prev == nil || rs.Dirty() == vt.Full
+	dirty := rs.Dirty()
+	every := prev == nil || dirty == vt.Full
 	v.colors, v.contrast, v.cursor = colors, contrast, rs.Cursor()
 	v.updateRows(rs, prev, every, cols, rows)
 	rs.Clean()
 	t.rmu.Unlock()
+	if dirty != vt.Clean || all || v.pull != v.paintedAt {
+		// What the terminal shows or where its rows lie changed: what
+		// assistive technology reads of it is stale (access.go).
+		v.accessSeq++
+	}
+	if v.announced == nil {
+		if live {
+			// The screen as the view came to it is no news; what comes
+			// after it is.
+			v.announced = append([]string{}, v.screen().lines...)
+		}
+	} else if dirty != vt.Clean {
+		v.scheduleAnnounce()
+	}
 	if prev == nil {
 		v.above.ok = false
 	}
@@ -1389,13 +1430,19 @@ func (v *view) PointerCursor(x, y float32) style.CursorShape {
 	return v.pointerAt
 }
 
-// Command does what the Edit menu's copy, paste and select all ask
-// (ui.TextClient).
+// Command does what the Edit menu's copy, paste and select all, and the
+// View menu's zoom, ask (ui.TextClient).
 func (v *view) Command(name string, run bool) bool {
 	switch name {
 	case "copy":
 		return v.copyCommand(run)
 	case "paste", "selectAll":
+	case "zoomIn":
+		return v.zoomCommand(ui.KeyEqual, run)
+	case "zoomOut":
+		return v.zoomCommand(ui.KeyMinus, run)
+	case "resetZoom":
+		return v.zoomCommand(ui.Key0, run)
 	default:
 		return false
 	}
@@ -1407,6 +1454,32 @@ func (v *view) Command(name string, run bool) bool {
 		}
 	}
 	return true
+}
+
+// zoomCommand does, or tells whether it would act, what the keybinds give
+// the View menu's zoom key. On macOS the menu takes the key (and Command+Plus,
+// Command+Shift+=, for Zoom In) before the view sees it. A key not bound to a
+// zoom is left to the app's shortcuts.
+func (v *view) zoomCommand(key ui.Key, run bool) bool {
+	mods := ui.Cmd
+	if key == ui.KeyEqual && v.c.Modifiers() == ui.Cmd|ui.Shift {
+		mods = ui.Cmd | ui.Shift
+	}
+	b, ok := v.t.binding(mods, key)
+	if (!ok || !isZoomAction(b.Action)) && key == ui.KeyEqual && v.c.Modifiers()&ui.Cmd == 0 {
+		b, ok = v.t.binding(ui.Cmd|ui.Shift, key)
+	}
+	if !ok || !isZoomAction(b.Action) {
+		return false
+	}
+	if run {
+		v.perform(b.Action, b.Performable)
+	}
+	return true
+}
+
+func isZoomAction(a Action) bool {
+	return a == ActionIncreaseFontSize || a == ActionDecreaseFontSize || a == ActionResetFontSize
 }
 
 // copyCommand does, or tells whether it would act, the Edit menu's copy.

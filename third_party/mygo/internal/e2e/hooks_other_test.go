@@ -225,3 +225,7 @@ func pointerOnContent(*mygo.Window, float64, float64) {}
 
 // accessCan reports whether assistive technology can do an action.
 func accessCan(string) bool { return false }
+
+// newScreenSampler: only Windows reads the screen over native UI without
+// the main thread.
+func newScreenSampler(*mygo.Window) pixelReader { return nil }
