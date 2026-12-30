@@ -328,3 +328,44 @@ func TestWatchShownLeavesHiddenForWatchShow(t *testing.T) {
 		t.Fatal("WatchShown 提前清掉了 hiddenSince：watchShow 认不出隐藏过")
 	}
 }
+
+// 进了播放页，墙背后的格子要停播；回墙再恢复。
+//
+// 墙在播放页背后时其余格子继续播，每一路每秒几十次 mpv 事件都会把 tick 投回
+// 主线程，播放页的帧节奏被拖得忽长忽短（真流实测 6 格时约每 200ms 掉一拍，
+// 33–45ms 的空档夹着 9–14ms 的短间隔），弹幕看着一顿一顿。暂停不关会话：
+// 流和解码器都还在，回墙一拍就能接着播。焦点那一间是播放页自己在放，不动。
+func TestWallBehindPlayerPausesOtherTiles(t *testing.T) {
+	a := newApp()
+	a.Router = ui.NewRouter(routePlayer)
+	rooms := []Streamer{
+		{Platform: "p", RoomID: "1", Name: "焦点"},
+		{Platform: "p", RoomID: "2", Name: "墙格"},
+	}
+	a.setWatchRooms(rooms)
+	focus := &roomSession{key: watchKey(rooms[0]), room: rooms[0]}
+	tile := &roomSession{key: watchKey(rooms[1]), room: rooms[1]}
+	for _, s := range []*roomSession{focus, tile} {
+		s.attachPlayer(testPlayer(t))
+	}
+	a.watch.init()
+	a.watch.sessions[focus.key] = focus
+	a.watch.sessions[tile.key] = tile
+	a.focus = focus
+	if !tile.player.Playing() {
+		t.Fatal("前提不成立：墙格该在播")
+	}
+
+	a.watchHide()
+	if tile.player.Playing() {
+		t.Error("进了播放页，墙背后的格子还在播：tick 继续往主线程投，播放页的帧会被拖得一顿一顿")
+	}
+	if !focus.player.Playing() {
+		t.Error("焦点那一间是播放页自己在放，不该被暂停")
+	}
+
+	a.watchShow(map[string]watch.Rect{focus.key: {}, tile.key: {}})
+	if !tile.player.Playing() {
+		t.Error("回到墙上，被暂停的格子没有恢复播放")
+	}
+}
