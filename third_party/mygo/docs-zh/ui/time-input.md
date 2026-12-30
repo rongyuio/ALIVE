@@ -11,6 +11,18 @@ ui.TimeInput(alarm).Label("Alarm")
 
 单击小时或分钟会让它获得焦点。在触摸屏上，轻点它们会显示屏幕键盘的数字键用于输入，轻点上下午则切换上下午，与 UIKit 的紧凑日期选择器一样。在[字段](form.md)中，字段的标签为整个输入框命名。与[日期输入](date-input.md)一起使用时，两者编辑同一个 `time.Time`。
 
+`ui.TimeInput` 返回 `*ui.TimeInputElement`（内嵌代表该组的 `ui.Element`）：`Style` 用于设置整个输入框及其 `style.FocusWithin` 边框，`SegmentStyle` 用于设置小时、分钟和上下午分段的样式（包括 `style.Focused`，传入空的 `style.Focused()` 可清除默认的强调色填充），`SeparatorStyle` 用于设置小时与分钟之间分隔符的样式，`Focus` 和 `AutoFocus` 将焦点移到第一个分段：
+
+```go
+ui.TimeInput(alarm).Label("Alarm").
+	Style(s.Padding(4, 8), s.FocusWithin(s.BorderColor(s.Palette.BorderStrong))).
+	SegmentStyle(
+		s.Padding(2, 4),
+		s.Focused(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+	).
+	SeparatorStyle(s.TextColor(s.Palette.TextMuted))
+```
+
 ## 辅助功能
 
 辅助技术看到几个微调按钮，名称由输入框的标签和窗口语言中的“小时”“分钟”“上下午”组成，可像 Up 和 Down 那样步进。

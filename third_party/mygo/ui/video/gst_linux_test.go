@@ -180,6 +180,35 @@ func TestEndBeforeSeekPassedOver(t *testing.T) {
 	}
 }
 
+// TestFirstErrorStands checks that a video keeps the first error the
+// pipeline says: the element that failed says what is wrong, and those
+// before it in the pipeline, after it, "Internal data stream error.".
+func TestFirstErrorStands(t *testing.T) {
+	eng, err := newEngine(source{data: rgbWebM})
+	if err != nil {
+		t.Skip(err)
+	}
+	defer eng.Close()
+	e := eng.(*gstEngine)
+	var streamError func() uint32
+	var newGError func(domain uint32, code int32, text string) uintptr
+	var newError func(src, err uintptr, debug string) uintptr
+	lib := gstLib(t)
+	purego.RegisterLibFunc(&streamError, lib, "gst_stream_error_quark")
+	purego.RegisterLibFunc(&newGError, lib, "g_error_new_literal")
+	purego.RegisterLibFunc(&newError, lib, "gst_message_new_error")
+	for _, text := range []string{"This appears to be a text file", "Internal data stream error."} {
+		gerr := newGError(streamError(), 1, text)
+		msg := newError(e.pipe, gerr, "")
+		gErrorFree(gerr) // the message has its own
+		e.handle(msg, gstMessageError)
+		gstMiniObjectUnref(msg)
+	}
+	if st, err := e.State(); st != ui.VideoFailed || err == nil || !strings.Contains(err.Error(), "text file") {
+		t.Errorf("state %v, error %v; want the first", st, err)
+	}
+}
+
 // downloadBufferingOf asks a download buffer whether it buffers.
 func downloadBufferingOf(el uintptr) (busy, ok bool) {
 	q := gstQueryNewBuffering(gstFormatPercent)

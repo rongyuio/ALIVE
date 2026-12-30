@@ -218,9 +218,13 @@ func textinputFindBar() {
 			},
 			Current: match.Get,
 		}
-		ui.Shortcut(ui.Cmd, ui.KeyF, func() { finding.Set(true) })
+		var bar *ui.FindBarElement
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+			finding.Set(true)
+			bar.Focus()
+		})
 		ui.Column().Style(s.Width(480), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8), s.Overflow(s.Clip)).Children(func() {
-			ui.FindBar(finding, query, found.Count, match)
+			bar = ui.FindBar(finding, query, found.Count, match)
 			ui.Column().Style(s.Padding(12), s.Gap(10)).Children(func() {
 				ui.Text(textinputText).HighlightText(found)
 				ui.Show(func() bool { return !finding.Get() }, func() {

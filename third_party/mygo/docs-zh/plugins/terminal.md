@@ -192,7 +192,7 @@ term, err := terminal.New(terminal.Options{Keybinds: []terminal.Keybind{
 }})
 ```
 
-`Performable` 绑定对应 Ghostty 的 `performable:` 前缀，仅在操作有效时拦截按键：有选区才复制，剪贴板有内容才粘贴，不在全屏程序的屏幕上才清除屏幕和滚动；否则按键会像未绑定一样传给程序，例如没有选区时 Control+C 会中断程序。这种复制绑定还会取消选择，使下次按键可以中断程序。`ActionClearScreen` 清除回滚缓冲区及光标所在行上方的屏幕，将光标所在行连同 shell 提示符移到顶部，对应 Kitty 的 `clear_terminal to_cursor`；上下文菜单的清除操作及代码中的 `Terminal.ClearScreen` 效果相同，`Terminal.ClearScrollback` 则只清除回滚缓冲区。`ActionIgnore` 拦截按键，不执行任何操作。
+`Performable` 绑定对应 Ghostty 的 `performable:` 前缀，仅在操作有效时拦截按键：有选区才复制，剪贴板有内容才粘贴，不在全屏程序的屏幕上才清除屏幕和滚动；否则按键会像未绑定一样传给程序，例如没有选区时 Control+C 会中断程序。这种复制绑定还会取消选择，使下次按键可以中断程序。`ActionClearScreen` 清除回滚缓冲区及光标所在行上方的屏幕，将光标所在行（包括自动换行的各行）连同 shell 提示符移到顶部，对应 Kitty 的 `clear_terminal to_cursor`；上下文菜单的清除操作及代码中的 `Terminal.ClearScreen` 效果相同，`Terminal.ClearScrollback` 则只清除回滚缓冲区。`ActionIgnore` 拦截按键，不执行任何操作。
 
 按键依次由 `OnKey`、按键绑定和程序处理；它们留下的按键会继续交给窗口的快捷键。上下文菜单会显示各菜单项绑定的按键。
 

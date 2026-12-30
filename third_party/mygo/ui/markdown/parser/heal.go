@@ -63,8 +63,8 @@ func (ip *inlineParser) heal(s string) (string, int, bool) {
 		open = append(open, opener{math, '$', mathN})
 	}
 	for _, d := range ip.leftover {
-		if d.c == '*' && wordInside(s, d.at, d.orig) || d.c == '~' && d.orig == 1 || d.at > math {
-			continue // 2*3, a tilde for "about", as ~200, or TeX
+		if d.c == '*' && wordInside(s, d.at, d.orig) || d.c == '~' && d.orig == 1 || d.c == '_' && d.at > 0 && s[d.at-1] == '$' || d.at > math {
+			continue // 2*3, a tilde for "about", as ~200, $_var, or TeX
 		}
 		open = append(open, opener{d.at, d.c, d.n})
 	}

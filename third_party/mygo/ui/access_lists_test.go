@@ -105,9 +105,18 @@ func TestAccessibilityScrollsToARowNoLongerBuilt(t *testing.T) {
 }
 
 // accessAtPoint is the node a backend's hit test finds at (x, y): the
-// last of the tree, the deepest or topmost, whose Visible holds it, as
-// darwin's accessAt and windows' uiaTree.at take it.
+// frontmost of the tree (by HitOrder when paint order differs from tree
+// order) whose Visible holds it, as darwin's accessAt, windows' uiaTree.at
+// and mobile's hit tests take it.
 func accessAtPoint(tree *platform.AccessTree, x, y float64) (platform.AccessNode, bool) {
+	if len(tree.HitOrder) == len(tree.Nodes) {
+		for i := len(tree.HitOrder) - 1; i >= 0; i-- {
+			if n := tree.Nodes[tree.HitOrder[i]]; n.Visible.Contains(x, y) {
+				return n, true
+			}
+		}
+		return platform.AccessNode{}, false
+	}
 	for i := len(tree.Nodes) - 1; i >= 0; i-- {
 		if tree.Nodes[i].Visible.Contains(x, y) {
 			return tree.Nodes[i], true
@@ -177,6 +186,83 @@ func TestAccessibilityHitTestsWhatShows(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAccessibilityHitOrderOverScrollContainer checks that a control
+// painted above a scroll container (by ZIndex or Position: Sticky) that
+// comes before the scroll container in tree order stays before it for
+// reading order while winning hit tests over the rows beneath it (#4917).
+func TestAccessibilityHitOrderOverScrollContainer(t *testing.T) {
+	t.Run("ZIndexCloseOverScrollView", func(t *testing.T) {
+		tt := NewTester(func() {
+			Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				// Header before the scroll container in reading order, painted
+				// over it via ZIndex (like a sheet's floating Close button).
+				Row().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(56), style.ZIndex(1), style.Justify(style.End), style.Align(style.Center), style.Padding(0, 12)).Children(func() {
+					Button("Close")
+				})
+				Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Scroll)).Children(func() {
+					for i := range 10 {
+						Textf("Row %d", i).Style(style.Height(60), style.NoShrink(true))
+					}
+				})
+			})
+		}, 390, 600)
+		tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
+		tree := tt.h.access
+		closeBtn := accessHaving(t, tree, RoleButton, "Close")
+		row0 := accessHaving(t, tree, RoleText, "Row 0")
+
+		// Reading order: Close stays before Row 0.
+		closeIdx, rowIdx := -1, -1
+		for i, n := range tree.Nodes {
+			if n.ID == closeBtn.ID {
+				closeIdx = i
+			}
+			if n.ID == row0.ID {
+				rowIdx = i
+			}
+		}
+		if closeIdx < 0 || rowIdx < 0 || closeIdx >= rowIdx {
+			t.Fatalf("tree order: Close at %d, Row 0 at %d; want Close before Row 0", closeIdx, rowIdx)
+		}
+
+		// Both Visible rects overlap at Close's center, yet Close wins hit test.
+		cx, cy := closeBtn.Visible.X+closeBtn.Visible.W/2, closeBtn.Visible.Y+closeBtn.Visible.H/2
+		if !row0.Visible.Contains(cx, cy) {
+			t.Fatalf("Row 0 Visible %v does not overlap Close center (%v, %v)", row0.Visible, cx, cy)
+		}
+		if hit, ok := accessAtPoint(tree, cx, cy); !ok || hit.ID != closeBtn.ID {
+			t.Errorf("hit at Close (%v, %v) = %q (%v), want Close", cx, cy, hit.Label, ok)
+		}
+		// To the left of Close, Row 0 is still hit.
+		if hit, ok := accessAtPoint(tree, 40, cy); !ok || hit.ID != row0.ID {
+			t.Errorf("hit at Row 0 (40, %v) = %q (%v), want Row 0", cy, hit.Label, ok)
+		}
+	})
+
+	t.Run("StickyHeaderOverScrolledRow", func(t *testing.T) {
+		var col Element
+		tt := NewTester(func() {
+			col = Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Scroll)).Children(func() {
+				Row().Style(style.Position(style.Sticky), style.Top(0), style.Height(50), style.NoShrink(true)).Children(func() {
+					Button("Pinned")
+				})
+				for i := range 20 {
+					Textf("Row %d", i).Style(style.Height(60), style.NoShrink(true))
+				}
+			})
+		}, 390, 400)
+		tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
+		handle(func() { col.ScrollTo(0, 70) })
+		tt.Frame()
+		tree := tt.h.access
+		pinned := accessHaving(t, tree, RoleButton, "Pinned")
+		px, py := pinned.Visible.X+pinned.Visible.W/2, pinned.Visible.Y+pinned.Visible.H/2
+		if hit, ok := accessAtPoint(tree, px, py); !ok || hit.ID != pinned.ID {
+			t.Errorf("hit at sticky Pinned (%v, %v) = %q (%v), want Pinned", px, py, hit.Label, ok)
+		}
+	})
 }
 
 // TestAccessibilityOfTables checks a table's rows to assistive

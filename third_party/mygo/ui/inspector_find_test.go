@@ -121,6 +121,15 @@ func TestInspectorFinds(t *testing.T) {
 	if in.find.count.Peek() != 1 || tt.e.ext[in.selected()].label != "Spacer" {
 		t.Errorf("spacer: %d matches", in.find.count.Peek())
 	}
+	// With the bar already open and focus back in the tree, Cmd+F returns
+	// to the find field with its query selected to type over.
+	tt.e.setFocus(in.tree.id, true)
+	tt.Key(Cmd, KeyF)
+	tt.Type("deep")
+	tt.Frame()
+	if in.find.query.Peek() != "deep" {
+		t.Errorf("Cmd+F while open: query %q, want deep", in.find.query.Peek())
+	}
 }
 
 func TestInspectorTreeLeftAndRight(t *testing.T) {

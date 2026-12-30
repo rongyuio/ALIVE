@@ -4,6 +4,7 @@ package linux
 
 import (
 	"testing"
+	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -372,6 +373,310 @@ func TestWindowCapabilitiesAndGestures(t *testing.T) {
 		deletable = false
 		if got, want := w.motifFunctions(), uint64(mwmFuncMove); got != want {
 			t.Fatalf("move-only motifFunctions = %#x, want %#x", got, want)
+		}
+	})
+}
+
+// Regression test for X11 initial show clearing w.requested before real
+// _NET_FRAME_EXTENTS arrives (#4899), which caused StateKey windows to grow by
+// the frame top height on every restart.
+func TestX11InitialShowWaitsForFrameExtents(t *testing.T) {
+	saved := []any{
+		gtkWidgetGetVisible, gtkWidgetGetMapped, gtkWindowGetResizable,
+		gtkWidgetGetWidth, gtkWidgetGetHeight, gtkWindowSetDefaultSize,
+		gtkWidgetMeasure, gtkWidgetGetNative, gtkNativeGetSurface,
+		gdkDisplayGetDefault,
+	}
+	savedXlib := xlib
+	savedAtoms := xatoms
+	t.Cleanup(func() {
+		gtkWidgetGetVisible = saved[0].(func(ptr) bool)
+		gtkWidgetGetMapped = saved[1].(func(ptr) bool)
+		gtkWindowGetResizable = saved[2].(func(ptr) bool)
+		gtkWidgetGetWidth = saved[3].(func(ptr) int32)
+		gtkWidgetGetHeight = saved[4].(func(ptr) int32)
+		gtkWindowSetDefaultSize = saved[5].(func(ptr, int32, int32))
+		gtkWidgetMeasure = saved[6].(func(ptr, int32, int32, *int32, *int32, *int32, *int32))
+		gtkWidgetGetNative = saved[7].(func(ptr) ptr)
+		gtkNativeGetSurface = saved[8].(func(ptr) ptr)
+		gdkDisplayGetDefault = saved[9].(func() ptr)
+		xlib = savedXlib
+		xatoms = savedAtoms
+	})
+
+	const (
+		rootWin         = 1
+		winXID          = 7
+		atomFrameExtent = 100
+		atomSupported   = 101
+	)
+	xatoms = map[string]uint64{
+		"_NET_FRAME_EXTENTS": atomFrameExtent,
+		"_NET_SUPPORTED":     atomSupported,
+	}
+
+	var (
+		visible, mapped  bool
+		width, height    int32
+		originX, originY int32
+		supported        []uint64
+		frameExtents     []uint64
+		defaultSizeCalls [][2]int32
+		moveCalls        [][2]int32
+		nextReqSerial    uint64 = 10
+	)
+
+	gtkWidgetGetVisible = func(ptr) bool { return visible }
+	gtkWidgetGetMapped = func(ptr) bool { return mapped }
+	gtkWindowGetResizable = func(ptr) bool { return true }
+	gtkWidgetGetWidth = func(ptr) int32 { return width }
+	gtkWidgetGetHeight = func(ptr) int32 { return height }
+	gtkWindowSetDefaultSize = func(_ ptr, w, h int32) {
+		defaultSizeCalls = append(defaultSizeCalls, [2]int32{w, h})
+	}
+	gtkWidgetMeasure = func(_ ptr, _ int32, _ int32, minOut, natOut, _, _ *int32) {
+		if minOut != nil {
+			*minOut = 1
+		}
+		if natOut != nil {
+			*natOut = 1
+		}
+	}
+	gtkWidgetGetNative = func(ptr) ptr { return 1 }
+	gtkNativeGetSurface = func(ptr) ptr { return 1 }
+	gdkDisplayGetDefault = func() ptr { return 0 } // X scale 1
+
+	xlib.ok = true
+	xlib.root = rootWin
+	xlib.wmName = func(ptr) ptr { return 0 } // goStr(0) != "unknown"
+	xlib.errorTrapPush = func(ptr) {}
+	xlib.errorTrapPop = func(ptr) int32 { return 0 }
+	xlib.free = func(ptr) int32 { return 0 }
+	xlib.flush = func(ptr) int32 { return 0 }
+	xlib.nextRequest = func(ptr) uint64 { nextReqSerial++; return nextReqSerial }
+	xlib.moveWindow = func(_ ptr, _ uint64, x, y int32) int32 {
+		moveCalls = append(moveCalls, [2]int32{x, y})
+		return 1
+	}
+	xlib.translateCoordinates = func(_ ptr, _, _ uint64, _, _ int32, x, y *int32, _ *uint64) bool {
+		*x, *y = originX, originY
+		return true
+	}
+	xlib.getWindowProperty = func(_ ptr, win, prop uint64, _, _ int64, _ bool, _ uint64, _ *uint64, actualFormat *int32, nitems, _ *uint64, data *ptr) int32 {
+		var vals []uint64
+		switch {
+		case win == rootWin && prop == atomSupported:
+			vals = supported
+		case win == winXID && prop == atomFrameExtent:
+			vals = frameExtents
+		}
+		if len(vals) == 0 {
+			return 1
+		}
+		*actualFormat = 32
+		*nitems = uint64(len(vals))
+		*data = ptr(unsafe.Pointer(&vals[0]))
+		return 0
+	}
+
+	newWindow := func(opts platform.WindowOptions) *window {
+		b := &Backend{onX11: true, x11ID: func(ptr) ptr { return winXID }}
+		visible, mapped = false, false
+		width, height = 800, 800
+		originX, originY = 100, 100
+		defaultSizeCalls = nil
+		moveCalls = nil
+		return &window{
+			b:      b,
+			h:      &movedHandler{},
+			win:    1,
+			box:    2,
+			opts:   &opts,
+			x:      100,
+			y:      100,
+			width:  800,
+			height: 800,
+		}
+	}
+
+	t.Run("waits through early layout and configures until _NET_FRAME_EXTENTS arrives", func(t *testing.T) {
+		supported = []uint64{atomFrameExtent}
+		frameExtents = nil
+		w := newWindow(platform.WindowOptions{Resizable: true})
+		w.willShow()
+		visible, mapped = true, true
+
+		// Early GTK layout at pre-reparent (100, 100) before WM frames window.
+		w.laidOut()
+		if w.requested == nil {
+			t.Fatal("laidOut cleared requested before _NET_FRAME_EXTENTS arrived")
+		}
+
+		// Non-synthetic ConfigureNotify from applyX11Hints xMove before reparent.
+		w.xConfigured(false, 1)
+		if w.requested == nil {
+			t.Fatal("non-synthetic ConfigureNotify cleared requested before _NET_FRAME_EXTENTS arrived")
+		}
+
+		// Synthetic ConfigureNotify after reparent (client at y=130) but before
+		// _NET_FRAME_EXTENTS is written: must neither clear requested nor trigger
+		// shownElsewhere.
+		originX, originY = 100, 130
+		w.xConfigured(true, 2)
+		if w.requested == nil || w.movedAgain || len(moveCalls) != 0 {
+			t.Fatalf("synthetic ConfigureNotify without _NET_FRAME_EXTENTS: requested=%v movedAgain=%v moves=%v",
+				w.requested, w.movedAgain, moveCalls)
+		}
+
+		// Real _NET_FRAME_EXTENTS arrives (top=30): shrinks client height to 770.
+		frameExtents = []uint64{0, 0, 30, 0}
+		w.xConfigured(true, 0)
+		if w.requested == nil {
+			t.Fatal("xConfigured cleared requested before GTK shrunk to 800x770")
+		}
+		if len(defaultSizeCalls) != 1 || defaultSizeCalls[0] != [2]int32{800, 770} {
+			t.Fatalf("gtkWindowSetDefaultSize calls = %v, want [[800 770]]", defaultSizeCalls)
+		}
+		if got, want := w.Bounds(), (platform.Rect{X: 100, Y: 100, Width: 800, Height: 800}); got != want {
+			t.Fatalf("Bounds while resizing = %+v, want %+v", got, want)
+		}
+
+		// GTK lays out at the shrunk client size 800x770 -> request completes.
+		width, height = 800, 770
+		w.laidOut()
+		if w.requested != nil {
+			t.Fatalf("requested still pending after shrunk layout: %+v", *w.requested)
+		}
+		if got, want := w.Bounds(), (platform.Rect{X: 100, Y: 100, Width: 800, Height: 800}); got != want {
+			t.Fatalf("final Bounds() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("laidOut does not clear requested if server has new _NET_FRAME_EXTENTS before PropertyNotify", func(t *testing.T) {
+		supported = []uint64{atomFrameExtent}
+		frameExtents = nil
+		w := newWindow(platform.WindowOptions{Resizable: true})
+		w.willShow()
+		visible, mapped = true, true
+
+		// Synthetic ConfigureNotify arrives without _NET_FRAME_EXTENTS yet.
+		originX, originY = 100, 130
+		w.xConfigured(true, 2)
+		if w.requested == nil {
+			t.Fatal("expected requested to stay pending")
+		}
+
+		// WM writes _NET_FRAME_EXTENTS on the server, but GTK's laidOut runs
+		// before PropertyNotify(_NET_FRAME_EXTENTS) is dispatched.
+		frameExtents = []uint64{0, 0, 30, 0}
+		w.laidOut()
+		if w.requested == nil {
+			t.Fatal("laidOut cleared requested when frame extents differed from requestFrame")
+		}
+
+		// PropertyNotify(_NET_FRAME_EXTENTS) arrives and shrinks to 800x770.
+		w.xConfigured(true, 0)
+		if len(defaultSizeCalls) != 1 || defaultSizeCalls[0] != [2]int32{800, 770} {
+			t.Fatalf("gtkWindowSetDefaultSize calls = %v, want [[800 770]]", defaultSizeCalls)
+		}
+		width, height = 800, 770
+		w.laidOut()
+		if w.requested != nil {
+			t.Fatalf("requested still pending after shrunk layout: %+v", *w.requested)
+		}
+		if got, want := w.Bounds(), (platform.Rect{X: 100, Y: 100, Width: 800, Height: 800}); got != want {
+			t.Fatalf("final Bounds() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("_NET_FRAME_EXTENTS before first layout retries shrink on first layout", func(t *testing.T) {
+		supported = []uint64{atomFrameExtent}
+		frameExtents = []uint64{0, 0, 30, 0}
+		w := newWindow(platform.WindowOptions{Resizable: true})
+		w.willShow()
+		visible, mapped = true, true
+		// GTK has not laid out the window yet.
+		width, height = 0, 0
+		originX, originY = 100, 130
+
+		w.xConfigured(true, 0)
+		if !w.relayout {
+			t.Fatal("expected relayout to be armed when frame shrink happens before first layout")
+		}
+		if len(defaultSizeCalls) != 1 || defaultSizeCalls[0] != [2]int32{800, 770} {
+			t.Fatalf("gtkWindowSetDefaultSize calls = %v, want [[800 770]]", defaultSizeCalls)
+		}
+
+		// GTK's first layout drops the pre-layout default size and reports 800x800:
+		// relayout re-requests 800x770.
+		width, height = 800, 800
+		w.laidOut()
+		if w.requested == nil {
+			t.Fatal("first layout at stale 800x800 cleared requested")
+		}
+		if len(defaultSizeCalls) != 2 || defaultSizeCalls[1] != [2]int32{800, 770} {
+			t.Fatalf("gtkWindowSetDefaultSize calls after relayout = %v, want second call [800 770]", defaultSizeCalls)
+		}
+
+		width, height = 800, 770
+		w.laidOut()
+		if w.requested != nil {
+			t.Fatalf("requested still pending after 800x770 layout: %+v", *w.requested)
+		}
+		if got, want := w.Bounds(), (platform.Rect{X: 100, Y: 100, Width: 800, Height: 800}); got != want {
+			t.Fatalf("final Bounds() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("UseContentSize keeps client size when _NET_FRAME_EXTENTS arrives", func(t *testing.T) {
+		supported = []uint64{atomFrameExtent}
+		frameExtents = nil
+		w := newWindow(platform.WindowOptions{Resizable: true, UseContentSize: true})
+		w.willShow()
+		visible, mapped = true, true
+
+		w.laidOut()
+		if w.requested == nil {
+			t.Fatal("laidOut cleared requested before _NET_FRAME_EXTENTS arrived")
+		}
+
+		originX, originY = 100, 130
+		frameExtents = []uint64{0, 0, 30, 0}
+		w.xConfigured(true, 0)
+		if len(defaultSizeCalls) != 0 {
+			t.Fatalf("UseContentSize unexpectedly resized client: %v", defaultSizeCalls)
+		}
+		if w.requested != nil {
+			t.Fatalf("requested still pending after _NET_FRAME_EXTENTS with UseContentSize: %+v", *w.requested)
+		}
+		if got, want := w.Bounds(), (platform.Rect{X: 100, Y: 100, Width: 800, Height: 830}); got != want {
+			t.Fatalf("Bounds() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("WM without _NET_FRAME_EXTENTS support completes on layout", func(t *testing.T) {
+		supported = nil
+		frameExtents = nil
+		w := newWindow(platform.WindowOptions{Resizable: true})
+		w.willShow()
+		visible, mapped = true, true
+
+		w.laidOut()
+		if w.requested != nil {
+			t.Fatalf("requested stalled on WM without _NET_FRAME_EXTENTS: %+v", *w.requested)
+		}
+	})
+
+	t.Run("frameless window does not wait for _NET_FRAME_EXTENTS", func(t *testing.T) {
+		supported = []uint64{atomFrameExtent}
+		frameExtents = nil
+		w := newWindow(platform.WindowOptions{Resizable: true, Frameless: true})
+		w.willShow()
+		visible, mapped = true, true
+
+		w.laidOut()
+		if w.requested != nil {
+			t.Fatalf("frameless window stalled waiting for _NET_FRAME_EXTENTS: %+v", *w.requested)
 		}
 	})
 }

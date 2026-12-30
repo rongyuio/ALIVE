@@ -103,7 +103,7 @@ ui.TextInput(app.email).
 | `Drawer` | 从侧边滑入的面板 |
 | `PageView`、`PageDots` | 用手指轻扫切换的页面，在接近时才构建 |
 | `SwipeRow` | 用手指轻扫到一边以显示操作的行 |
-| `Wheel`、`DatePicker`、`TimePicker` | 可转动的滚轮，选择变化时有触感反馈；时间按用户所在地区的写法显示为 12 小时制或 24 小时制 |
+| `Wheel`、`DatePicker`、`TimePicker` | 可转动的滚轮，支持手指滑动、鼠标滚轮与触控板滚动，选择变化时有触感反馈；时间按用户所在地区的写法显示为 12 小时制或 24 小时制 |
 | `TopBar`、`BottomBar`、`FloatingButton` | 由应用绘制的栏，用于在一个窗口内部路由 |
 | `ListRow`、`Section` | 行及行的分组，带按下时的外观 |
 | `Ink` | Material 的水波纹 |

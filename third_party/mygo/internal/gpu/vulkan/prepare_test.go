@@ -474,3 +474,80 @@ func TestPrepareBuildsInitialPipeline(t *testing.T) {
 		t.Fatalf("Prepare unnecessarily built the full general uber-shader %+v", full)
 	}
 }
+
+// TestDropKept checks that DropKept gives back the device Prepare kept
+// for a renderer that none made, and would keep for one for as long as
+// the process runs (#4132): the next one, made as a window shown again
+// asks for it, makes a device again rather than tell of the one that
+// went, so that the frame draws in memory while it is made (ui's
+// waitGPU) as the first frame of a window does.
+func TestDropKept(t *testing.T) {
+	if os.Getenv("MYGO_TEST_DROP_KEPT") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestDropKept$", "-test.v")
+		cmd.Env = append(os.Environ(), "MYGO_TEST_DROP_KEPT=1")
+		out, err := cmd.CombinedOutput()
+		t.Logf("%s", out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	resetState := func() {
+		prepared.Lock()
+		prepared.busy, prepared.done, prepared.err, prepared.ready = false, false, nil, nil
+		prepared.Unlock()
+		devices.Lock()
+		devices.current, devices.kept = nil, nil
+		devices.Unlock()
+	}
+	resetState()
+	t.Cleanup(resetState)
+	t.Setenv("MYGO_GPU", "1")
+
+	fakeDev := &device{}
+	var makeCalls atomic.Int32
+	prevMake := makeDevice
+	makeDevice = func(bool, string, []platform.DMABUFFormat) (*device, error) {
+		makeCalls.Add(1)
+		return fakeDev, nil
+	}
+	t.Cleanup(func() { makeDevice = prevMake })
+	prevPipe := preparePipelines
+	preparePipelines = func(*device) error { return nil }
+	t.Cleanup(func() { preparePipelines = prevPipe })
+
+	if Prepare(&toolkit{}, nil) {
+		t.Fatal("Prepare reported a device made where none is")
+	}
+	wait.Until(t, "Prepare to make and keep the device", func() bool {
+		devices.Lock()
+		defer devices.Unlock()
+		return devices.kept == fakeDev
+	})
+
+	DropKept()
+	devices.Lock()
+	current, kept := devices.current, devices.kept
+	devices.Unlock()
+	if current != nil || kept != nil {
+		t.Fatalf("the device made for no renderer stayed: current=%v kept=%v", current != nil, kept != nil)
+	}
+
+	if Prepare(&toolkit{}, nil) {
+		t.Fatal("Prepare told of the device DropKept gave back")
+	}
+	wait.Until(t, "the device to be made again", func() bool {
+		prepared.Lock()
+		defer prepared.Unlock()
+		return !prepared.busy
+	})
+	if n := makeCalls.Load(); n != 2 {
+		t.Fatalf("makeDevice called %d times, want 2: one made again after the drop", n)
+	}
+	devices.Lock()
+	current, kept = devices.current, devices.kept
+	devices.Unlock()
+	if current != fakeDev || kept != fakeDev || fakeDev.refs != 1 {
+		t.Fatalf("the device made again: current=%v kept=%v refs=%d", current == fakeDev, kept == fakeDev, fakeDev.refs)
+	}
+}

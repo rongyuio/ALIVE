@@ -24,6 +24,8 @@ slower than the CPU renderer.
 Environment variables:
 
 - `MYGO_GPU=0` forces the CPU renderer on every platform.
+- `MYGO_PARTIAL=0` draws every frame whole instead of redrawing only
+  damaged rectangles.
 - `MYGO_GPU=1` on Linux takes Vulkan even on a software driver
   (lavapipe).
 - `MYGO_GPU_DEVICE` on Linux picks one of several GPUs, by its index in

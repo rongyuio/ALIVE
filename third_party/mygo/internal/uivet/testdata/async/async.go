@@ -34,14 +34,31 @@ func (a *app) view() {
 				return fetchUser(ctx, id)
 			})
 			_ = user.Get() // want `user.Get\(\) reads a signal in a view's body`
+			_ = user.Any() // want `user.Any\(\) reads a signal in a view's body`
+			_ = user.Err() // want `user.Err\(\) reads a signal in a view's body`
+			_ = user.Peek()
+			ui.Text(func() string {
+				if err := user.Err(); err != nil {
+					return err.Error()
+				}
+				return ""
+			})
+			ui.Dynamic(func() { _ = user.Err() })
+			ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
+				_ = user.Err() // want `user.Err\(\) reads a signal in a Draw function`
+			})
 			ui.Text(user.Get)
 			ui.Text("Updating…").Hidden(func() bool { return !ui.IsPending(func() { user.Get() }) })
 			ui.Refresh(user) // want `ui.Refresh in a view's body fetches again`
-			ui.Button("Reload").OnClick(func() { ui.Refresh(user) })
+			ui.Button("Reload").OnClick(func() {
+				_ = user.Err()
+				ui.Refresh(user)
+			})
 			ui.Watch(user.Get, func(v, _ string) { a.shown.Set(len(v)) })
 			ui.Text(fmt.Sprintf("%v", user)) // want `fmt.Sprintf formats signal user`
 			ui.Textf("%v", user)
 			go func() {
+				_ = user.Err() // want `user.Err\(\) reads a signal in a goroutine`
 				ui.Refresh(user) // want `ui.Refresh in a goroutine`
 			}()
 			ui.RefreshCoalesced(user) // want `ui.RefreshCoalesced in a view's body fetches again`

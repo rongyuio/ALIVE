@@ -477,3 +477,58 @@ func TestNativeViewContentSizeChange(t *testing.T) {
 		t.Fatalf("after content resize placed = %+v, want 1 placement", tt.h.plat.placed)
 	}
 }
+
+type orderHost struct {
+	*testHost
+	log []string
+}
+
+func (h *orderHost) present(s *scene.Scene) {
+	h.log = append(h.log, "present")
+	h.testHost.present(s)
+}
+
+func (h *orderHost) placeWebViews(list []platform.WebViewPlacement) {
+	h.log = append(h.log, "place")
+	h.testHost.placeWebViews(list)
+}
+
+// Growing a placed web view places it before present so the underlying visuals
+// expand before the enlarged hole shows; shrinking or shifting places after
+// present, and each frame calls placeWebViews at most once (#2870).
+func TestWebViewPlaceOrder(t *testing.T) {
+	page := newTestWebView()
+	top := NewSignal(float32(20))
+	height := NewSignal(float32(100))
+	tt := NewTester(func() {
+		Box().Style(fill).Children(func() {
+			WebView(page).Style(style.Dynamic(func() style.Attr {
+				return style.Of(style.Position(style.Absolute), style.Left(0), style.Top(top.Get()), style.Width(200), style.Height(height.Get()))
+			}))
+		})
+	}, 400, 300)
+	oh := &orderHost{testHost: tt.h}
+	tt.e.host = oh
+	check := func(name string, want []string) {
+		t.Helper()
+		oh.log = nil
+		tt.Frame()
+		if len(oh.log) != len(want) {
+			t.Fatalf("%s: order %v, want %v", name, oh.log, want)
+		}
+		for i := range want {
+			if oh.log[i] != want[i] {
+				t.Fatalf("%s: order %v, want %v", name, oh.log, want)
+			}
+		}
+	}
+	height.Set(180)
+	check("grow", []string{"place", "present"})
+	height.Set(100)
+	check("shrink", []string{"present", "place"})
+	top.Set(60)
+	check("shift", []string{"present", "place"})
+	top.Set(20)
+	height.Set(200)
+	check("expand both ends", []string{"place", "present"})
+}

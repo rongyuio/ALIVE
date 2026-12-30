@@ -734,11 +734,9 @@ func itemPlayedToEnd(self objc.ID, _ objc.SEL, note objc.ID) {
 }
 
 // loadDelegate registers the class of the delegates that answer an
-// AVAssetResourceLoader from bytes in memory, on a queue of their own.
-func loadDelegate() error {
-	if loaderClass != 0 {
-		return nil
-	}
+// AVAssetResourceLoader from bytes in memory, on a queue of their own:
+// once, though several goroutines may each open the first video.
+var loadDelegate = sync.OnceValue(func() error {
 	// The protocol is in the runtime only if something compiled against
 	// it loaded: a nil one in the class's list would crash the runtime
 	// when AVFoundation asks the class for a method's signature.
@@ -758,7 +756,7 @@ func loadDelegate() error {
 	}
 	loaderQueue = dispatchQueueCreate("mygo.video.data", 0)
 	return nil
-}
+})
 
 // answerLoading answers a request for bytes of a video in memory: what
 // they are, and those asked for.

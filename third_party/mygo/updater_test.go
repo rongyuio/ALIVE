@@ -569,6 +569,166 @@ func TestUpdaterProvesOnShow(t *testing.T) {
 	}
 }
 
+// Updater.JudgeStart lets an app judge its start before work in main that
+// can fail ahead of App.Run: it runs updatedStart at most once (so App.Run
+// does not run it again), skips MYGO_GENERATE, rolls back a version that
+// ends before App.Run, and lets the first window prove a start that goes on.
+func TestUpdaterJudgeStart(t *testing.T) {
+	t.Run("once and skips generate mode", func(t *testing.T) {
+		oldStart := updatedStart
+		t.Cleanup(func() {
+			updatedStart = oldStart
+			updatedStartOnce = sync.Once{}
+		})
+		var calls int
+		updatedStart = func() { calls++ }
+		updatedStartOnce = sync.Once{}
+
+		t.Setenv("MYGO_GENERATE", filepath.Join(t.TempDir(), "mygo.ts"))
+		Updater.JudgeStart()
+		if calls != 0 {
+			t.Fatalf("JudgeStart ran under MYGO_GENERATE (%d calls)", calls)
+		}
+
+		t.Setenv("MYGO_GENERATE", "")
+		Updater.JudgeStart()
+		Updater.JudgeStart()
+		runUpdatedStart() // as App.Run does afterwards
+		if calls != 1 {
+			t.Fatalf("updatedStart called %d times, want 1", calls)
+		}
+	})
+
+	t.Run("rolls back before App.Run and proves on first window", func(t *testing.T) {
+		ctx := context.Background()
+		srv, key, _, _ := updateServer(t, "1.2.0", "v2", "")
+		up, err := checkUpdate(ctx, feedSource(srv.URL+"/update.json"), key, "1.1.9", false)
+		if err != nil || up == nil {
+			t.Fatalf("checkUpdate = %+v, %v", up, err)
+		}
+
+		oldStart := updatedStart
+		oldFeed := packageUpdateFeed
+		oldProd := production
+		oldExe := startExe
+		oldRestored := startRestored
+		oldExit := exitAfterRollback
+		oldFile := rolledBackFile
+		oldVersion := App.Version()
+		t.Cleanup(func() {
+			firstStart.Lock()
+			if firstStart.lock != nil {
+				firstStart.lock.Close()
+				firstStart.lock = nil
+			}
+			off := firstStart.off
+			firstStart.target, firstStart.version, firstStart.off = "", "", nil
+			firstStart.Unlock()
+			if off != nil {
+				off()
+			}
+			updatedStart = oldStart
+			updatedStartOnce = sync.Once{}
+			packageUpdateFeed = oldFeed
+			production = oldProd
+			startExe = oldExe
+			startRestored = oldRestored
+			exitAfterRollback = oldExit
+			rolledBackFile = oldFile
+			App.SetVersion(oldVersion)
+		})
+
+		var started []string
+		startRestored = func(target string) bool { started = append(started, target); return true }
+		var exits []int
+		exitAfterRollback = func(code int) { exits = append(exits, code) }
+		rolledBack := filepath.Join(t.TempDir(), "mygo-rolled-back")
+		rolledBackFile = func() (string, error) { return rolledBack, nil }
+		updatedStart = judgeUpdatedStart
+		packageUpdateFeed = "https://example.com/update.json"
+		production = "1"
+		App.SetVersion("1.2.0")
+
+		install := func() (target, main string) {
+			t.Helper()
+			target, main = installedApp(t)
+			if real, err := filepath.EvalSymlinks(target); err == nil {
+				target = real
+				main = filepath.Join(target, "main")
+			}
+			quit := runningApp(t)
+			if err := installUpdate(ctx, httpGet, up.manifest, key, up.current, target, nil); err != nil {
+				t.Fatal(err)
+			}
+			quit()
+			if runtime.GOOS == "darwin" {
+				startExe = filepath.Join(target, "Contents", "MacOS", "main")
+			} else {
+				startExe = main
+			}
+			return target, main
+		}
+
+		// Start 1 calls JudgeStart and crashes before App.Run.
+		target, main := install()
+		prev := previousDir(target)
+		updatedStartOnce = sync.Once{}
+		Updater.JudgeStart()
+		if len(exits) != 0 || len(started) != 0 {
+			t.Fatalf("first start rolled back: exits=%v started=%v", exits, started)
+		}
+		if _, _, isStarted, err := readPreviousMark(prev); err != nil || !isStarted {
+			t.Fatalf("first start mark: started=%v err=%v", isStarted, err)
+		}
+		// Simulate the process ending before App.Run: OS releases the lock.
+		firstStart.Lock()
+		if firstStart.lock != nil {
+			firstStart.lock.Close()
+			firstStart.lock = nil
+		}
+		off := firstStart.off
+		firstStart.target, firstStart.version, firstStart.off = "", "", nil
+		firstStart.Unlock()
+		if off != nil {
+			off()
+		}
+
+		// Start 2 calls JudgeStart and puts 1.1.9 back before the failing work.
+		updatedStartOnce = sync.Once{}
+		Updater.JudgeStart()
+		if len(exits) != 1 || exits[0] != 0 || len(started) != 1 || started[0] != target {
+			t.Fatalf("second start rollback: exits=%v started=%v", exits, started)
+		}
+		if b, _ := os.ReadFile(main); string(b) != "v1" {
+			t.Errorf("after rollback main = %q, want v1", b)
+		}
+		if v := Updater.RolledBack(); v != "1.2.0" {
+			t.Errorf("RolledBack = %q, want 1.2.0", v)
+		}
+		if _, err := os.Stat(prev); err == nil {
+			t.Error("previous version stayed after rollback")
+		}
+
+		// A healthy start that called JudgeStart before App.Run is not judged
+		// again in App.Run and still proves itself when its first window shows.
+		target, _ = install()
+		prev = previousDir(target)
+		updatedStartOnce = sync.Once{}
+		Updater.JudgeStart()
+		runUpdatedStart() // App.Run afterwards is a no-op
+		if _, err := os.Stat(prev); err != nil {
+			t.Fatalf("previous version gone before window showed: %v", err)
+		}
+		w, _ := testWindow(t, WindowOptions{Hidden: true})
+		w.Show()
+		onMain(func() {})
+		deletingPrevious.Wait()
+		if _, err := os.Stat(prev); err == nil {
+			t.Error("previous version stayed after first window showed")
+		}
+	})
+}
+
 // runningApp stands in for the app that installUpdate updates on macOS,
 // where the update waits for the app to exit: quit ends it and returns once
 // the update is in place.

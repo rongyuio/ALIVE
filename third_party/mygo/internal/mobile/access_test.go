@@ -14,9 +14,11 @@ type wireAccessNode struct {
 	value      string
 	hint       string
 	box        platform.RectF
+	visible    platform.RectF
 	states     platform.AccessStates
 	actions    platform.AccessActions
 	level      int
+	order      int
 }
 
 func decodeAccessTree(buf []byte) []wireAccessNode {
@@ -24,16 +26,18 @@ func decodeAccessTree(buf []byte) []wireAccessNode {
 	r := wire.Reader{Buf: buf}
 	for len(r.Buf) > 0 {
 		n := wireAccessNode{
-			id:     r.Int(),
-			parent: r.Int(),
-			role:   platform.AccessRole(r.Int()),
-			label:  r.String(),
-			value:  r.String(),
-			hint:   r.String(),
-			box:    platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
-			states: platform.AccessStates(r.Int()),
+			id:      r.Int(),
+			parent:  r.Int(),
+			role:    platform.AccessRole(r.Int()),
+			label:   r.String(),
+			value:   r.String(),
+			hint:    r.String(),
+			box:     platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
+			visible: platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
+			states:  platform.AccessStates(r.Int()),
 			actions: platform.AccessActions(r.Int()),
-			level:  r.Int(),
+			level:   r.Int(),
+			order:   r.Int(),
 		}
 		out = append(out, n)
 	}
@@ -158,5 +162,41 @@ func TestAccessTreeContainersAndUnnamedItemsKeepChildren(t *testing.T) {
 		if got[i].id != id {
 			t.Errorf("stop %d: id=%d, want %d", i, got[i].id, id)
 		}
+	}
+}
+
+// accessTree encodes each stop's Visible box (for clipped scroll rows) and
+// paint-order rank (from HitOrder when z-ordering puts an earlier stop above
+// a later one) so phone hit tests resolve explore-by-touch accurately (#4917).
+func TestAccessTreeEncodesVisibleAndHitOrder(t *testing.T) {
+	closeBox := platform.RectF{X: 320, Y: 12, W: 56, H: 36}
+	rowBox := platform.RectF{X: 0, Y: 20, W: 390, H: 90}
+	rowVis := platform.RectF{X: 0, Y: 60, W: 390, H: 50}
+	s := &surface{accessOn: true, access: &platform.AccessTree{
+		Nodes: []platform.AccessNode{
+			{ID: 1, Parent: -1, Role: platform.RoleGroup, Label: "Sheet", Bounds: platform.RectF{W: 390, H: 600}, Visible: platform.RectF{W: 390, H: 600}},
+			{ID: 2, Parent: 0, Role: platform.RoleButton, Label: "Close", Bounds: closeBox, Visible: closeBox},
+			{ID: 3, Parent: 0, Role: platform.RoleList, Bounds: platform.RectF{Y: 60, W: 390, H: 540}, Visible: platform.RectF{Y: 60, W: 390, H: 540}},
+			{ID: 4, Parent: 2, Role: platform.RoleListItem, Label: "Row 1", Bounds: rowBox, Visible: rowVis},
+		},
+		// Paint order: Sheet (0), List (2), Row 1 (3), Close (1).
+		HitOrder: []int{0, 2, 3, 1},
+	}}
+
+	got := decodeAccessTree(s.accessTree())
+	if len(got) != 3 {
+		t.Fatalf("got %d stops %+v, want 3 (Sheet, Close, Row 1)", len(got), got)
+	}
+	// Reading order preserved: Sheet, Close, Row 1.
+	if got[0].id != 1 || got[1].id != 2 || got[2].id != 4 {
+		t.Fatalf("reading order IDs = [%d %d %d], want [1 2 4]", got[0].id, got[1].id, got[2].id)
+	}
+	// Row 1 carries both its full Bounds and its clipped Visible rect.
+	if got[2].box != rowBox || got[2].visible != rowVis {
+		t.Errorf("Row 1 box=%v visible=%v, want box=%v visible=%v", got[2].box, got[2].visible, rowBox, rowVis)
+	}
+	// Close has higher paint-order rank than Row 1, which is higher than Sheet.
+	if !(got[1].order > got[2].order && got[2].order > got[0].order) {
+		t.Errorf("paint orders: Sheet=%d Close=%d Row1=%d; want Close > Row1 > Sheet", got[0].order, got[1].order, got[2].order)
 	}
 }

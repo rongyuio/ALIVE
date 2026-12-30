@@ -146,4 +146,4 @@ lx, ly, ok := card.WindowToLocal(x, y)
 
 浮层、菜单和工具提示锚定在其锚点显示的位置，`ScrollIntoView` 和焦点也滚动到元素显示的位置。位于带姿态或缩放的面板中的 [Web 视图](web-view.md)，按自身尺寸排版页面，并随面板一起缩放。
 
-Metal、Direct3D 11、OpenGL、WebGL 2 和 CPU 渲染器都能绘制带姿态的元素和投影的 `Painter.Transform` 矩阵，并保持填充、边框、阴影、文本、路径、图像和效果清晰。
+Metal、Direct3D 11、Vulkan、OpenGL、WebGL 2 和 CPU 渲染器都能绘制带姿态的元素和投影的 `Painter.Transform` 矩阵，并保持填充、边框、阴影、文本、路径、图像和效果清晰。

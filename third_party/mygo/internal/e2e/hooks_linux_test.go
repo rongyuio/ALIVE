@@ -500,3 +500,7 @@ func hitView(*mygo.Window, float64, float64) string { return "" }
 func pointerOnContent(w *mygo.Window, x, y float64) {
 	fake(func() bool { return linux.TestMoveSurfacePointer(w.NativeHandle(), x, y) })
 }
+
+// newScreenSampler: only Windows reads the screen over native UI without
+// the main thread.
+func newScreenSampler(*mygo.Window) pixelReader { return nil }

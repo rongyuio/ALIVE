@@ -40,7 +40,8 @@ ui.Button("Commit").
   otherwise.
 - **Dismissal.** Moving the pointer off the element hides the tip. Pressing
   the element or pressing Escape hides it until the pointer (or focus) leaves
-  and returns.
+  and returns. What a click puts under the pointer, such as a button of the
+  page it opens, shows no tip until the pointer moves.
 - **Scrolling.** The tip hides as the wheel or a touchpad scrolls its element,
   and shows again after the delay once the pointer moves. An element that the
   scroll brings under the pointer shows its tip once the scrolling stops and

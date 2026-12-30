@@ -3,6 +3,7 @@ package keepstate
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"reflect"
 	"sync"
 	"testing"
@@ -10,10 +11,13 @@ import (
 
 	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/internal/scene"
+	"golang.org/x/net/html"
 )
 
 func init() {
 	ownModule = "this test's types are an app's" // not the framework's world
+	none := ""
+	appModule = &none // only this test package unless a test sets it
 }
 
 type inner struct {
@@ -146,10 +150,13 @@ func TestCodeChanged(t *testing.T) {
 }
 
 // A pointer of the framework leads nowhere, whatever it holds: a widget's state
-// may hold a handle that reaches all of a window's elements.
+// may hold a handle that reaches all of a window's elements, even when the
+// running binary's main module is the framework's own (such as examples/*).
 func TestFrameworkPointers(t *testing.T) {
-	defer func(m string) { ownModule = m }(ownModule)
+	defer func(o string, a *string) { ownModule, appModule = o, a }(ownModule, appModule)
 	ownModule = "github.com/egoist/mygo"
+	mod := "github.com/egoist/mygo"
+	appModule = &mod
 	a := &inner{Name: "x"}
 	type holder struct {
 		in  *inner
@@ -161,6 +168,109 @@ func TestFrameworkPointers(t *testing.T) {
 	}
 	if string(data) != "{}" {
 		t.Errorf("wrote %s", data)
+	}
+}
+
+func TestMainModulePath(t *testing.T) {
+	if got := mainModulePath(); got != "github.com/egoist/mygo" {
+		t.Fatalf("mainModulePath() = %q, want %q", got, "github.com/egoist/mygo")
+	}
+}
+
+func TestInModule(t *testing.T) {
+	cases := []struct {
+		path, mod string
+		want      bool
+	}{
+		{"myapp", "myapp", true},
+		{"myapp/drafts", "myapp", true},
+		{"myapp/internal/drafts", "myapp", true},
+		{"myapp2/drafts", "myapp", false},
+		{"github.com/acme/app/drafts", "github.com/acme/app", true},
+		{"github.com/acme/app-extra/drafts", "github.com/acme/app", false},
+		{"myapp/drafts", "", false},
+		{"", "", false},
+	}
+	for _, tc := range cases {
+		if got := inModule(tc.path, tc.mod); got != tc.want {
+			t.Errorf("inModule(%q, %q) = %v, want %v", tc.path, tc.mod, got, tc.want)
+		}
+	}
+}
+
+// Pointers to structs in other packages of the app's own module are followed
+// and kept (including slices and maps of them), while pointers to other
+// modules' and the standard library's types stay as the program made them.
+func TestAppModulePointers(t *testing.T) {
+	defer func(a *string) { appModule = a }(appModule)
+	mod := "github.com/egoist/mygo"
+	appModule = &mod
+
+	type state struct {
+		Value   scene.Color
+		Ptr     *scene.Color
+		List    []*scene.Color
+		ByKey   map[string]*scene.Color
+		Anon    *struct{ Text string }
+		Ext     *html.Attribute
+		ExtList []*html.Attribute
+		Std     *url.URL
+	}
+
+	c1 := scene.Color{R: 10, G: 20, B: 30, A: 255}
+	c2 := scene.Color{R: 40, G: 50, B: 60, A: 255}
+	c3 := scene.Color{R: 70, G: 80, B: 90, A: 255}
+	c4 := scene.Color{R: 100, G: 110, B: 120, A: 255}
+	src := &state{
+		Value:   c1,
+		Ptr:     &c2,
+		List:    []*scene.Color{&c1, &c3},
+		ByKey:   map[string]*scene.Color{"accent": &c4},
+		Anon:    &struct{ Text string }{Text: "hi"},
+		Ext:     &html.Attribute{Key: "src", Val: "ignored"},
+		ExtList: []*html.Attribute{{Key: "src", Val: "ignored"}},
+		Std:     &url.URL{Scheme: "https", Host: "ignored.example"},
+	}
+	data, err := Encode(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	madeExt := &html.Attribute{Key: "made", Val: "keep"}
+	madeExtList := []*html.Attribute{madeExt}
+	madeStd := &url.URL{Scheme: "https", Host: "made.example"}
+	dst := &state{
+		Ext:     madeExt,
+		ExtList: madeExtList,
+		Std:     madeStd,
+	}
+	if err := Decode(data, dst); err != nil {
+		t.Fatal(err)
+	}
+
+	if dst.Value != c1 {
+		t.Errorf("Value = %+v, want %+v", dst.Value, c1)
+	}
+	if dst.Ptr == nil || *dst.Ptr != c2 {
+		t.Errorf("Ptr = %+v, want %+v", dst.Ptr, c2)
+	}
+	if len(dst.List) != 2 || dst.List[0] == nil || *dst.List[0] != c1 || dst.List[1] == nil || *dst.List[1] != c3 {
+		t.Errorf("List = %+v, want [%+v %+v]", dst.List, c1, c3)
+	}
+	if len(dst.ByKey) != 1 || dst.ByKey["accent"] == nil || *dst.ByKey["accent"] != c4 {
+		t.Errorf("ByKey = %+v, want accent=%+v", dst.ByKey, c4)
+	}
+	if dst.Anon == nil || dst.Anon.Text != "hi" {
+		t.Errorf("Anon = %+v, want hi", dst.Anon)
+	}
+	if dst.Ext != madeExt || dst.Ext.Val != "keep" {
+		t.Errorf("Ext changed: %+v", dst.Ext)
+	}
+	if len(dst.ExtList) != 1 || dst.ExtList[0] != madeExt {
+		t.Errorf("ExtList changed: %+v", dst.ExtList)
+	}
+	if dst.Std != madeStd || dst.Std.Host != "made.example" {
+		t.Errorf("Std changed: %+v", dst.Std)
 	}
 }
 

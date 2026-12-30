@@ -14,7 +14,7 @@ ui.List(files, func(f File) int { return f.ID }, func(f File, r ui.ListRow) {
 	OnActivate(openFile).Label("Files")
 ```
 
-`items` 是一个切片，或者是列表跟随的 `*ui.Signal[[]T]`、`*ui.Memo[[]T]` 或 `func() []T`。`key` 为每个条目返回唯一的可比较键，`row` 在一行显示期间只构建一次它的内容。条目变化时，键仍然存在的行会被保留；键对应的条目发生了变化的行会重新构建（与 [`ui.For`](views.md#会变化的结构) 一样）。条目中独立变化的字段，要放在各自的信号中。
+`items` 是一个切片，或者是列表跟随的 `*ui.Signal[[]T]`、`*ui.Memo[[]T]` 或 `func() []T`。`key` 为每个条目返回唯一的可比较键，`row` 在一行显示期间只构建一次它的内容。条目变化时，键仍然存在的行会被保留；键对应的条目发生了变化的行会重新构建（与 [`ui.For`](views.md#会变化的结构) 一样）。条目中独立变化的字段，要放在各自的信号中；装有输入和复选框的行是[可编辑的行](views.md#可编辑的行)。
 
 每一行都会接收一个 `ui.ListRow`，其中有：
 

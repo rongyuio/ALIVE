@@ -1,6 +1,6 @@
 # 原生 UI
 
-窗口可以显示由 MyGo 自己绘制的用户界面，而不是网页。你用 Go 和 `ui` 包来写它：没有 HTML，没有 JavaScript，也没有前端构建，窗口不会启动 webview，因此能立刻打开，内存占用也很少。MyGo 用 GPU 绘制它：macOS 上用 Metal，Windows 上用 Direct3D 11，Linux 上用 OpenGL。
+窗口可以显示由 MyGo 自己绘制的用户界面，而不是网页。你用 Go 和 `ui` 包来写它：没有 HTML，没有 JavaScript，也没有前端构建，窗口不会启动 webview，因此能立刻打开，内存占用也很少。MyGo 用 GPU 绘制它：macOS 上用 Metal，Windows 上用 Direct3D 11，Linux 上用 Vulkan。
 
 ```go
 package main

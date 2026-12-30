@@ -415,9 +415,12 @@ st.Update(func(m *Model) { ui.Reconcile(&m.Todos, fresh, todoID) })
 
 Entries that are pointers stay the pointers they were, with the new
 values copied in, which keeps the rows of a `ForStore` keyed by the pointer
-itself. `ui.ReconcileByIndex` matches entries by their position instead,
-as `reconcile(value, null)`: for data of a fixed shape that changes in
-place, as a dashboard's.
+itself. Rows that hold signals, as editable rows do, are not entries to
+reconcile: take the fresh values through the surviving rows' signals
+instead (see [Views](views.md#editable-rows)), or reconciling would copy
+each fresh row's signals over the ones its views bind. `ui.ReconcileByIndex`
+matches entries by their position instead, as `reconcile(value, null)`: for
+data of a fixed shape that changes in place, as a dashboard's.
 
 ### Reads and writes that go wrong
 

@@ -46,6 +46,44 @@ func TestControlsSayTheLanguage(t *testing.T) {
 	}
 }
 
+// TestAccessWordsSayTheLanguage checks that the role words the tree
+// carries for the bridges that read them (AccessTree.Words, as Windows'
+// LocalizedControlType) say the window's language, the same while it
+// holds, so that a tree that changed nothing else is not told again
+// (sameAccess), and made anew as it changes.
+func TestAccessWordsSayTheLanguage(t *testing.T) {
+	tt := NewTester(func() {
+		Column().Children(func() {
+			Switch(NewSignal(false), "Wi-Fi")
+			Text("Settings").Role(RoleHeading)
+		})
+	}, 300, 200)
+	t.Cleanup(func() { tt.SetLocale("") })
+	en := accessOn(tt).Words
+	if en == nil || en.ToggleSwitch != "toggle switch" || en.Heading != "heading" ||
+		en.SearchBox != "search box" || en.ContentInfo != "content information" {
+		t.Fatalf("in English: %+v", en)
+	}
+	for _, lang := range []string{"ja", "zh-Hans", "zh-Hant", ""} {
+		tt.SetLocale(lang)
+		tx := l10n.In(lang)
+		words := accessOn(tt).Words
+		if words.ToggleSwitch != tx.ToggleSwitch() || words.Heading != tx.Heading() ||
+			words.AlertDialog != tx.AlertDialog() || words.Complementary != tx.Complementary() ||
+			words.RowHeader != tx.RowHeader() {
+			t.Errorf("in %s: %+v", lang, words)
+		}
+	}
+	// The language holding, the words are the same, as a tree told again
+	// compares equal (sameAccess).
+	tt.SetLocale("ja")
+	a := accessOn(tt).Words
+	tt.Frame()
+	if b := accessOn(tt).Words; b != a {
+		t.Error("the role words are made anew as the language holds")
+	}
+}
+
 // TestValueControlsSayTheLanguage checks that the parts of the number
 // fields, the stepper and the color picker that only assistive technology
 // hears named are named in the window's language, as it changes too,

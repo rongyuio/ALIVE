@@ -362,10 +362,14 @@ func checkForUpdates(ctx context.Context) {
   offered no more, only a newer one, and `RolledBack` returns it once, for
   the app to tell the user. That
   version is remembered in `mygo-rolled-back` in the app's user data,
-  written where `PathUserData` is as `App.Run` starts: an app that moves
-  it with `App.SetPath` does so before `Run`, or the file is not found
-  there and that version may be offered again. An app without windows,
-  as one of the menu bar's, calls `ConfirmStart` once it is up. The
+  written where `PathUserData` is when the start is judged: by default as
+  `App.Run` starts, or earlier if the app calls `Updater.JudgeStart`. An
+  app that does work that can fail before `App.Run` — such as opening a
+  database, migrating data or reading settings — calls `JudgeStart`
+  before it, after any `App.SetName` or `App.SetPath` for `PathUserData`
+  and after any command-line handling that exits without starting the
+  app; `App.Run` then does not judge the start again. An app without
+  windows, as one of the menu bar's, calls `ConfirmStart` once it is up. The
   previous version waits in `.mygo-previous` in the app's folder, or
   beside the bundle on macOS (`.My App.app.previous`) or the AppImage on
   Linux (`.my-app.AppImage.previous`); the uninstallers

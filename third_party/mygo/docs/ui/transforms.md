@@ -192,6 +192,6 @@ the focus scroll to where an element shows. A [web
 view](web-view.md) in a posed or scaled panel shows its page laid out at
 its own size and scaled with the panel.
 
-Metal, Direct3D 11, OpenGL, WebGL 2 and the CPU renderer all draw posed
+Metal, Direct3D 11, Vulkan, OpenGL, WebGL 2 and the CPU renderer all draw posed
 elements and projective `Painter.Transform` matrices, keeping fills,
 borders, shadows, text, paths, images and effects sharp.
