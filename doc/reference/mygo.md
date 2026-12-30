@@ -28,7 +28,7 @@ demuxer 缓存上限：`Options.CacheBytes` 透传到 `engine.go` 的 `newNative
 
 `libmpv-2.dll` 为什么不在这个插件里：mpv 官方不发 Windows 二进制，第三方构建（shinchiro）只发整个 `.7z`，而 `mygo-plugin.json` 只能吃一个文件 + sha256。所以我们取包、验包、抽单文件（`tools/buildkit` 的 `fetch-mpv`），产物是应用资源 `resources/libmpv-2.dll`；运行时只听 `App.Path(PathResources)`。
 
-零拷贝 device 共用（2026-12-18）：`plugins/video/d3d11_windows.go` 的 `acquireDecoderDevice` / `releaseDecoderDevice` 用引用计数管一只进程共用的 D3D11 device，所有 `gpuTarget` 共用它；`decoderDevRenderMu` 串行化这只 device 的 immediate context（各路的 `mpv_render_*`、`renderFree` 与 `readPixels` 的 `CopyResource`）。依据是上游 mpv 0.42 的 D3D11 render 后端收宿主 device 并在其上开多线程保护。实测（RX 9070 XT，1080p，零拷贝）每条引擎空载比各自一只 device 省约 20MB 工作集。升级时上游若做了共享 device，删这份补丁。
+零拷贝 device 每路一只（`d3d11_windows.go` 的 `newDecoderDevice`，不要改回共用）：所有 `gpuTarget` 共用一只 D3D11 device 能省约 350MB 工作集（#97 实测 12 格墙 8 路在播），但共用的 immediate context 上，躲到播放页背后的墙格做 d3d11va 解码时会把播放页那一路的渲染拖住：真流 6 格墙实测播放页帧间隔 p95 从 18ms 拉到 31–42ms，15 秒 45 个 >33ms 空档。改回每路一只 device、其余不变：同一场景 p95 18.2ms、0 个 >33ms。两条路都试过暂停墙格或运行时切软解——前者让播放位置永久落后直播，后者切回硬解要等关键帧、画面顿住并触发缓冲，都不能用。
 
 视频文档在 `third_party/mygo/docs/ui/video.md`，示例在 `third_party/mygo/examples/video/`。
 
