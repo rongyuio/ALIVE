@@ -65,6 +65,12 @@ func appSchemes() []string {
 }
 
 func (h *windowHandler) SchemeRequest(req *platform.SchemeRequest) {
+	if !webViewBuilt {
+		// No page asks (mygo_nowebview): serving schemes is left out.
+		req.Responder.Respond(statusNotFound, nil)
+		req.Responder.Finish()
+		return
+	}
 	if h.w.ipcRequest(req) {
 		return
 	}
@@ -476,7 +482,11 @@ or build it with <code>mygo build</code>, which embeds <code>frontendDist</code>
 `))
 }
 
-func (h *windowHandler) SchemeDownload(rawURL string) { go downloadScheme(h, rawURL) }
+func (h *windowHandler) SchemeDownload(rawURL string) {
+	if webViewBuilt {
+		go downloadScheme(h, rawURL)
+	}
+}
 
 // downloadScheme serves a URL of a custom scheme into a download.
 func downloadScheme(h *windowHandler, rawURL string) {

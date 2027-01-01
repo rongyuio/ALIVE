@@ -262,3 +262,153 @@ func TestSelectableListStopsAtOwnEndNotPage(t *testing.T) {
 		t.Errorf("copied %q, want it to %s", got, scrollRow(29))
 	}
 }
+
+func TestSelectableVirtualListAxes(t *testing.T) {
+	cases := []struct {
+		name       string
+		target     Point
+		shift      bool
+		scrollBoth bool
+		wantX      bool
+		wantY      bool
+		stop       string
+	}{
+		{name: "right", target: Point{X: 297, Y: 50}, wantX: true},
+		{name: "bottom", target: Point{X: 150, Y: 119}, wantY: true},
+		{name: "shift bottom", target: Point{X: 150, Y: 119}, shift: true, wantY: true},
+		{name: "bottom-right", target: Point{X: 297, Y: 119}, wantX: true, wantY: true, stop: "release"},
+		{name: "shift bottom-right", target: Point{X: 297, Y: 119}, shift: true, wantX: true, wantY: true, stop: "cancel"},
+		{name: "bottom-right ScrollBoth", target: Point{X: 297, Y: 119}, scrollBoth: true, wantX: true, wantY: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			scroll := NewScrollState()
+			var col Element
+			var list *ListElement[int, int]
+			tt := NewTester(func() {
+				col = Column().Selectable().Children(func() {
+					attrs := []style.Attr{style.Height(100), style.NoShrink(true)}
+					if tc.scrollBoth {
+						attrs = append(attrs, style.Overflow(style.ScrollBoth))
+					}
+					list = List(ints(36), self, func(i int, _ ListRow) {
+						Text(scrollRow(i))
+					}).RowHeight(20).RowWidth(1340).Style(attrs...)
+					list.TrackScroll(scroll)
+				})
+			}, 300, 200)
+			start := Point{X: 4, Y: 25}
+			if row1, ok := tt.Find(scrollRow(1)); !ok || !row1.Contains(start) {
+				t.Fatalf("start %v not inside %s (%v)", start, scrollRow(1), row1)
+			}
+			if list.ScrollX() != 0 || scroll.Y() != 0 || scroll.MaxY() <= 0 {
+				t.Fatalf("unexpected initial scroll: x=%v y=%v maxY=%v", list.ScrollX(), scroll.Y(), scroll.MaxY())
+			}
+			if tc.shift {
+				tt.HoldModifiers(Shift)
+			}
+			tt.PressButton(start, 0, 1)
+			if !col.Selecting() {
+				t.Fatal("expected Selecting() to be true after PressButton")
+			}
+			tt.MoveTo(tc.target)
+			sx, sy := list.ScrollX(), scroll.Y()
+			if sx < 0 || sy < 0 || (sx > 0) != tc.wantX || (sy > 0) != tc.wantY {
+				t.Fatalf("after move to %v: scroll = (%v, %v), want moved=(%v, %v)", tc.target, sx, sy, tc.wantX, tc.wantY)
+			}
+			if tc.stop == "" {
+				tt.ReleaseButton(tc.target, 0)
+				return
+			}
+			tt.Advance(16 * time.Millisecond)
+			sx2, sy2 := list.ScrollX(), scroll.Y()
+			_, contentX, viewX := list.v.barX()
+			if sx2 <= sx || sy2 <= sy || sx2 >= float32(contentX-viewX) || sy2 >= scroll.MaxY() {
+				t.Fatalf("after extra frame: scroll = (%v, %v) -> (%v, %v), limits = (%v, %v)",
+					sx, sy, sx2, sy2, contentX-viewX, scroll.MaxY())
+			}
+			if tc.stop == "release" {
+				tt.ReleaseButton(tc.target, 0)
+			} else {
+				tt.CancelPress()
+			}
+			if col.Selecting() {
+				t.Fatalf("expected Selecting() to be false after %s", tc.stop)
+			}
+			tt.Advance(160 * time.Millisecond)
+			if list.ScrollX() != sx2 || scroll.Y() != sy2 {
+				t.Fatalf("after %s and 160ms: scroll moved from (%v, %v) to (%v, %v)",
+					tc.stop, sx2, sy2, list.ScrollX(), scroll.Y())
+			}
+		})
+	}
+}
+
+func TestSelectableVirtualListOnScroll(t *testing.T) {
+	cases := []struct {
+		name       string
+		hasHandler bool
+		consume    bool
+	}{
+		{name: "no OnScroll"},
+		{name: "OnScroll false", hasHandler: true, consume: false},
+		{name: "OnScroll true", hasHandler: true, consume: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			scroll := NewScrollState()
+			var col Element
+			var list *ListElement[int, int]
+			var calls int
+			tt := NewTester(func() {
+				col = Column().Selectable().Children(func() {
+					list = List(ints(30), self, func(i int, _ ListRow) {
+						Text(fmt.Sprintf("Line %02d", i))
+					}).RowHeight(20).Style(style.Height(100), style.NoShrink(true))
+					list.TrackScroll(scroll)
+					if tc.hasHandler {
+						list.OnScroll(func(ScrollEvent) bool {
+							calls++
+							return tc.consume
+						})
+					}
+				})
+			}, 300, 200)
+			start := Point{X: 1, Y: 30}
+			if line1, ok := tt.Find("Line 01"); !ok || !line1.Contains(start) {
+				t.Fatalf("start %v not inside Line 01 (%v)", start, line1)
+			}
+			if list.ScrollX() != 0 || scroll.Y() != 0 || scroll.MaxY() <= 0 {
+				t.Fatalf("unexpected initial scroll: x=%v y=%v maxY=%v", list.ScrollX(), scroll.Y(), scroll.MaxY())
+			}
+			tt.PressButton(start, 0, 1)
+			if !col.Selecting() {
+				t.Fatal("expected Selecting() to be true after PressButton")
+			}
+			target := Point{X: 150, Y: 120}
+			tt.MoveTo(target)
+			y1 := scroll.Y()
+			tt.Advance(160 * time.Millisecond)
+			y2 := scroll.Y()
+			if y1 <= 0 || y2 <= y1 || list.ScrollX() != 0 || calls != 0 {
+				t.Fatalf("drag scroll: y1=%v y2=%v x=%v calls=%d, want y2>y1>0 x=0 calls=0",
+					y1, y2, list.ScrollX(), calls)
+			}
+			tt.ReleaseButton(target, 0)
+			if col.Selecting() {
+				t.Fatal("expected Selecting() to be false after release")
+			}
+			tt.Advance(160 * time.Millisecond)
+			if scroll.Y() != y2 || list.ScrollX() != 0 || calls != 0 {
+				t.Fatalf("after release and 160ms: y=%v (want %v) x=%v calls=%d",
+					scroll.Y(), y2, list.ScrollX(), calls)
+			}
+			if tc.hasHandler {
+				tt.Scroll(start, 0, 20)
+				if calls != 1 {
+					t.Fatalf("after wheel scroll: calls=%d, want 1", calls)
+				}
+			}
+		})
+	}
+}

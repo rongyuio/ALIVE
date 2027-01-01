@@ -17,8 +17,8 @@ func TestCodeEditorMenuDrawnInTheWindow(t *testing.T) {
 	}, 600, 400)
 	tt.Frame()
 	tt.RightClickAt(ui.Point{X: 300, Y: 200})
-	if menu := tt.Menu(); len(menu) != 0 || !tt.HasText("Select All") {
-		t.Fatalf("Menu() %q, drawn %v", menu, tt.HasText("Select All"))
+	if tt.SystemMenu() != nil || !tt.HasText("Select All") {
+		t.Fatalf("SystemMenu() %v, Menu() %q, drawn %v", tt.SystemMenu() != nil, tt.Menu(), tt.HasText("Select All"))
 	}
 	if err := tt.Click("Select All"); err != nil {
 		t.Fatal(err)

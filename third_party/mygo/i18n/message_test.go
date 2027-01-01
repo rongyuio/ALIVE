@@ -120,6 +120,33 @@ func TestMessageValues(t *testing.T) {
 	}
 }
 
+func TestCurrencySkeletonOptionalFraction(t *testing.T) {
+	for _, c := range []struct {
+		msg    string
+		locale string
+		args   map[string]any
+		want   string
+	}{
+		{"{price, number, ::currency/EUR .##}", "en", map[string]any{"price": 1.5}, "€1.5"},
+		{"{price, number, ::currency/EUR .##}", "en", map[string]any{"price": 1}, "€1"},
+		{"{price, number, ::currency/EUR .##}", "en", map[string]any{"price": "1.50"}, "€1.5"},
+		{"{price, number, ::currency/USD .#}", "en", map[string]any{"price": 1}, "$1"},
+		{"{price, number, ::currency/USD .#}", "en", map[string]any{"price": 1.25}, "$1.3"},
+		{"{price, number, ::currency/BHD .##}", "en", map[string]any{"price": 1}, "BHD\u00a01"},
+		{"{price, number, ::currency/EUR .##}", "de", map[string]any{"price": 1.5}, "1,5\u00a0€"},
+		{"{price, number, ::currency/EUR .0#}", "en", map[string]any{"price": 1}, "€1.0"},
+		// Ensure the cached formatter without an explicit min=0 is unaffected.
+		{"{price, number, ::currency/EUR}", "en", map[string]any{"price": 1.5}, "€1.50"},
+	} {
+		if got := MustParseMessage(c.msg).Format(c.locale, c.args); got != c.want {
+			t.Errorf("%q in %s with %v = %q, want %q", c.msg, c.locale, c.args, got, c.want)
+		}
+	}
+	if got := FormatNumber("en", 1, NumberOptions{Currency: CurrencyOf("EUR"), MaxFractionDigits: 2}); got != "€1.00" {
+		t.Errorf("FormatNumber(EUR, 1, max=2) = %q, want %q", got, "€1.00")
+	}
+}
+
 type stringer string
 
 func (s stringer) String() string { return string(s) }

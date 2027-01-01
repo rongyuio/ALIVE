@@ -104,3 +104,121 @@ func TestSegmented(t *testing.T) {
 	}
 	_ = fmt.Sprint
 }
+
+func TestTabsWrapBadgeAndUnderline(t *testing.T) {
+	labels := []string{"Params", "Body", "Headers", "Auth", "Response", "Vars", "Scripts", "Tests", "Docs", "Settings"}
+
+	// Ten tabs in a 360-DIP column wrap onto two lines while keeping click,
+	// arrow-key navigation, and the accent underline on the chosen tab.
+	tab := NewSignal(0)
+	var tabs *ChoiceElement
+	tt := NewTester(func() {
+		Column().Style(style.Width(360)).Children(func() {
+			tabs = Tabs(tab, labels...)
+			tabs.Style(style.Wrap(true))
+		})
+	}, 400, 300)
+	list := tabs.Bounds()
+	first, last := tabs.Choice(0).Bounds(), tabs.Choice(len(labels)-1).Bounds()
+	if list.W != 360 || !(last.Y > first.Y) || !(list.H > first.H) {
+		t.Fatalf("expected wrapped tabs on two lines: list=%v first=%v last=%v", list, first, last)
+	}
+	// Find the first tab on the second line, click it, then advance with Right.
+	wrapped := -1
+	for i := range labels {
+		if tabs.Choice(i).Bounds().Y > first.Y {
+			wrapped = i
+			break
+		}
+	}
+	if wrapped < 0 || wrapped+1 >= len(labels) {
+		t.Fatalf("expected at least two tabs on the second line, first wrapped=%d", wrapped)
+	}
+	tt.Click(labels[wrapped])
+	if tab.Peek() != wrapped {
+		t.Fatalf("click wrapped tab %d: got %d", wrapped, tab.Peek())
+	}
+	tt.Key(0, KeyRight)
+	chosen := wrapped + 1
+	if tab.Peek() != chosen || !focused(tt, labels[chosen]) {
+		t.Fatalf("KeyRight on wrapped line: tab=%d", tab.Peek())
+	}
+	img := tt.Image()
+	chosenBox := tabs.Choice(chosen).Bounds()
+	gotChosen := img.RGBAAt(int(chosenBox.X+chosenBox.W/2), int(chosenBox.Y+chosenBox.H-1))
+	gotOther := img.RGBAAt(int(first.X+first.W/2), int(first.Y+first.H-1))
+	if gotChosen == gotOther {
+		t.Fatalf("expected chosen wrapped tab %d underline pixel %v to differ from unselected %v", chosen, gotChosen, gotOther)
+	}
+
+	// Choice(i).Children appends accessories beside the label without replacing
+	// the label or changing its accessible name; setting Height sizes the bar.
+	tab2 := NewSignal(0)
+	var tabs2 *ChoiceElement
+	tt2 := NewTester(func() {
+		Column().Style(style.Width(360)).Children(func() {
+			tabs2 = Tabs(tab2, "Body", "Headers", "Cookies")
+			tabs2.Style(style.Height(34))
+			for i := range 3 {
+				tabs2.Choice(i).Style(style.Padding(0, 10))
+			}
+			tabs2.Choice(1).Style(style.Gap(4)).Children(func() {
+				Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(style.Palette.Accent))
+				Text("12").Style(style.FontSize(11))
+			})
+		})
+	}, 400, 200)
+	if !tt2.HasText("Headers") || !tt2.HasText("12") {
+		t.Fatalf("expected label and appended count, got %q", tt2.Texts())
+	}
+	if got := tabs2.Bounds().H; got != 34 {
+		t.Errorf("list height = %v, want 34", got)
+	}
+	if got := tabs2.Choice(1).Bounds().H; got != 34 {
+		t.Errorf("tab height = %v, want 34", got)
+	}
+	if n, ok := tt2.AccessByRole(RoleTab, "Headers"); !ok || n.Role != RoleTab {
+		t.Errorf("expected RoleTab named Headers, got ok=%v %+v", ok, n)
+	}
+
+	// Choice(i).Draw(nil) clears the default inset underline; a Checked border
+	// (flush to the edges) or custom Draw can replace it.
+	tabPlain := NewSignal(0)
+	var tabsPlain *ChoiceElement
+	ttPlain := NewTester(func() {
+		Column().Style(style.Width(360), style.Align(style.Start)).Children(func() {
+			tabsPlain = Tabs(tabPlain, "Alpha", "Beta")
+			for i := range 2 {
+				tabsPlain.Choice(i).Draw(nil)
+			}
+		})
+	}, 400, 200)
+	imgPlain := ttPlain.Image()
+	p0, p1 := tabsPlain.Choice(0).Bounds(), tabsPlain.Choice(1).Bounds()
+	if got, other := imgPlain.RGBAAt(int(p0.X+p0.W/2), int(p0.Y+p0.H-1)), imgPlain.RGBAAt(int(p1.X+p1.W/2), int(p1.Y+p1.H-1)); got != other {
+		t.Fatalf("expected Draw(nil) to clear default underline: chosen=%v unselected=%v", got, other)
+	}
+
+	tab3 := NewSignal(0)
+	var tabs3 *ChoiceElement
+	tt3 := NewTester(func() {
+		Column().Style(style.Width(360), style.Align(style.Start)).Children(func() {
+			tabs3 = Tabs(tab3, "Alpha", "Beta")
+			for i := range 2 {
+				tabs3.Choice(i).Draw(nil).Style(
+					style.Radius(0),
+					style.Checked(style.BorderWidth(0, 0, 2, 0), style.BorderColor(style.Palette.Accent)),
+				)
+			}
+		})
+	}, 400, 200)
+	img3 := tt3.Image()
+	aBox, bBox := tabs3.Choice(0).Bounds(), tabs3.Choice(1).Bounds()
+	// Flush bottom border draws at x+1 (inside the 6-DIP inset where the default
+	// underline does not draw).
+	flushEdge := img3.RGBAAt(int(aBox.X+1), int(aBox.Y+aBox.H-1))
+	otherEdge := img3.RGBAAt(int(bBox.X+1), int(bBox.Y+bBox.H-1))
+	if flushEdge == otherEdge {
+		t.Fatalf("expected flush Checked border at left edge %v to differ from unselected %v", flushEdge, otherEdge)
+	}
+}

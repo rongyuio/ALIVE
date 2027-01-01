@@ -1,7 +1,7 @@
 // Package preferences keeps small values of an app between its runs, as
 // UserDefaults and SharedPreferences do, on every platform: a JSON file in
-// the app's data directory, replaced whole, safe from any goroutine. For
-// secrets use mygo.Secrets.
+// the app's data directory, replaced whole, or in browsers the page's
+// localStorage, safe from any goroutine. For secrets use mygo.Secrets.
 //
 //	var theme string
 //	preferences.Get("theme", &theme)
@@ -12,11 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"sync"
-
-	"github.com/egoist/mygo"
 )
 
 var (
@@ -25,25 +21,17 @@ var (
 	values map[string]json.RawMessage
 )
 
-func path() string {
-	dir, err := mygo.App.Path(mygo.PathUserData)
-	if err != nil {
-		dir = os.TempDir()
-	}
-	return filepath.Join(dir, "preferences.json")
-}
-
 // load reads the file, once it can be read: one that can't is not written
 // over, and the next call tries it again.
 func load() error {
-	if loaded {
+	if loaded && !shared {
 		return nil
 	}
-	data, err := os.ReadFile(path())
+	data, err := readFile()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	loaded = true
+	loaded, values = true, nil
 	if err == nil {
 		// One a crash cut short starts over: what it held is preferences.
 		_ = json.Unmarshal(data, &values)
@@ -122,25 +110,9 @@ func write(key string, raw json.RawMessage) error {
 }
 
 func save() error {
-	p := path()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
 	data, err := json.MarshalIndent(values, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".preferences-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), p)
+	return writeFile(data)
 }

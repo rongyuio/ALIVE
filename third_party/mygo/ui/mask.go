@@ -5,6 +5,7 @@ import (
 	"hash/maphash"
 	"math"
 	"slices"
+	"weak"
 
 	"github.com/egoist/mygo/internal/raster"
 	"github.com/egoist/mygo/internal/scene"
@@ -390,9 +391,11 @@ func (p *Painter) pushPathClip(f *flatPath) {
 }
 
 // pathClip is a mask a clip was cut to (Painter.ClipPath, Element.Mask),
-// and the last paint that used it.
+// and the last paint that used it. Scenes hold the masks they draw.
+// The index must not keep the last scene's pixels until another miss:
+// an animation can paint just the remaining shapes indefinitely.
 type pathClip struct {
-	img  *scene.Image
+	img  weak.Pointer[scene.Image]
 	used uint64
 }
 
@@ -446,8 +449,10 @@ func (e *engine) clipMask(f *flatPath, x0, y0 float32, w, h int) *scene.Image {
 func (e *engine) keptMask(key uint64) *scene.Image {
 	ps := e.pathState()
 	if c, ok := ps.clips[key]; ok {
-		c.used = e.paints
-		return c.img
+		if img := c.img.Value(); img != nil {
+			c.used = e.paints
+			return img
+		}
 	}
 	// Sweep stale masks at most once a paint: entries made or used
 	// in this paint carry used == e.paints, so rescanning between
@@ -470,5 +475,5 @@ func (e *engine) keepMask(key uint64, img *scene.Image) {
 	if ps.clips == nil {
 		ps.clips = map[uint64]*pathClip{}
 	}
-	ps.clips[key] = &pathClip{img: img, used: e.paints}
+	ps.clips[key] = &pathClip{img: weak.Make(img), used: e.paints}
 }

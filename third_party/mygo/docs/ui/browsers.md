@@ -76,6 +76,9 @@ tell what the browser did.
   what one lacks and shapes, as for its pages: `system-ui` is the system's
   font, as a page's. Lines break and runs order (bidi) as in package text
   everywhere. Text is not drawn with subpixel antialiasing.
+- **A phone's keyboard** leaves the window the part of the page over it: in
+  Chrome with `interactive-widget=resizes-content`, as in the page above,
+  and in Safari, which does not know it, for a window that fills the page.
 - **Input:** the pointer, with the clicks counted; the wheel, touchpads
   and touchscreens (`OnTouch`, `OnPinch`, touch scrolling); keys; input
   methods, which compose in a text area out of sight at the caret; and the

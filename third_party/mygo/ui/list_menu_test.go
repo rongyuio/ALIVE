@@ -103,6 +103,77 @@ func TestMenuKeyOpensChosenRowsMenu(t *testing.T) {
 	}
 }
 
+func TestMenuKeyOpensFocusedUnchosenRowsMenu(t *testing.T) {
+	for _, selected := range []int{0, 1, 2} {
+		for _, key := range []Key{KeyContextMenu, KeyF10} {
+			t.Run(fmt.Sprintf("selected %d key %v", selected, key), func(t *testing.T) {
+				choice := NewSet[int]()
+				for i := range selected {
+					choice.Add(i)
+				}
+				menuRow := -1
+				var list *ListElement[int, int]
+				tt := NewTester(func() {
+					list = List(ints(4), self, func(i int, r ListRow) {
+						Textf("Row %d", i)
+						r.Element().ContextMenu(func(m *Menu) {
+							menuRow = i
+							m.Item("Delete")
+						})
+					}).RowHeight(30).SelectMany(choice)
+				}, 300, 200)
+				tt.Click("Row 0")
+				choice.Clear()
+				for i := range selected {
+					choice.Add(i)
+				}
+				tt.e.handle(func() { list.ch.lead(3, false) })
+				wantSelection := choice.PeekKeys()
+				slices.Sort(wantSelection)
+				if key == KeyF10 {
+					tt.Key(Shift, key)
+				} else {
+					tt.Key(0, key)
+				}
+				if got := tt.Menu(); !slices.Equal(got, []string{"Delete"}) || menuRow != 3 {
+					t.Fatalf("menu %q opened for row %d, want Row 3", got, menuRow)
+				}
+				tt.CloseMenu()
+				gotSelection := choice.PeekKeys()
+				slices.Sort(gotSelection)
+				if !slices.Equal(gotSelection, wantSelection) {
+					t.Fatalf("selection changed from %v to %v", wantSelection, gotSelection)
+				}
+			})
+		}
+	}
+}
+
+func TestMenuKeyRejectsChangedRowBeforeRelayout(t *testing.T) {
+	type item struct {
+		id   int
+		name string
+	}
+	items := NewSignalFunc([]item{{1, "Old"}}, func(a, b []item) bool { return slices.Equal(a, b) })
+	choice := NewSet[int]()
+	menuOpened := ""
+	tt := NewTester(func() {
+		List(items, func(v item) int { return v.id }, func(v item, r ListRow) {
+			Text(v.name)
+			r.Element().ContextMenu(func(m *Menu) {
+				menuOpened = v.name
+				m.Item("Open")
+			})
+		}).SelectMany(choice)
+	}, 300, 200)
+	tt.Click("Old")
+	items.Set([]item{{1, "New"}})
+	tt.Key(0, KeyContextMenu)
+	if menuOpened != "" || tt.Menu() != nil {
+		t.Fatalf("opened stale row %q menu %v", menuOpened, tt.Menu())
+	}
+}
+
 // Without a row chosen, the menu key opens the list's own menu.
 func TestMenuKeyWithoutChosenRow(t *testing.T) {
 	menuRow := -1
@@ -138,6 +209,52 @@ func TestMenuKeyOpensChosenTableRowsMenu(t *testing.T) {
 	tt.Key(0, KeyContextMenu)
 	if got := tt.Menu(); !slices.Equal(got, []string{"Open"}) || menuRow != 1 {
 		t.Fatalf("the menu key opened %q for row %d, want r1's", got, menuRow)
+	}
+}
+
+func TestMenuKeyOpensFocusedUnchosenTableRowsMenu(t *testing.T) {
+	cols := []TableColumn{{Title: "Name"}, {Title: "Size", Width: 80}}
+	for _, selected := range []int{0, 1, 2} {
+		for _, key := range []Key{KeyContextMenu, KeyF10} {
+			t.Run(fmt.Sprintf("selected %d key %v", selected, key), func(t *testing.T) {
+				choice := NewSet[int]()
+				for i := range selected {
+					choice.Add(i)
+				}
+				menuRow := -1
+				var table *TableElement[int, int]
+				tt := NewTester(func() {
+					table = Table(ints(4), self, cols, func(row, col int) { Textf("r%dc%d", row, col) }).
+						SelectMany(choice).
+						CellMenu(func(m *Menu, row, col int) {
+							menuRow = row
+							m.Item("Open")
+						})
+				}, 400, 220)
+				tt.Click("r0c0")
+				choice.Clear()
+				for i := range selected {
+					choice.Add(i)
+				}
+				tt.e.handle(func() { table.Rows.ch.lead(3, false) })
+				wantSelection := choice.PeekKeys()
+				slices.Sort(wantSelection)
+				if key == KeyF10 {
+					tt.Key(Shift, key)
+				} else {
+					tt.Key(0, key)
+				}
+				if got := tt.Menu(); !slices.Equal(got, []string{"Open"}) || menuRow != 3 {
+					t.Fatalf("menu %q opened for row %d, want row 3", got, menuRow)
+				}
+				tt.CloseMenu()
+				gotSelection := choice.PeekKeys()
+				slices.Sort(gotSelection)
+				if !slices.Equal(gotSelection, wantSelection) {
+					t.Fatalf("selection changed from %v to %v", wantSelection, gotSelection)
+				}
+			})
+		}
 	}
 }
 

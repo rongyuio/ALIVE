@@ -411,3 +411,26 @@ func TestForgetShrinksAtlasesInPlace(t *testing.T) {
 	}
 	s.EndFrame()
 }
+
+// ReleaseShaping evicts cached layouts not used by the most recent frames
+// (such as pages left behind while a seek bar keeps presenting) while
+// retaining layouts used on the latest frame.
+func TestReleaseShapingEvictsStaleLayouts(t *testing.T) {
+	s := newSystem()
+	s.eng = &stubEngine{}
+
+	old := weak.Make(s.Layout(Params{Text: "from an earlier page"}))
+	s.EndFrame()
+	recent := s.Layout(Params{Text: "painted on the current frame"})
+	s.EndFrame()
+
+	s.ReleaseShaping()
+	runtime.GC()
+	if old.Value() != nil {
+		t.Fatal("ReleaseShaping retained a layout from an earlier frame")
+	}
+	if got := s.Layout(Params{Text: "painted on the current frame"}); got != recent {
+		t.Fatal("ReleaseShaping evicted a layout used on the most recent frame")
+	}
+	runtime.KeepAlive(s)
+}

@@ -72,14 +72,16 @@ func TestPackageInfo(t *testing.T) {
 }
 
 func TestOpenAtLogin(t *testing.T) {
+	defer func(s string) { packageSlug = s }(packageSlug)
+	packageSlug = "my-app"
 	if App.OpenAtLogin() || App.WasOpenedAtLogin() {
 		t.Fatal("the test binary does not start at login")
 	}
 	if err := App.SetOpenAtLogin(true); err != nil {
 		t.Fatal(err)
 	}
-	if !App.OpenAtLogin() || fb.LoginItem != appID()+" "+App.Name()+" "+loginArg {
-		t.Errorf("login item = %q", fb.LoginItem)
+	if !App.OpenAtLogin() || fb.LoginItem != appID()+" "+App.Name()+" "+loginArg || fb.LoginSlug != "my-app" {
+		t.Errorf("login item = %q, slug = %q", fb.LoginItem, fb.LoginSlug)
 	}
 	if err := App.SetOpenAtLogin(false); err != nil || App.OpenAtLogin() {
 		t.Errorf("SetOpenAtLogin(false): %v", err)

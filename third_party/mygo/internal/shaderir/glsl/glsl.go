@@ -400,6 +400,31 @@ func (c *compileContext) function(p *shaderir.Program, f *shaderir.Func, prototy
 		return lines
 	}
 	lines = append(lines, fmt.Sprintf("%s {", sig))
+	if c.library && f.LinearSample != nil {
+		ls := f.LinearSample
+		lines = append(lines,
+			fmt.Sprintf("\tvec2 size = (U%d)[%d];", ls.SizeUniform, ls.Texture),
+			fmt.Sprintf("\tvec2 ts = vec2(textureSize(T%d, 0));", ls.Texture),
+			"\tif (any(lessThanEqual(min(size, ts), vec2(0.0)))) {",
+			"\t\treturn vec4(0.0);",
+			"\t}",
+			"\tvec2 q = clamp(l0, vec2(0.5), max(size - 0.5, vec2(0.5)));",
+		)
+		if c.flipRows != "" {
+			lines = append(lines,
+				fmt.Sprintf("\tint fh = %s[%d];", c.flipRows, ls.Texture),
+				"\tif (fh > 0) {",
+				"\t\tq.y = float(fh) - q.y;",
+				"\t}",
+			)
+		}
+		lines = append(lines,
+			"\tvec2 w = clamp(min(q, ts - q) + 0.5, 0.0, 1.0);",
+			fmt.Sprintf("\treturn textureLod(T%d, q / ts, 0.0) * w.x * w.y;", ls.Texture),
+			"}",
+		)
+		return lines
+	}
 	lines = append(lines, c.block(p, f.Block, f.Block, 0)...)
 	lines = append(lines, "}")
 

@@ -4,7 +4,9 @@ import "github.com/egoist/mygo/style"
 
 // textAreaStyle is the look of a TextArea: a text input's, with room for
 // a few lines.
-var textAreaStyle = &lazyStyle{make: func() style.Attr { return style.Of(inputStyle.get(), style.MinHeight(80), style.MinWidth(160)) }}
+var textAreaStyle = &lazyStyle{make: func() style.Attr {
+	return style.Of(inputStyle.get(), style.MinHeight(80), style.MinWidth(160), style.Overflow(style.Clip))
+}}
 
 // TextArea returns a field editing value over many lines, which wraps
 // them at its width. It is a line high for each paragraph of its text,

@@ -694,3 +694,228 @@ func TestTooltipWarm(t *testing.T) {
 	tt.Key(0, KeyTab)
 	shows("Tip two", true, "Two, focused")
 }
+
+// TestTooltipFocusTakesOverPendingHover: keyboard focus landing on an element
+// or RichText link whose hover tooltip is still waiting on its delay shows the
+// tip at once (anchored to the element, not the pointer), cancels the pending
+// hover timer so it neither rebuilds nor revives after Escape, while small
+// pointer moves without focus keep waiting for the normal delay.
+func TestTooltipFocusTakesOverPendingHover(t *testing.T) {
+	t.Run("button", func(t *testing.T) {
+		made := 0
+		tt := NewTester(func() {
+			Column().Style(style.Padding(60), style.Gap(20), style.Align(style.Start)).Children(func() {
+				Button("First")
+				b := Button("Second").Style(style.Width(200))
+				TooltipBase(b, "Second tip", func(tip Element) {
+					made++
+					tip.Style(style.Padding(4))
+					Text("Second tip")
+				})
+				b.TooltipAtPointer()
+			})
+		}, 400, 300)
+		defer tt.Close()
+
+		tt.Key(0, KeyTab)
+		if !tt.Focused("First") {
+			t.Fatal("Tab did not focus First")
+		}
+		b := box(t, tt, "Second")
+		tt.MoveTo(Point{b.X + 20, b.Y + b.H/2})
+		tt.Advance(100 * time.Millisecond)
+		if tt.HasText("Second tip") || made != 0 {
+			t.Fatalf("tip showed before hover delay: shown=%v made=%d", tt.HasText("Second tip"), made)
+		}
+		ts := tt.e.tips.(*tipState)
+		if ts.waiting == 0 {
+			t.Fatal("expected pending hover tooltip to be waiting")
+		}
+
+		// Tabbing onto the hovered button must show its tip at once, anchored
+		// to the element rather than the pointer.
+		tt.Key(0, KeyTab)
+		if !tt.Focused("Second") {
+			t.Fatal("Tab did not focus Second")
+		}
+		if !tt.HasText("Second tip") || made != 1 {
+			t.Fatalf("focus did not show pending hover tip immediately: shown=%v made=%d texts=%q", tt.HasText("Second tip"), made, tt.Texts())
+		}
+		if ts.waiting != 0 || ts.cancel != nil {
+			t.Fatalf("pending hover timer not cleared: waiting=%v cancelNil=%v", ts.waiting, ts.cancel == nil)
+		}
+		r := tipBox(t, tt, "Second tip", 4, 4)
+		if r.Y+r.H > b.Y || absf(r.X+r.W/2-(b.X+b.W/2)) > 0.5 {
+			t.Errorf("focus tip is at %v, not centered above %v", r, b)
+		}
+
+		// Passing the original 600ms hover delay must not rebuild the tip.
+		tt.Advance(700 * time.Millisecond)
+		if !tt.HasText("Second tip") || made != 1 {
+			t.Fatalf("after original hover delay: shown=%v made=%d, want true and 1", tt.HasText("Second tip"), made)
+		}
+	})
+
+	t.Run("escape_and_reenter", func(t *testing.T) {
+		tt := NewTester(func() {
+			Column().Style(style.Padding(60), style.Gap(20), style.Align(style.Start)).Children(func() {
+				Button("First")
+				Button("Second").Tooltip("Second tip")
+			})
+		}, 400, 300)
+		defer tt.Close()
+
+		tt.Key(0, KeyTab)
+		if !tt.Focused("First") {
+			t.Fatal("Tab did not focus First")
+		}
+		if err := tt.Hover("Second"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(100 * time.Millisecond)
+		if tt.HasText("Second tip") {
+			t.Fatal("tip showed before hover delay")
+		}
+
+		tt.Key(0, KeyTab)
+		if !tt.Focused("Second") || !tt.HasText("Second tip") {
+			t.Fatalf("focus did not show tip immediately: focused=%v texts=%q", tt.Focused("Second"), tt.Texts())
+		}
+		tt.Key(0, KeyEscape)
+		if tt.HasText("Second tip") {
+			t.Fatal("Escape did not hide the tip")
+		}
+		// Advancing past the original 600ms hover delay must not revive it.
+		tt.Advance(time.Second)
+		if tt.HasText("Second tip") {
+			t.Fatal("cancelled hover timer revived the tip after Escape")
+		}
+
+		// Leaving with both pointer and focus clears dismissal; re-entering works.
+		tt.MoveTo(Point{390, 290})
+		tt.Key(Shift, KeyTab)
+		if !tt.Focused("First") {
+			t.Fatal("Shift+Tab did not return focus to First")
+		}
+		tt.Advance(time.Second)
+		if err := tt.Hover("Second"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		if !tt.HasText("Second tip") {
+			t.Fatalf("tip did not recover on hover after leaving: texts=%q", tt.Texts())
+		}
+
+		tt.MoveTo(Point{390, 290})
+		tt.Advance(time.Second)
+		tt.Key(0, KeyTab)
+		if !tt.Focused("Second") || !tt.HasText("Second tip") {
+			t.Fatalf("tip did not recover on focus after leaving: focused=%v texts=%q", tt.Focused("Second"), tt.Texts())
+		}
+	})
+
+	t.Run("richtext_link", func(t *testing.T) {
+		var text Element
+		made := 0
+		tt := NewTester(func() {
+			Column().Style(style.Padding(60, 20), style.Gap(20), style.Align(style.Start)).Children(func() {
+				Button("Before")
+				text = RichText(func() {
+					Text("see ")
+					TooltipBase(Link("here", "https://a.example"), "Goes to https://a.example", func(tip Element) {
+						made++
+						tip.Style(style.Padding(4))
+						Text("Goes to https://a.example")
+					})
+					Text(" and ")
+					Link("there", "https://b.example").Tooltip("Goes to https://b.example")
+				})
+			})
+		}, 400, 240)
+		defer tt.Close()
+
+		runAt := func(s string) Point {
+			e := tt.e
+			tn := e.textNode(text.node())
+			lay, l, top := tn.layout()
+			start := 0
+			for k, sp := range tn.spans {
+				if sp.Text == s {
+					r := lay.Selection(start, tn.ends[k])[0]
+					b := e.absRect(text.node())
+					return Point{b.X + l + r.X + r.W/2, b.Y + top + r.Y + r.H/2}
+				}
+				start = tn.ends[k]
+			}
+			t.Fatalf("no run %q", s)
+			return Point{}
+		}
+
+		tt.Key(0, KeyTab)
+		if !tt.Focused("Before") {
+			t.Fatal("Tab did not focus Before")
+		}
+		tt.MoveTo(runAt("here"))
+		tt.Advance(100 * time.Millisecond)
+		if tt.HasText("Goes to https://a.example") || made != 0 {
+			t.Fatalf("link tip showed before hover delay: shown=%v made=%d", tt.HasText("Goes to https://a.example"), made)
+		}
+		ts := tt.e.tips.(*tipState)
+		if ts.waiting == 0 || ts.waitLink < 0 {
+			t.Fatalf("expected pending hover link tip: waiting=%v waitLink=%d", ts.waiting, ts.waitLink)
+		}
+
+		tt.Key(0, KeyTab)
+		if !tt.HasText("Goes to https://a.example") || made != 1 {
+			t.Fatalf("focus on hovered link did not show tip immediately: shown=%v made=%d texts=%q", tt.HasText("Goes to https://a.example"), made, tt.Texts())
+		}
+		if ts.waiting != 0 || ts.cancel != nil {
+			t.Fatalf("pending hover link timer not cleared: waiting=%v cancelNil=%v", ts.waiting, ts.cancel == nil)
+		}
+		tt.Advance(700 * time.Millisecond)
+		if !tt.HasText("Goes to https://a.example") || made != 1 {
+			t.Fatalf("after original hover delay on link: shown=%v made=%d, want true and 1", tt.HasText("Goes to https://a.example"), made)
+		}
+
+		tt.Key(0, KeyEscape)
+		if tt.HasText("Goes to https://a.example") {
+			t.Fatal("Escape did not hide link tip")
+		}
+		tt.Advance(700 * time.Millisecond)
+		if tt.HasText("Goes to https://a.example") || made != 1 {
+			t.Fatalf("link tip revived after Escape: shown=%v made=%d", tt.HasText("Goes to https://a.example"), made)
+		}
+	})
+
+	t.Run("pointer_move_keeps_delay", func(t *testing.T) {
+		tt := NewTester(func() {
+			Column().Style(style.Padding(60), style.Gap(20), style.Align(style.Start)).Children(func() {
+				Button("First")
+				Button("Second").Style(style.Width(160)).Tooltip("Second tip")
+			})
+		}, 400, 300)
+		defer tt.Close()
+
+		tt.Key(0, KeyTab)
+		if !tt.Focused("First") {
+			t.Fatal("Tab did not focus First")
+		}
+		b := box(t, tt, "Second")
+		tt.MoveTo(Point{b.X + 20, b.Y + b.H/2})
+		tt.Advance(200 * time.Millisecond)
+		if tt.HasText("Second tip") {
+			t.Fatal("tip showed after 200ms")
+		}
+		// Small move on the same element without focus must keep waiting.
+		tt.MoveTo(Point{b.X + 35, b.Y + b.H/2})
+		tt.Advance(200 * time.Millisecond)
+		if tt.HasText("Second tip") {
+			t.Fatal("tip showed early after small pointer move")
+		}
+		// Completing the original 600ms delay shows it without resetting the timer.
+		tt.Advance(200 * time.Millisecond)
+		if !tt.HasText("Second tip") {
+			t.Fatalf("tip did not show once original delay elapsed: texts=%q", tt.Texts())
+		}
+	})
+}

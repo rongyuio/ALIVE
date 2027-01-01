@@ -9,18 +9,28 @@ import "github.com/egoist/mygo/internal/nativehost"
 func init() {
 	nativehost.OnUI = func(fn func()) {
 		b := current.Load()
-		if b == nil || b.t == nil || onUIThread() {
+		if b == nil || onUIThread() {
 			fn()
 			return
 		}
-		b.t.run(fn, true)
+		t := b.t.Load()
+		if t == nil {
+			fn()
+			return
+		}
+		t.run(fn, true)
 	}
 	nativehost.PostUI = func(fn func()) {
 		b := current.Load()
-		if b == nil || b.t == nil {
+		if b == nil {
 			fn()
 			return
 		}
-		b.t.run(fn, false)
+		t := b.t.Load()
+		if t == nil {
+			fn()
+			return
+		}
+		t.run(fn, false)
 	}
 }

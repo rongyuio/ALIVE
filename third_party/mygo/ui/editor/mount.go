@@ -347,6 +347,7 @@ func (ed *editor) Place(w, h float32) {
 		// A diff's side: the diff lays itself out around it.
 		ed.beforePlace(w, h)
 	}
+	wrapsBefore := v.heights.wraps.version
 	more := !v.measureWraps(ed.anchorLine, 4*time.Millisecond)
 	if ed.goTo.open {
 		ed.previewGoTo()
@@ -387,6 +388,14 @@ func (ed *editor) Place(w, h float32) {
 		if !v.heights.isHidden(line) {
 			v.line(line)
 		}
+	}
+	if ds, ok := ed.o.decor.(*diffSide); ok && v.heights.wraps.version != wrapsBefore &&
+		ds.d.Layout != DiffUnified && ds.d.Wrap &&
+		(ds.d.eds[0].view.wrapWidth != ds.d.eds[1].view.wrapWidth || ds.d.model.ignoreWhitespace) {
+		// Measuring wraps after beforePlace changed row counts that the
+		// diff's alignment spacers depend on: run another frame so prepare
+		// aligns them even when measureWraps finished the last batch.
+		more = true
 	}
 	ed.paintedW = v.measured.widest()
 	if ed.unclampedX > 0 {

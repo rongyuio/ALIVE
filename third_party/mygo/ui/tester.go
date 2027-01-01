@@ -338,20 +338,40 @@ func reportOwnedWrite() {
 }
 
 // untrackedAt returns where the app read a signal outside any binding, or
-// wrote one where writes are reported:
-// the first caller outside internal/reactive and package ui, or in the
-// tests of package ui.
+// wrote one where writes are reported (appPlace).
 func untrackedAt() string {
 	pcs := make([]uintptr, 16)
 	n := runtime.Callers(4, pcs)
-	frames := runtime.CallersFrames(pcs[:n])
+	return appPlace(runtime.CallersFrames(pcs[:n]).Next)
+}
+
+// appPlace returns the file and line of the call that next, which gives
+// the frames of a stack from the innermost, comes to first outside
+// internal/reactive and package ui, or in the tests of package ui. A call
+// in a package made of ui (ui/markdown, a plugin) stands for the app's
+// that called the package, as a hook reading a signal through what the
+// package gave it: all apps' reads would be that one place otherwise. When
+// package ui called the package instead, as a component of its own, the
+// place is the package's.
+func appPlace(next func() (runtime.Frame, bool)) string {
+	library := ""
 	for {
-		f, more := frames.Next()
-		if !strings.Contains(f.Function, "internal/reactive.") && (!strings.Contains(f.Function, "mygo/ui.") || strings.HasSuffix(f.File, "_test.go")) {
+		f, more := next()
+		test := strings.HasSuffix(f.File, "_test.go")
+		switch {
+		case strings.Contains(f.Function, "internal/reactive.") || strings.Contains(f.Function, "mygo/ui.") && !test:
+			if library != "" {
+				return library
+			}
+		case !test && (strings.Contains(f.Function, "egoist/mygo/ui/") || strings.Contains(f.Function, "egoist/mygo/plugins/")):
+			if library == "" {
+				library = fmt.Sprintf("%s:%d", f.File, f.Line)
+			}
+		default:
 			return fmt.Sprintf("%s:%d", f.File, f.Line)
 		}
 		if !more {
-			return ""
+			return library
 		}
 	}
 }
@@ -585,9 +605,11 @@ func (t *Tester) Find(s string) (Rect, bool) {
 // field, or what is inside one, as a button's text) and that a click at
 // its middle reaches, nothing covering it; else the first that takes no
 // clicks and that nothing taking clicks covers, as a text. So a button
-// is clicked rather than a toast showing the same words. It returns an
-// error, sending nothing, when no element shows s or every one is
-// covered; ClickAt clicks a point whatever is there.
+// is clicked rather than a toast showing the same words. It does not
+// scroll an element into view: it returns an error, sending nothing,
+// when no element shows s or every one is scrolled or clipped out of
+// view, covered, empty or outside the window. ClickAt clicks a point
+// whatever is there.
 func (t *Tester) Click(s string) error {
 	id, err := t.clickTarget(s)
 	if err != nil {
@@ -595,6 +617,102 @@ func (t *Tester) Click(s string) error {
 	}
 	t.ClickAt(t.e.windowRect(t.e.shownBox(id)).Center())
 	return nil
+}
+
+// clickMiss records why candidate elements could not take a named click.
+type clickMiss uint8
+
+const (
+	missEmpty clickMiss = 1 << iota
+	missScrolled
+	missClipped
+	missOutside
+	missScrollbar
+	missCovered
+)
+
+func (m clickMiss) String() string {
+	var parts []string
+	if m&missScrolled != 0 {
+		parts = append(parts, "it is scrolled out of view (scroll it into view first)")
+	}
+	if m&missClipped != 0 {
+		parts = append(parts, "it is clipped out of view")
+	}
+	if m&missScrollbar != 0 {
+		parts = append(parts, "a scroll bar covers it")
+	}
+	if m&missCovered != 0 {
+		parts = append(parts, "another element covers it or it ignores input")
+	}
+	if m&missEmpty != 0 {
+		parts = append(parts, "it has no size")
+	}
+	if m&missOutside != 0 {
+		parts = append(parts, "it is outside the window")
+	}
+	if len(parts) == 0 {
+		return "another element covers it, it has no size, or it is outside the window"
+	}
+	return strings.Join(parts, ", or ")
+}
+
+// unreachableMiss reports why an element whose shown box r failed
+// reachable could not be clicked.
+func (t *Tester) unreachableMiss(id nodeID, r Rect) clickMiss {
+	if r.W <= 0 || r.H <= 0 {
+		return missEmpty
+	}
+	if m := t.clipMiss(id, r.Center()); m != 0 {
+		return m
+	}
+	return missOutside
+}
+
+// clipMiss reports whether p, the middle of id, is hidden by a scroll
+// container or a clipping ancestor (or id's own ClipInset/Collapse).
+func (t *Tester) clipMiss(id nodeID, p Point) clickMiss {
+	e := t.e
+	for a := id; a != 0; a = e.n(a).parent {
+		if e.n(a).kind == kindGroup {
+			continue
+		}
+		if part, cut := e.paintedPart(a); cut && !part.Contains(p) {
+			return missClipped
+		}
+		if a != id {
+			x := e.ext[a]
+			if pa, ok := x.virtual().(placesAlone); !ok || !pa.placesAlone() {
+				st := e.style(a)
+				sx, sy := st.scrolls()
+				virtY := x != nil && x.scroll.virt != nil
+				virtX := false
+				if virtY {
+					_, virtX = x.scroll.virt.(sideRevealer)
+				}
+				if sx || sy || virtY {
+					box := e.innerBox(a)
+					if box.W <= 0 || box.H <= 0 {
+						return missClipped
+					}
+					outX := p.X < box.X || p.X >= box.X+box.W
+					outY := p.Y < box.Y || p.Y >= box.Y+box.H
+					if outX && !(sx || virtX) || outY && !(sy || virtY) {
+						return missClipped
+					}
+					if outX || outY {
+						return missScrolled
+					}
+				} else if st.clips() && !st.clipTo(e.innerBox(a)).Contains(p) {
+					return missClipped
+				}
+			}
+		}
+		if e.n(a).lifted {
+			break
+		}
+	}
+	return 0
 }
 
 // clickTarget returns the element Click clicks for s.
@@ -605,9 +723,11 @@ func (t *Tester) clickTarget(s string) (nodeID, error) {
 		return 0, fmt.Errorf("ui: no element labeled %q among %q", s, t.Texts())
 	}
 	var plain nodeID
+	var miss clickMiss
 	for _, id := range ids {
 		r := e.shownBox(id)
 		if !t.reachable(r) {
+			miss |= t.unreachableMiss(id, r)
 			continue
 		}
 		if taken, own := t.pageTakes(id, r); taken {
@@ -615,11 +735,13 @@ func (t *Tester) clickTarget(s string) (nodeID, error) {
 			if own {
 				return id, nil
 			}
+			miss |= missCovered
 			continue
 		}
 		if _, under := e.hitUnder(r.Center()); under != 0 {
 			if bar, _, _ := e.barAt(under, r.Center()); bar != 0 {
 				// A scroll bar that shows takes the press.
+				miss |= missScrollbar
 				continue
 			}
 		}
@@ -636,11 +758,16 @@ func (t *Tester) clickTarget(s string) (nodeID, error) {
 		if want == 0 && got == 0 && plain == 0 {
 			plain = id
 		}
+		if m := t.clipMiss(id, r.Center()); m != 0 {
+			miss |= m
+		} else {
+			miss |= missCovered
+		}
 	}
 	if plain != 0 {
 		return plain, nil
 	}
-	return 0, fmt.Errorf("ui: no element labeled %q takes a click at its middle: another or a scroll bar covers it, it has no size, or it is outside the window", s)
+	return 0, fmt.Errorf("ui: no element labeled %q takes a click at its middle: %s", s, miss)
 }
 
 // reachable reports whether the middle of r, a box of the content, is in
@@ -662,15 +789,18 @@ func (t *Tester) rightClickTarget(s string) (nodeID, error) {
 	if len(ids) == 0 {
 		return 0, fmt.Errorf("ui: no element labeled %q among %q", s, t.Texts())
 	}
+	var miss clickMiss
 	for _, id := range ids {
 		r := e.shownBox(id)
 		if !t.reachable(r) {
+			miss |= t.unreachableMiss(id, r)
 			continue
 		}
 		if taken, own := t.pageTakes(id, r); taken {
 			if own {
 				return id, nil
 			}
+			miss |= missCovered
 			continue
 		}
 		d := e.deepHit(r.Center())
@@ -691,8 +821,13 @@ func (t *Tester) rightClickTarget(s string) (nodeID, error) {
 		case want == 0 && e.inside(d, id) && e.pressTarget(d) == e.pressTarget(id):
 			return id, nil
 		}
+		if m := t.clipMiss(id, r.Center()); m != 0 {
+			miss |= m
+		} else {
+			miss |= missCovered
+		}
 	}
-	return 0, fmt.Errorf("ui: no element labeled %q opens its own menu at its middle: another covers it, it has no size, or it is outside the window", s)
+	return 0, fmt.Errorf("ui: no element labeled %q opens its own menu at its middle: %s", s, miss)
 }
 
 // menuOwner returns the innermost of id and the elements around it with
@@ -860,9 +995,10 @@ func (t *Tester) Focus(s string) error {
 // RightClick clicks the middle of the element labeled or showing s with
 // the secondary button, as to open its context menu: its own, or, on an
 // element without one, as a list's row, that of the content it holds
-// there. It returns an error, sending nothing, when the click would open
-// another element's menu, as one over it or inside it with a menu of its
-// own, or the element is outside the window.
+// there. It does not scroll an element into view: it returns an error,
+// sending nothing, when the click would open another element's menu (as
+// one over it or inside it with a menu of its own), or the element is
+// scrolled or clipped out of view, empty or outside the window.
 func (t *Tester) RightClick(s string) error {
 	id, err := t.rightClickTarget(s)
 	if err != nil {
@@ -911,21 +1047,42 @@ func (t *Tester) holdsFocus(id nodeID) bool {
 	return id != 0 && id == t.e.focused
 }
 
-// Menu returns the labels of the items of the system's menu showing, "-"
-// for separators, or nil while none shows.
+// drawnMenu returns the drawn menu showing in the window, nil while
+// none shows.
+func (t *Tester) drawnMenu() *drawnMenu {
+	if mt, _ := t.e.menuOpen.(*menuTrigger); mt != nil && mt.dm != nil && mt.dm.l.open {
+		return mt.dm
+	}
+	return nil
+}
+
+// Menu returns the labels of the items of the menu showing — the
+// system's, or one drawn in the window — "-" for separators, or nil
+// while none shows.
 func (t *Tester) Menu() []string {
-	if t.h.menu == nil {
-		return nil
-	}
-	var out []string
-	for _, it := range t.h.menu.Items {
-		if it.Type == platform.MenuItemSeparator {
-			out = append(out, "-")
-		} else {
-			out = append(out, it.Label)
+	if t.h.menu != nil {
+		var out []string
+		for _, it := range t.h.menu.Items {
+			if it.Type == platform.MenuItemSeparator {
+				out = append(out, "-")
+			} else {
+				out = append(out, it.Label)
+			}
 		}
+		return out
 	}
-	return out
+	if dm := t.drawnMenu(); dm != nil {
+		var out []string
+		for _, it := range dm.m.items {
+			if it.kind == platform.MenuItemSeparator {
+				out = append(out, "-")
+			} else {
+				out = append(out, it.label)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 // SystemMenu returns the system's menu showing, nil while none does.
@@ -935,17 +1092,47 @@ func (t *Tester) SystemMenu() *platform.Menu { return t.h.menu }
 // them, as in browsers, menus are drawn in the window.
 func (t *Tester) SetSystemMenus(on bool) { t.h.native = on }
 
-// ChooseMenuItem chooses the item of the system's menu showing at path:
-// its label, after those of the submenus it is in. The menu closes.
+// ChooseMenuItem chooses the item of the menu showing — the system's,
+// or one drawn in the window — at path: its label, after those of the
+// submenus it is in. The menu closes.
 func (t *Tester) ChooseMenuItem(path ...string) error {
-	m := t.h.menu
-	if m == nil {
+	if m := t.h.menu; m != nil {
+		for i, label := range path {
+			var found *platform.MenuItem
+			for _, it := range m.Items {
+				if it.Label == label && it.Type != platform.MenuItemSeparator {
+					found = it
+					break
+				}
+			}
+			switch {
+			case found == nil:
+				return fmt.Errorf("ui: no menu item %q", label)
+			case !found.Enabled:
+				return fmt.Errorf("ui: menu item %q is disabled", label)
+			case i < len(path)-1:
+				if found.Submenu == nil {
+					return fmt.Errorf("ui: menu item %q has no submenu", label)
+				}
+				m = found.Submenu
+			default:
+				chosen := t.h.chosen
+				t.h.menu, t.h.chosen = nil, nil
+				chosen(found.ID)
+				t.Frame()
+			}
+		}
+		return nil
+	}
+	dm := t.drawnMenu()
+	if dm == nil {
 		return fmt.Errorf("ui: no menu shows")
 	}
+	m := dm.m
 	for i, label := range path {
-		var found *platform.MenuItem
-		for _, it := range m.Items {
-			if it.Label == label && it.Type != platform.MenuItemSeparator {
+		var found *MenuItem
+		for _, it := range m.items {
+			if it.label == label && it.kind != platform.MenuItemSeparator {
 				found = it
 				break
 			}
@@ -953,26 +1140,36 @@ func (t *Tester) ChooseMenuItem(path ...string) error {
 		switch {
 		case found == nil:
 			return fmt.Errorf("ui: no menu item %q", label)
-		case !found.Enabled:
+		case found.disabled:
 			return fmt.Errorf("ui: menu item %q is disabled", label)
 		case i < len(path)-1:
-			if found.Submenu == nil {
+			if found.sub == nil {
 				return fmt.Errorf("ui: menu item %q has no submenu", label)
 			}
-			m = found.Submenu
+			m = found.sub
 		default:
-			chosen := t.h.chosen
-			t.h.menu, t.h.chosen = nil, nil
-			chosen(found.ID)
+			t.e.handle(func() {
+				dm.close()
+				if found.onClick != nil {
+					found.onClick()
+				}
+				if dm.chose != nil {
+					dm.chose(found)
+				}
+			})
 			t.Frame()
 		}
 	}
 	return nil
 }
 
-// CloseMenu closes the system's menu showing without a choice.
+// CloseMenu closes the menu showing — the system's, or one drawn in the
+// window — without a choice.
 func (t *Tester) CloseMenu() {
 	t.h.menu, t.h.chosen = nil, nil
+	if dm := t.drawnMenu(); dm != nil {
+		t.e.handle(dm.close)
+	}
 	t.Frame()
 }
 

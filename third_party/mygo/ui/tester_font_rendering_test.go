@@ -2,10 +2,12 @@ package ui
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 	"weak"
 
 	"golang.org/x/image/font/gofont/goregular"
@@ -166,5 +168,60 @@ func TestReusedTextSystemResetsFontRendering(t *testing.T) {
 	}
 	if !bytes.Equal(beforePix, after.Image().Pix) {
 		t.Error("reused text system drew different pixels than a fresh Tester")
+	}
+}
+
+// Sliding unhinted text on Linux rasterizes glyphs at up to four subpixel
+// positions; doing so must not incur thousands of per-glyph allocations (#4943).
+func TestSlidingTextGlyphAllocs(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux Pango font rendering")
+	}
+	if raceEnabled {
+		t.Skip("race detector allocates")
+	}
+	const family = "MyGo Tester Sliding Allocs"
+	if err := RegisterFont(goregular.TTF, family); err != nil {
+		t.Fatal(err)
+	}
+	run := func(mode string, fr FontRendering) uint64 {
+		x := NewSignal(float32(0))
+		view := func() {
+			Column().Children(func() {
+				for i := range 20 {
+					row := Box().Children(func() {
+						Text(fmt.Sprintf("Row %d: The quick brown fox jumps over the lazy dog 0123456789", i)).Style(style.Font(family))
+					})
+					if mode == "offset" {
+						row.Style(style.Left(x.Get))
+					} else {
+						row.Style(LivePose(func() style.Transform { return style.Transform{X: x.Get()} }))
+					}
+				}
+			})
+		}
+		w := NewTesterWith(view, 800, 600, TesterOptions{FontRendering: fr})
+		defer w.Close()
+		w.Frame()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for i := range 40 {
+			x.Set(float32(i) * 0.3)
+			w.Advance(16 * time.Millisecond)
+		}
+		runtime.ReadMemStats(&after)
+		return after.Mallocs - before.Mallocs
+	}
+	hinted := FontRendering{Antialias: "gray", Hinting: "medium", HintMetrics: true}
+	for _, mode := range []string{"offset", "pose"} {
+		h := run(mode, hinted)
+		u := run(mode, FontRendering{})
+		// Unhinted rasterizes 3 extra subpixel phases per glyph; with
+		// zero-alloc rasterization and slab-allocated atlas entries, the
+		// overhead over hinted is a few dozen allocations at most, not
+		// thousands.
+		if u > h+100 {
+			t.Errorf("%s sliding text: unhinted=%d allocs, hinted=%d allocs (delta %d > 100)", mode, u, h, int64(u)-int64(h))
+		}
 	}
 }

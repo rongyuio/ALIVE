@@ -305,12 +305,18 @@ func (screen) Displays() []platform.Display {
 		var geo gdkRectangle
 		gdkMonitorGetGeometry(m, &geo)
 		work := workArea(m)
+		scale := 1.0
+		if gdkMonitorGetScale != nil {
+			scale = gdkMonitorGetScale(m)
+		} else {
+			scale = float64(max(gdkMonitorGetScaleFactor(m), 1))
+		}
 		out = append(out, platform.Display{
 			ID:          int64(i),
 			Label:       goStr(gdkMonitorGetModel(m)),
 			Bounds:      platform.Rect{X: int(geo.X), Y: int(geo.Y), Width: int(geo.Width), Height: int(geo.Height)},
 			WorkArea:    platform.Rect{X: int(work.X), Y: int(work.Y), Width: int(work.Width), Height: int(work.Height)},
-			ScaleFactor: gdkMonitorGetScale(m),
+			ScaleFactor: scale,
 			Primary:     m == primary || (primary == 0 && i == 0),
 		})
 	}
@@ -413,11 +419,11 @@ const gtkFontRenderingAutomatic = 0
 // (gtk_widget's update_pango_context). From GTK 4.16, where
 // gtk-font-rendering is automatic (its default), they are grayscale
 // antialiasing, slight hinting and unhinted metrics, whatever the desktop
-// says; where it is manual, and in GTK 4.14, they are the gtk-xft settings,
-// which the desktop's settings daemon gives (XSETTINGS) or GDK's defaults
-// (no hinting where hinting is off, and subpixel antialiasing where the
-// screen's subpixels have an order), with metrics hinted as
-// gtk-hint-font-metrics says, which GTK 4.14 does at scale 1 anyway.
+// says; where it is manual, and in GTK before 4.16, they are the gtk-xft
+// settings, which the desktop's settings daemon gives (XSETTINGS) or GDK's
+// defaults (no hinting where hinting is off, and subpixel antialiasing
+// where the screen's subpixels have an order), with metrics hinted as
+// gtk-hint-font-metrics says, which GTK before 4.16 does at scale 1 anyway.
 func (theme) FontRendering() platform.FontRendering {
 	settings := gtkSettingsGetDefault()
 	if settings == 0 {

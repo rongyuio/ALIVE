@@ -846,6 +846,14 @@ object HostImpl : HostCalls {
         return r
     }
 
+    override fun clipboardHolds(): ClipboardHoldsReply {
+        val r = ClipboardHoldsReply()
+        val about = clipboard.primaryClipDescription ?: return r
+        r.text = about.hasMimeType("text/*")
+        r.image = about.hasMimeType("image/*")
+        return r
+    }
+
     override fun setClipboardText(c: SetClipboardTextCall) {
         clipboard.setPrimaryClip(ClipData.newPlainText(null, c.text))
     }

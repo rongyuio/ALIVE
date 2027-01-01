@@ -2743,6 +2743,185 @@ func TestOnKeyTakesAKey(t *testing.T) {
 	}
 }
 
+// TestOnTextTakesTextWithoutAKey: Options.OnText sees text that comes
+// without a key press first, as an input method's commit or a Linux key
+// that only types text, and text it takes reaches neither the program nor
+// a release of its key.
+func TestOnTextTakesTextWithoutAKey(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	var seen []string
+	term, err := New(Options{Conn: conn, OnText: func(text string) bool {
+		seen = append(seen, text)
+		return text == "%" || text == "x"
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	tt.Frame()
+	tt.Type("%")
+	tt.Type("a")
+	tt.Type("x")
+	tt.Frame()
+	if got := conn.take(term); got != "a" {
+		t.Errorf("sent %q, want only a", got)
+	}
+	if !slices.Equal(seen, []string{"%", "a", "x"}) {
+		t.Errorf("OnText saw %q", seen)
+	}
+}
+
+// TestOnTextTakesKeyRelease: when OnText takes the text of a key whose
+// release a program asked for (Kitty keyboard protocol), the release is
+// dropped too, and the next key's release still comes.
+func TestOnTextTakesKeyRelease(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	term, err := New(Options{Conn: conn, OnText: func(text string) bool { return text == "x" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	tt.Frame()
+	term.Feed([]byte("\x1b[>11u")) // Kitty keyboard protocol, with releases
+	tt.Type("x")                   // text alone, as a Linux key typing text comes
+	tt.KeyRelease(0, ui.KeyX)
+	tt.Type("y")
+	tt.KeyRelease(0, ui.KeyY)
+	tt.Frame()
+	if got, want := conn.take(term), "\x1b[121u\x1b[121;1:3u"; got != want {
+		t.Errorf("sent %q, want %q (taken key's release dropped)", got, want)
+	}
+}
+
+// TestSetKeybinds: SetKeybinds changes the bindings in place, keeping
+// the defaults and unbinding keys with ActionNone.
+func TestSetKeybinds(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	term, err := New(Options{Conn: conn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+
+	// The copy key and the presence of Control+C among the defaults
+	// differ by platform: Command+C on macOS, Control+Shift+C elsewhere,
+	// and Windows also binds Control+C. Test against the platform's
+	// defaults rather than assuming Linux's.
+	copyKey := Keybind{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyC, Action: ActionCopy}
+	if runtime.GOOS == "darwin" {
+		copyKey.Mods = ui.Super
+	}
+	if !slices.Contains(DefaultKeybinds(), copyKey) {
+		t.Fatalf("the defaults have no %v", copyKey)
+	}
+	override := Keybind{Mods: ui.Ctrl | ui.Alt, Key: ui.KeyF12, Action: ActionCopy, Performable: true}
+	if slices.Contains(DefaultKeybinds(), override) {
+		t.Fatalf("the override %v is a default", override)
+	}
+	term.SetKeybinds([]Keybind{
+		override,
+		{Mods: copyKey.Mods, Key: copyKey.Key, Action: ActionNone},
+	})
+	if b, ok := term.binding(override.Mods, override.Key); !ok || b.Action != ActionCopy || !b.Performable {
+		t.Errorf("override binding = %+v, %v", b, ok)
+	}
+	if _, ok := term.binding(copyKey.Mods, copyKey.Key); ok {
+		t.Errorf("%v still bound after ActionNone", copyKey)
+	}
+	kept := Keybind{Mods: ui.Shift, Key: ui.KeyPageUp, Action: ActionScrollPageUp, Performable: true}
+	if _, ok := term.binding(kept.Mods, kept.Key); !ok {
+		t.Errorf("default %v lost", kept)
+	}
+	term.SetKeybinds(nil)
+	if _, ok := term.binding(override.Mods, override.Key); ok {
+		t.Error("override still bound after reset")
+	}
+	if _, ok := term.binding(copyKey.Mods, copyKey.Key); !ok {
+		t.Errorf("default %v not restored", copyKey)
+	}
+	term.mu.Lock()
+	got := slices.Clone(term.binds)
+	term.mu.Unlock()
+	if !slices.Equal(got, DefaultKeybinds()) {
+		t.Errorf("bindings after reset = %v, want defaults %v", got, DefaultKeybinds())
+	}
+
+	// SetKeybinds keeps NoDefaultKeybinds, so a reset leaves no bindings.
+	noDefaults, err := New(Options{Conn: newPipe(), NoDefaultKeybinds: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer noDefaults.Close()
+	noDefaults.SetKeybinds([]Keybind{override})
+	if _, ok := noDefaults.binding(override.Mods, override.Key); !ok {
+		t.Error("override not bound with NoDefaultKeybinds")
+	}
+	noDefaults.SetKeybinds(nil)
+	if len(noDefaults.binds) != 0 {
+		t.Errorf("NoDefaultKeybinds terminal has bindings after reset: %v", noDefaults.binds)
+	}
+}
+
+// TestSyncInput: SyncInput returns only after queued input reached Conn,
+// and does not block after a write error or Close.
+func TestSyncInput(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	term, err := New(Options{Conn: conn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term.Send([]byte("abc"))
+	term.SyncInput()
+	conn.mu.Lock()
+	got := string(conn.sent)
+	conn.mu.Unlock()
+	if got != "abc" {
+		t.Fatalf("after SyncInput Conn has %q, want abc", got)
+	}
+	term.Close()
+	// SyncInput on a closed terminal returns without blocking, and pushDone
+	// does not invoke callbacks synchronously on a closed queue.
+	term.SyncInput()
+	called := false
+	term.in.pushDone(nil, func() { called = true })
+	if called {
+		t.Fatal("pushDone ran callback on closed queue")
+	}
+
+	// SyncInput unblocks if an earlier Write fails and closes the queue while
+	// Read stays open.
+	fc := &failWritePipe{pipe: newPipe(), gate: make(chan struct{})}
+	term2, err := New(Options{Conn: fc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term2.Close()
+	term2.Send([]byte("x"))
+	done := make(chan struct{})
+	go func() {
+		term2.SyncInput()
+		close(done)
+	}()
+	close(fc.gate)
+	<-done
+}
+
+type failWritePipe struct {
+	*pipe
+	gate chan struct{}
+}
+
+func (p *failWritePipe) Write([]byte) (int, error) {
+	<-p.gate
+	return 0, os.ErrClosed
+}
+
 // TestOnScrollTakesTheWheel: Options.OnScroll sees the wheel's whole rows
 // before the scrollback moves, unless a program takes the wheel: as the
 // mouse, or as the arrows of a full-screen program.

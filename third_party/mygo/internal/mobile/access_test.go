@@ -19,6 +19,8 @@ type wireAccessNode struct {
 	actions    platform.AccessActions
 	level      int
 	order      int
+	posInSet   int
+	setSize    int
 }
 
 func decodeAccessTree(buf []byte) []wireAccessNode {
@@ -26,18 +28,20 @@ func decodeAccessTree(buf []byte) []wireAccessNode {
 	r := wire.Reader{Buf: buf}
 	for len(r.Buf) > 0 {
 		n := wireAccessNode{
-			id:      r.Int(),
-			parent:  r.Int(),
-			role:    platform.AccessRole(r.Int()),
-			label:   r.String(),
-			value:   r.String(),
-			hint:    r.String(),
-			box:     platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
-			visible: platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
-			states:  platform.AccessStates(r.Int()),
-			actions: platform.AccessActions(r.Int()),
-			level:   r.Int(),
-			order:   r.Int(),
+			id:       r.Int(),
+			parent:   r.Int(),
+			role:     platform.AccessRole(r.Int()),
+			label:    r.String(),
+			value:    r.String(),
+			hint:     r.String(),
+			box:      platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
+			visible:  platform.RectF{X: r.Float(), Y: r.Float(), W: r.Float(), H: r.Float()},
+			states:   platform.AccessStates(r.Int()),
+			actions:  platform.AccessActions(r.Int()),
+			level:    r.Int(),
+			order:    r.Int(),
+			posInSet: r.Int(),
+			setSize:  r.Int(),
 		}
 		out = append(out, n)
 	}
@@ -198,5 +202,45 @@ func TestAccessTreeEncodesVisibleAndHitOrder(t *testing.T) {
 	// Close has higher paint-order rank than Row 1, which is higher than Sheet.
 	if !(got[1].order > got[2].order && got[2].order > got[0].order) {
 		t.Errorf("paint orders: Sheet=%d Close=%d Row1=%d; want Close > Row1 > Sheet", got[0].order, got[1].order, got[2].order)
+	}
+}
+
+// Scrollable containers and collections with items are kept in the encoded
+// tree with their SetSize and scroll actions so Android TalkBack gets parent
+// scroll containers, CollectionInfo, CollectionItemInfo (PosInSet/SetSize)
+// and ActionLongPress (#4575).
+func TestAccessTreeScrollableListAndCollectionMeta(t *testing.T) {
+	s := &surface{accessOn: true, access: &platform.AccessTree{Nodes: []platform.AccessNode{
+		{ID: 1, Parent: -1, Role: platform.RoleList, States: platform.AccessSelectable, Actions: platform.ActionScrollDown, SetSize: 40},
+		{ID: 2, Parent: 0, Role: platform.RoleListItem, Label: "Row 3", PosInSet: 3, SetSize: 40, Actions: platform.ActionPress | platform.ActionScrollIntoView | platform.ActionLongPress},
+		{ID: 3, Parent: 1, Role: platform.RoleText, Label: "Row 3"},
+		{ID: 4, Parent: -1, Role: platform.RoleScroll, Actions: platform.ActionScrollUp | platform.ActionScrollDown},
+		{ID: 5, Parent: 3, Role: platform.RoleButton, Label: "Next", Actions: platform.ActionPress | platform.ActionScrollIntoView},
+		{ID: 6, Parent: -1, Role: platform.RoleTabList},
+		{ID: 7, Parent: 5, Role: platform.RoleTab, Label: "Home", PosInSet: 1, SetSize: 3, Actions: platform.ActionPress},
+	}}}
+
+	got := decodeAccessTree(s.accessTree())
+	if len(got) != 6 {
+		t.Fatalf("got %d nodes %+v, want 6 (List, Row 3, Scroll, Next, TabList, Home)", len(got), got)
+	}
+	if got[0].id != 1 || got[0].role != platform.RoleList || got[0].setSize != 40 || got[0].actions != platform.ActionScrollDown {
+		t.Errorf("list = %+v", got[0])
+	}
+	if got[1].id != 2 || got[1].parent != 1 || got[1].posInSet != 3 || got[1].setSize != 40 || got[1].actions&platform.ActionLongPress == 0 {
+		t.Errorf("row = %+v", got[1])
+	}
+	if got[2].id != 4 || got[2].role != platform.RoleScroll || got[2].actions != platform.ActionScrollUp|platform.ActionScrollDown {
+		t.Errorf("scroll = %+v", got[2])
+	}
+	if got[3].id != 5 || got[3].parent != 4 {
+		t.Errorf("button in scroll = %+v", got[3])
+	}
+	// TabList had SetSize 0 on itself and inherits 3 from its positioned tab child.
+	if got[4].id != 6 || got[4].role != platform.RoleTabList || got[4].setSize != 3 {
+		t.Errorf("tablist = %+v", got[4])
+	}
+	if got[5].id != 7 || got[5].parent != 6 || got[5].posInSet != 1 || got[5].setSize != 3 {
+		t.Errorf("tab = %+v", got[5])
 	}
 }

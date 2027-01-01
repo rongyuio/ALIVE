@@ -148,6 +148,16 @@ func testWindow(t *testing.T, opts WindowOptions) (*Window, *fake.Window) {
 	return w, fw
 }
 
+// needsPages skips a test of what only pages use, which builds with the
+// tag mygo_nowebview leave out (webViewBuilt): the fake backend still
+// makes a window without Content there, but nothing serves its page.
+func needsPages(t *testing.T) {
+	t.Helper()
+	if !webViewBuilt {
+		t.Skip("built with mygo_nowebview: no page is served")
+	}
+}
+
 func fakeWindow(w *Window) *fake.Window {
 	return onMainValue(func() *fake.Window { return w.native.(*fake.Window) })
 }
@@ -883,6 +893,7 @@ func TestMessagesNeedTheSecret(t *testing.T) {
 }
 
 func TestWindowControls(t *testing.T) {
+	needsPages(t)
 	// The controls that place a window are bound by BindWindowControls,
 	// and until then a page calling one is told to call it.
 	if err := notBound("mygo:window.SetSize"); !strings.Contains(err.Error(), "mygo.BindWindowControls") {
@@ -1630,6 +1641,7 @@ func request(t *testing.T, fw *fake.Window, method, url string, body io.Reader) 
 }
 
 func TestProtocol(t *testing.T) {
+	needsPages(t)
 	if err := protocol.Handle("http", http.NotFoundHandler()); err == nil {
 		t.Error("registering http should fail")
 	}
@@ -1692,6 +1704,7 @@ func TestProtocol(t *testing.T) {
 }
 
 func TestProtocolCORS(t *testing.T) {
+	needsPages(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/data", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Count", "3")
@@ -1828,6 +1841,7 @@ func (r *bodyRecorder) WriteBody(p []byte) error {
 }
 
 func TestProtocolBodyWriter(t *testing.T) {
+	needsPages(t)
 	const size = 640 << 10 // two and a half chunks
 	var written int
 	var writeErr error
@@ -1893,6 +1907,7 @@ func TestWindowAllClosedOnce(t *testing.T) {
 }
 
 func TestFrontend(t *testing.T) {
+	needsPages(t)
 	w, fw := testWindow(t, WindowOptions{})
 	if !slices.Contains(fw.Opts.Schemes, "mygo") {
 		t.Errorf("windows must handle the mygo scheme: %v", fw.Opts.Schemes)
@@ -1959,6 +1974,7 @@ func TestFrontend(t *testing.T) {
 }
 
 func TestFileServer(t *testing.T) {
+	needsPages(t)
 	fsys := fstest.MapFS{
 		"index.html":    {Data: []byte("<!doctype html>index")},
 		"assets/app.js": {Data: []byte("console.log(1)")},
@@ -2259,6 +2275,7 @@ func TestPaths(t *testing.T) {
 		{"/opt/my-app/my-app", "/opt/my-app"},
 		{`/tmp/go-build123/b001/exe/app`, "/work/resources"},
 		{`/tmp/go-build123/b001/app.test`, "/work/resources"},
+		{"/cache/ab/" + strings.Repeat("ab", 32) + "-d/app", "/work/resources"},
 	} {
 		exe, want := filepath.FromSlash(c.exe), filepath.FromSlash(c.want)
 		if got := resourcesDir(exe, filepath.FromSlash("/work")); got != want {

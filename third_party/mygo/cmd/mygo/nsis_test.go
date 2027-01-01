@@ -65,6 +65,8 @@ func TestNSISCloseApp(t *testing.T) {
 	for _, s := range []string{
 		"Function CloseApp\n",
 		"Function un.CloseApp\n",
+		"  Push 0\n  Call EndAppSession\n  Pop $2\n  StrCmp $2 1 stillRunning\n",
+		"  Push 0\n  Call un.EndAppSession\n  Pop $2\n  StrCmp $2 1 stillRunning\n",
 		"IfSilent close\n",
 		"$$env:MYGO_APP_SCRIPT",
 		`MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(MYGO_APP_RUNNING)" IDOK close` + "\n" +
@@ -95,7 +97,8 @@ func TestNSISCloseApp(t *testing.T) {
 	// The installer writes the script, its lines escaped for NSIS, each
 	// shorter than an NSIS string.
 	var written strings.Builder
-	first, _, _ := strings.Cut(script, "FunctionEnd")
+	_, closeApp, _ := strings.Cut(script, "Function CloseApp\n")
+	first, _, _ := strings.Cut(closeApp, "FunctionEnd")
 	for line := range strings.SplitSeq(first, "\n") {
 		if text, ok := strings.CutPrefix(line, "  FileWrite $2 "); ok {
 			if len(text) > 1000 {

@@ -2116,7 +2116,6 @@ const dxgiStatusOccluded = 0x087A0001
 // content (#3746). The frames after it show over the last one.
 const (
 	queryEvent       = 0 // D3D11_QUERY_EVENT
-	getDataNoFlush   = 1 // D3D11_ASYNC_GETDATA_DONOTFLUSH
 	sFalse           = 1 // S_FALSE, which GetData returns until the GPU is there
 	awaitFirstMost   = 250 * time.Millisecond
 	awaitFirstPollAt = time.Millisecond
@@ -2139,7 +2138,9 @@ func (r *Renderer) awaitDrawn() bool {
 	ctxCall(r.ctx, ctxEnd, q)
 	ctxCall(r.ctx, ctxFlush)
 	for deadline := time.Now().Add(awaitFirstMost); time.Now().Before(deadline); {
-		switch hr := ctxCall(r.ctx, ctxGetData, q, 0, 0, getDataNoFlush); {
+		// Let GetData flush. With DONOTFLUSH some drivers keep returning
+		// S_FALSE until the deadline even after the explicit Flush above.
+		switch hr := ctxCall(r.ctx, ctxGetData, q, 0, 0, 0); {
 		case hr == 0:
 			return true
 		case hr != sFalse:

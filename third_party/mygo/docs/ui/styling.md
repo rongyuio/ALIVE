@@ -519,8 +519,17 @@ ui.Effect(func() {
 })
 ```
 
-A window not taking the keyboard draws the accent in
-`Theme.InactiveAccent` (see [Windows](windows.md#active-hidden-and-region)).
+A window not taking the keyboard fades the accent to
+`Theme.InactiveAccent` (neutral gray on `LightTheme` and `DarkTheme`,
+kept by `WithAccent` as AppKit fades any accent in an inactive window;
+see [Windows](windows.md#active-hidden-and-region)). To keep a brand
+accent in unfocused windows too, clear `InactiveAccent` to the zero
+color:
+
+```go
+brand := ui.LightTheme().WithAccent(s.Hex("#0078d4"))
+brand.InactiveAccent = s.Color{}
+```
 
 ### Component theme values
 

@@ -87,26 +87,26 @@ func TestRpmDepends(t *testing.T) {
 				arch:    "amd64",
 				webview: nil,
 				deb:     nil,
-				want:    []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4()(64bit)"},
+				want:    []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libwebkitgtk-6.0.so.4()(64bit)"},
 			},
 			{
 				arch:    "386",
 				webview: new(false),
 				deb:     nil,
-				want:    []string{"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"},
+				want:    []string{"libgtk-4.so.1", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)"},
 			},
 			{
 				arch:        "amd64",
 				webview:     new(false),
 				deb:         []string{"libnotify4", "libasound2t64 (>= 1.2)", "libfoo1 | libsecret-1-0:any", "libgtk-4-1", "libfoo2", "curl"},
-				want:        []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libnotify.so.4()(64bit)", "libasound.so.2()(64bit)", "libsecret-1.so.0()(64bit)", "curl"},
+				want:        []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libnotify.so.4()(64bit)", "libasound.so.2()(64bit)", "libsecret-1.so.0()(64bit)", "curl"},
 				wantUnknown: []string{"libfoo2"},
 			},
 			{
 				arch:        "arm",
 				webview:     new(false),
 				deb:         []string{"libnotify4", "curl", "unknown-pkg"},
-				want:        []string{"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libnotify.so.4", "curl"},
+				want:        []string{"libgtk-4.so.1", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libnotify.so.4", "curl"},
 				wantUnknown: []string{"unknown-pkg"},
 			},
 			{
@@ -114,7 +114,7 @@ func TestRpmDepends(t *testing.T) {
 				webview: new(false),
 				deb:     []string{"libglib2.0-0t64", "libglib2.0-0", "ffmpeg", "libayatana-appindicator3-1"},
 				want: []string{
-					"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libglib-2.0.so.0()(64bit)",
+					"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libglib-2.0.so.0()(64bit)",
 					"libgio-2.0.so.0()(64bit)", "libgobject-2.0.so.0()(64bit)",
 					"libgmodule-2.0.so.0()(64bit)", "libgthread-2.0.so.0()(64bit)",
 					"/usr/bin/ffmpeg", "libayatana-appindicator3.so.1()(64bit)",
@@ -125,7 +125,7 @@ func TestRpmDepends(t *testing.T) {
 				webview: new(false),
 				deb:     []string{"libglib2.0-0", "ffmpeg"},
 				want: []string{
-					"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libglib-2.0.so.0", "libgio-2.0.so.0",
+					"libgtk-4.so.1", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libglib-2.0.so.0", "libgio-2.0.so.0",
 					"libgobject-2.0.so.0", "libgmodule-2.0.so.0", "libgthread-2.0.so.0",
 					"/usr/bin/ffmpeg",
 				},
@@ -138,7 +138,7 @@ func TestRpmDepends(t *testing.T) {
 					"gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly",
 					"gstreamer1.0-libav", "gstreamer1.0-plugins-base",
 				},
-				want: []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"},
+				want: []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)"},
 				wantUnknown: []string{
 					"gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good",
 					"gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly",
@@ -161,14 +161,14 @@ func TestRpmDepends(t *testing.T) {
 			rpm     []string
 			want    []string
 		}{
-			{"amd64", nil, nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4()(64bit)"}},
-			{"arm64", new(true), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4()(64bit)"}},
-			{"loong64", new(false), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"}},
-			{"riscv64", new(false), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"}},
-			{"386", nil, nil, []string{"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4"}},
-			{"arm", new(false), nil, []string{"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"}},
-			{"amd64", new(false), []string{"libnotify >= 0.8", "libasound.so.2()(64bit)"}, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libnotify >= 0.8", "libasound.so.2()(64bit)"}},
-			{"amd64", new(false), []string{"ffmpeg", "gstreamer1-plugins-base"}, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "ffmpeg", "gstreamer1-plugins-base"}},
+			{"amd64", nil, nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libwebkitgtk-6.0.so.4()(64bit)"}},
+			{"arm64", new(true), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libwebkitgtk-6.0.so.4()(64bit)"}},
+			{"loong64", new(false), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)"}},
+			{"riscv64", new(false), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)"}},
+			{"386", nil, nil, []string{"libgtk-4.so.1", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libwebkitgtk-6.0.so.4"}},
+			{"arm", new(false), nil, []string{"libgtk-4.so.1", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)"}},
+			{"amd64", new(false), []string{"libnotify >= 0.8", "libasound.so.2()(64bit)"}, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libnotify >= 0.8", "libasound.so.2()(64bit)"}},
+			{"amd64", new(false), []string{"ffmpeg", "gstreamer1-plugins-base"}, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "ffmpeg", "gstreamer1-plugins-base"}},
 		} {
 			l := Linux{WebView: tc.webview, Depends: linuxDepends{RPM: tc.rpm, legacy: false}}
 			got, unknown := l.rpmDepends(tc.arch)
@@ -226,7 +226,7 @@ func TestRPMLegacyDepends(t *testing.T) {
 		t.Skip("no rpm to read the package")
 	}
 	want := []string{
-		"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libglib-2.0.so.0()(64bit)",
+		"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libglib-2.0.so.0()(64bit)",
 		"libgio-2.0.so.0()(64bit)", "libgobject-2.0.so.0()(64bit)",
 		"libgmodule-2.0.so.0()(64bit)", "libgthread-2.0.so.0()(64bit)",
 		"/usr/bin/ffmpeg", "libayatana-appindicator3.so.1()(64bit)",
@@ -304,7 +304,7 @@ func TestRPM(t *testing.T) {
 		t.Errorf("RPM fields %q, want %q", fields, wantFields)
 	}
 	depends := rpmRequirements(t, rpm, written)
-	wantDepends := []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4()(64bit)", "libnotify >= 0.8"}
+	wantDepends := []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)", "libwebkitgtk-6.0.so.4()(64bit)", "libnotify >= 0.8"}
 	slices.Sort(wantDepends)
 	if !slices.Equal(depends, wantDepends) {
 		t.Errorf("Requires %q, want %q", depends, wantDepends)

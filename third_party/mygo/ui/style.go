@@ -219,7 +219,13 @@ type cstyle struct {
 
 	// AutoFlow controls grid auto-placement; Order sets flex/grid order.
 	AutoFlow style.GridFlow
-	Order    int16
+	// naturalRatio says Width is the size of an Image's picture, which the
+	// app's style does not size but bounds, and AspectRatio its shape: an
+	// automatic size, as CSS's of a replaced element, which MinHeight and
+	// MaxHeight bound through the ratio (ratioWidthBounds). Packed into the
+	// padding byte before Order so sizeof(cstyle) stays unchanged.
+	naturalRatio bool
+	Order        int16
 
 	// HitSlop is how far past its box the element takes the pointer, in DIPs.
 	HitSlop style.Edges
@@ -783,15 +789,15 @@ func (e *engine) eachStyleID() {
 // restStyles has a window at rest keep about the memory of the styles it
 // shows, at idle, on the main thread: it sweeps, freeing what the next
 // sweep would wait for more styles to be made to free, as those of the
-// elements freed since the last (tidy), and where over half of the table
-// is then free, packs the styles held low (compactStyles) and cuts the
-// free end off (cut). Never inside a frame, an event's handling, a
-// Dynamic's remaking or before a flush's layers merge, where ids are held
-// in variables: those end in a frame, which has idle run again. (No code
-// of the window keeps an id in a variable across a callback of the app's
-// otherwise, which a nested run loop could have idle run under.) Kept
-// from resting so, as by a modal's run loop, it waits for the next idle.
-// It reports whether it ran.
+// elements freed since the last (tidy), and where under half of the
+// table's capacity is then in use, packs the styles held low
+// (compactStyles) and cuts the free end off (cut). Never inside a frame,
+// an event's handling, a Dynamic's remaking or before a flush's layers
+// merge, where ids are held in variables: those end in a frame, which
+// has idle run again. (No code of the window keeps an id in a variable
+// across a callback of the app's otherwise, which a nested run loop
+// could have idle run under.) Kept from resting so, as by a modal's run
+// loop, it waits for the next idle. It reports whether it ran.
 func (e *engine) restStyles() bool {
 	if e.inFrame || e.handling > 0 || e.replacing != 0 || len(e.layersDue) != 0 {
 		if t, ok := e.host.(tidyHost); ok {
@@ -820,18 +826,19 @@ func (e *engine) restStyles() bool {
 	return true
 }
 
-// compactable reports whether the table has enough free slots for
+// compactable reports whether the table has enough unused capacity for
 // compactStyles to pack and cut it.
 func (t *styleTable) compactable() bool {
-	return len(t.list) > 256 && 2*len(t.free) > len(t.list)
+	live := len(t.list) - len(t.free)
+	return cap(t.list) > 256 && 2*live < cap(t.list)
 }
 
 // compactStyles moves the styles held in slots above the table's lowest
-// free ones into those, where over half of it is free, and points their
-// holders at them (eachStyleID): the sweep after frees the slots left. It
-// reports whether it packed the table so, those held below those free,
-// and whether it moved any. Nothing moves while the inspector keeps ids
-// of its edits.
+// free ones into those, where under half of its capacity is in use, and
+// points their holders at them (eachStyleID): the sweep after frees the
+// slots left. It reports whether it packed the table so, those held
+// below those free, and whether it moved any. Nothing moves while the
+// inspector keeps ids of its edits.
 //
 // Other ids of a slot moved are of the table before: it takes a new
 // serial, so that a bundle's (bundleID) and a binding's last (restyled)
@@ -840,10 +847,13 @@ func (t *styleTable) compactable() bool {
 // holds neither. A bound layer's own style (own) is the element's.
 func (e *engine) compactStyles() (packed, moved bool) {
 	t := &e.styles
-	n := len(t.list)
-	if n <= 256 || 2*len(t.free) <= n || inspectorBuilt && e.insp != nil && e.insp.keepsStyles() {
+	if !t.compactable() || inspectorBuilt && e.insp != nil && e.insp.keepsStyles() {
 		return false, false
 	}
+	if len(t.free) == 0 {
+		return true, false
+	}
+	n := len(t.list)
 	free := slices.Grow(t.sweepFree[:0], n)[:n]
 	t.sweepFree = free
 	clear(free)
@@ -882,17 +892,23 @@ func (e *engine) compactStyles() (packed, moved bool) {
 }
 
 // cut drops the slots of the list from n on, all free and empty, and
-// gives back its arrays where under a quarter of them is in use, 940
-// bytes a slot. The slots' generations stay (gens keeps its length), so
-// that ids of them kept name no style when reserve makes them again.
+// gives back its arrays where under half of their capacity is in use,
+// sizing the new arrays to n + n/4 (at least 256) so resting after a
+// larger page returns memory without oscillating. The slots' generations
+// stay (gens keeps its length), so that ids of them kept name no style
+// when reserve makes them again.
 func (t *styleTable) cut(n int) {
-	if c := cap(t.list); c > 256 && n < c/4 {
-		t.list = append(make([]cstyle, 0, 2*n), t.list[:n]...)
-		t.meta = append(make([]layMeta, 0, 2*n), t.meta[:n]...)
-		t.same = append(make([]uint32, 0, 2*n), t.same[:n]...)
-		t.hashes = append(make([]uint64, 0, 2*n), t.hashes[:n]...)
-		t.hashed = append(make([]uint8, 0, 2*n), t.hashed[:n]...)
+	if c := cap(t.list); c > 256 && 2*n < c {
+		m := max(256, n+n/4)
+		t.list = append(make([]cstyle, 0, m), t.list[:n]...)
+		t.meta = append(make([]layMeta, 0, m), t.meta[:n]...)
+		t.same = append(make([]uint32, 0, m), t.same[:n]...)
+		t.hashes = append(make([]uint64, 0, m), t.hashes[:n]...)
+		t.hashed = append(make([]uint8, 0, m), t.hashed[:n]...)
 		t.sweepLive, t.sweepFree = nil, nil
+		if len(t.free) == 0 && cap(t.free) > m {
+			t.free = nil
+		}
 		return
 	}
 	t.list, t.meta, t.same = t.list[:n], t.meta[:n], t.same[:n]
@@ -1352,7 +1368,7 @@ func styleDiff(a, b *cstyle) uint32 {
 		a.Right != b.Right || a.Bottom != b.Bottom || a.Overflow != b.Overflow ||
 		a.BorderWidth != b.BorderWidth || a.Collapse != b.Collapse ||
 		a.Reverse != b.Reverse || a.Margin != b.Margin || a.WrapReverse != b.WrapReverse ||
-		a.AspectRatio != b.AspectRatio || a.Start != b.Start || a.End != b.End || a.Attach != b.Attach ||
+		a.AspectRatio != b.AspectRatio || a.naturalRatio != b.naturalRatio || a.Start != b.Start || a.End != b.End || a.Attach != b.Attach ||
 		a.Borders != b.Borders || a.SnapAlign != b.SnapAlign ||
 		a.SnapAlignX != b.SnapAlignX || a.SnapAlignY != b.SnapAlignY {
 		d |= dirtyLayout | dirtyPaint

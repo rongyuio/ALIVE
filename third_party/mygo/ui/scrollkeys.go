@@ -60,7 +60,7 @@ func (e *engine) scrollKey(k KeyEvent) bool {
 	}
 	start := e.focused
 	if !e.scrollerAround(start) && e.pointerIn {
-		start = e.deepHit(e.pointer)
+		start = e.scrollHit(e.pointer)
 	}
 	for id := start; id != 0; id = e.n(id).parent {
 		if e.scrollKeyIn(id, dx, dy, page, end) {

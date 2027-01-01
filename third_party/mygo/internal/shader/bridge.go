@@ -195,13 +195,23 @@ func CompileFragment(src []byte) (*shaderir.Program, error) {
 	var b bytes.Buffer
 	b.Write(src)
 	b.WriteString(bridge)
-	p, err := Compile(b.Bytes(), vertexEntry, Entry, MaxImages)
+	s, err := compile(b.Bytes(), vertexEntry, Entry, MaxImages)
 	if err != nil {
 		return nil, err
 	}
-	if p.FragmentFunc.Block == nil {
+	if s.ir.FragmentFunc.Block == nil {
 		return nil, fmt.Errorf("shader: no entry point %s", Entry)
 	}
-	p.FragmentSource = bytes.Clone(src)
-	return p, nil
+	if sizeIdx, ok := s.findUniformVariable(ImageSizesUniform); ok {
+		for i := range MaxImages {
+			if idx, ok := s.findFunction(fmt.Sprintf("image%dSample", i)); ok {
+				s.ir.Funcs[idx].LinearSample = &shaderir.LinearSample{
+					Texture:     i,
+					SizeUniform: sizeIdx,
+				}
+			}
+		}
+	}
+	s.ir.FragmentSource = bytes.Clone(src)
+	return &s.ir, nil
 }

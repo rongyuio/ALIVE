@@ -83,8 +83,8 @@ func (App) Package() (platform.PackageInfo, bool)             { return platform.
 func (App) RegisterURLScheme(string, string, string) error    { return errUnsupported }
 func (App) UnregisterURLScheme(string, string, string) error  { return errUnsupported }
 func (App) IsURLSchemeRegistered(string, string, string) bool { return false }
-func (App) SetOpenAtLogin(bool, string, string, string) error { return errUnsupported }
-func (App) OpenAtLogin(string, string, string) bool           { return false }
+func (App) SetOpenAtLogin(bool, string, string, string, string) error { return errUnsupported }
+func (App) OpenAtLogin(string, string, string, string) bool           { return false }
 func (App) OpenedAtLogin() bool                               { return false }
 func (App) SetDockMenu(*platform.Menu)                        {}
 func (App) ClearBrowsingData(_ platform.DataStore, _ platform.SiteData, done func(error)) {

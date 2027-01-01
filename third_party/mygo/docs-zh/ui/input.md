@@ -258,7 +258,7 @@ ui.Column().
 
 - `c.WriteClipboard(text)` 把文本写入剪贴板。
 - `c.Clipboard()` 返回一个 `ui.Clipboard`，带有 `Text()`、`SetText(s)`、`Formats()`、`Data(formats...)` 和 `SetData(data)`，用于多格式传输。
-- `c.OpenURL(url)` 在系统浏览器中打开 URL。
+- `c.OpenURL(url)` 在系统浏览器或为该协议注册的应用中打开 URL。不带协议的字符串以及 `javascript:` 等脚本协议会被忽略；对于不可信来源的 URL，先用 `ui.SafeToOpen(url)` 检查，只打开 `http:`、`https:` 和 `mailto:`。
 - `c.OpenURLThen(url, func(err error))` 和 `c.WriteClipboardThen(text, func(err error))` 做同样的事，并在主线程上告诉结果：没有应用打开 URL，或文本没有写入剪贴板（例如浏览器拒绝不是由用户操作引起的写入）时为错误。
 
 ```go

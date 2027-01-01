@@ -235,6 +235,27 @@ func stubNotificationIcon(t *testing.T, fn func(image []byte, dpi int) uintptr) 
 	return &count
 }
 
+// TestTrayFlagsMatchCallbackVersion checks that an icon with a tooltip never
+// carries NIF_SHOWTIP, which is only for NOTIFYICON_VERSION_4: trayMessage
+// parses version 0's callbacks, and the icon never asks for another version.
+func TestTrayFlagsMatchCallbackVersion(t *testing.T) {
+	const nifShowTip = 0x80
+	calls := stubNotifyIcon(t, nil)
+	b := newNotificationTestBackend()
+	tr := &tray{b: b, id: 1, icon: 0x1001, tip: "tip"}
+	b.trays[tr.id] = tr
+	tr.add()
+	tr.SetToolTip("new tip")
+	if len(*calls) != 2 {
+		t.Fatalf("got %d Shell_NotifyIcon calls, want 2", len(*calls))
+	}
+	for _, c := range *calls {
+		if c.data.Flags&nifTip == 0 || c.data.Flags&nifShowTip != 0 {
+			t.Errorf("message %d: flags = %#x, want NIF_TIP without NIF_SHOWTIP", c.msg, c.data.Flags)
+		}
+	}
+}
+
 type stubTrayHandler struct {
 	platform.TrayHandler
 	visible []bool

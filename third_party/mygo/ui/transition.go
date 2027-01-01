@@ -151,6 +151,9 @@ type motionEngine interface {
 	// matrix is matrixOf for id, which has a motion state: moved by its
 	// Draggable and its Position track, scaled by its Size track.
 	matrix(e *engine, id nodeID, r Rect) (scene.Affine, bool)
+	// restsAt reports whether p is over id where its style poses it now
+	// that it is not pressed, while a pose transition still moves it.
+	restsAt(e *engine, id nodeID, p Point) bool
 }
 
 // motionCode is the motionEngine.
@@ -174,6 +177,10 @@ func (motionCode) placed(e *engine, l *layer)  { e.flipEnter(l) }
 
 func (motionCode) matrix(e *engine, id nodeID, r Rect) (scene.Affine, bool) {
 	return e.movingMatrix(id, r)
+}
+
+func (motionCode) restsAt(e *engine, id nodeID, p Point) bool {
+	return e.restsAtMoving(id, p)
 }
 
 func (motionCode) fadeWith(s *cstyle) (style.Attr, bool) {
@@ -348,12 +355,16 @@ func (e *engine) matrixOf(id nodeID, r Rect) (scene.Affine, bool) {
 
 // movingMatrix is matrixOf for id, which has a motion state.
 func (e *engine) movingMatrix(id nodeID, r Rect) (scene.Affine, bool) {
+	return e.movingMatrixWith(id, r, e.paintStyle(id))
+}
+
+// movingMatrixWith is movingMatrix using st as id's style.
+func (e *engine) movingMatrixWith(id nodeID, r Rect, st *cstyle) (scene.Affine, bool) {
 	n := e.n(id)
 	m := e.ext[id].more.motion
 	if ms, _ := m.match.(*matchState); ms != nil && ms.lead != nil && n.flags&flagMoving != 0 && e.alive(ms.leadRef.id, ms.leadRef.gen) {
 		return e.followMatrix(id, ms, r)
 	}
-	st := e.paintStyle(id)
 	var dx, dy float32
 	var scaled bool
 	if n.flags&flagPosed != 0 && m.drag != nil {
@@ -385,6 +396,43 @@ func (e *engine) movingMatrix(id nodeID, r Rect) (scene.Affine, bool) {
 		}
 	}
 	return a, ok
+}
+
+// restsAtMoving reports whether p is over id where its style poses it now
+// that it is not pressed, keeping its LivePose, Draggable and position/size
+// motion while a pose transition still shows it as its press left it.
+func (e *engine) restsAtMoving(id nodeID, p Point) bool {
+	x := e.ext[id]
+	if x == nil || x.more.motion == nil {
+		return false
+	}
+	m := x.more.motion
+	if m.tracks[propPose] == nil && m.tracks[propTransforms] == nil {
+		return false
+	}
+	if !e.n(id).lifted {
+		var ok bool
+		if p, ok = e.unposed(e.n(id).parent, p); !ok {
+			return false
+		}
+	}
+	st := e.style(id)
+	var rested cstyle
+	if m.live != nil && m.live.posed {
+		rested = *st
+		rested.Pose = overPose(st.Pose, m.live.pose)
+		sa.Mark(rested.p(), sa.UPoseX)
+		st = &rested
+	}
+	r := e.absRect(id)
+	if mat, posed := e.movingMatrixWith(id, r, st); posed {
+		inv, ok := mat.Inverse()
+		if !ok {
+			return false
+		}
+		p.X, p.Y = inv.Point(p.X, p.Y)
+	}
+	return r.Contains(p)
 }
 
 // poseOf returns the pose of st, of id whose box in the window is r,

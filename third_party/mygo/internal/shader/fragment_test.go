@@ -1,8 +1,10 @@
 package shader_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -176,4 +178,185 @@ func TestNoEntry(t *testing.T) {
 	if _, err := shader.CompileFragment([]byte("package main\n\nfunc main() {}\n")); err == nil {
 		t.Error("a shader without Fragment compiled")
 	}
+}
+
+// TestLinearSampleGLSL checks that GLSL fragment libraries emit hardware
+// textureLod linear sampling for image0Sample..image3Sample, layerSample
+// and backdropSample, keep texelFetch for image*At, honor FlipRows, avoid
+// bare texture() calls in dynamic loops/branches, and only pass declared
+// global sampler uniforms to textureSize (SwiftShader 4, #4470).
+func TestLinearSampleGLSL(t *testing.T) {
+	bareTexture := regexp.MustCompile(`\btexture\s*\(`)
+	uniformSampler := regexp.MustCompile(`(?m)^\s*uniform\s+sampler2D\s+(\w+)\s*;`)
+	textureSizeArg := regexp.MustCompile(`textureSize\(\s*(\w+)\s*,`)
+
+	t.Run("all slots plus layer and backdrop", func(t *testing.T) {
+		src := `package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return image0Sample(pos) + image1Sample(pos) + image2Sample(pos) + image3Sample(pos) + layerSample(pos) + backdropSample(pos)
+}
+`
+		p, err := shader.CompileFragment([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := glsl.Fragment(p, "shaderFragment", glsl.Options{FlipY: "true", FlipRows: "uShaderFlipRows"})
+		for i := range shader.MaxImages {
+			for _, want := range []string{
+				fmt.Sprintf("vec2 ts = vec2(textureSize(T%d, 0));", i),
+				fmt.Sprintf("int fh = uShaderFlipRows[%d];", i),
+				fmt.Sprintf("return textureLod(T%d, q / ts, 0.0) * w.x * w.y;", i),
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("slot %d missing %q in\n%s", i, want, got)
+				}
+			}
+		}
+		if strings.Contains(got, "texelFetch") {
+			t.Errorf("sample-only shader unexpectedly emitted texelFetch:\n%s", got)
+		}
+		if bareTexture.MatchString(got) {
+			t.Errorf("sample-only shader emitted bare texture() instead of textureLod():\n%s", got)
+		}
+
+		// SwiftShader 4 guard (#4470): every textureSize call must reference a
+		// declared global uniform sampler2D, never a function parameter.
+		uniforms := map[string]bool{}
+		for _, m := range uniformSampler.FindAllStringSubmatch(got, -1) {
+			uniforms[m[1]] = true
+		}
+		calls := textureSizeArg.FindAllStringSubmatch(got, -1)
+		if len(calls) != shader.MaxImages {
+			t.Errorf("got %d textureSize calls, want %d:\n%s", len(calls), shader.MaxImages, got)
+		}
+		for _, m := range calls {
+			if !uniforms[m[1]] {
+				t.Errorf("textureSize references %q, which is not a global uniform sampler2D:\n%s", m[1], got)
+			}
+		}
+	})
+
+	t.Run("layerSample and backdropSample individually", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			call string
+			slot int
+		}{
+			{"layerSample", "layerSample(pos)", shader.LayerImage},
+			{"backdropSample", "backdropSample(pos)", shader.BackdropImage},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := fmt.Sprintf("package main\n\nfunc Fragment(dst vec4, pos vec2) vec4 {\n\treturn %s\n}\n", tc.call)
+				p, err := shader.CompileFragment([]byte(src))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := glsl.Fragment(p, "shaderFragment", glsl.Options{FlipY: "true", FlipRows: "uShaderFlipRows"})
+				wantSize := fmt.Sprintf("textureSize(T%d, 0)", tc.slot)
+				wantLod := fmt.Sprintf("textureLod(T%d, q / ts, 0.0)", tc.slot)
+				if !strings.Contains(got, wantSize) || !strings.Contains(got, wantLod) {
+					t.Errorf("%s missing %q or %q:\n%s", tc.name, wantSize, wantLod, got)
+				}
+				if strings.Contains(got, "texelFetch") {
+					t.Errorf("%s unexpectedly emitted texelFetch:\n%s", tc.name, got)
+				}
+			})
+		}
+	})
+
+	t.Run("image0At keeps texelFetch without textureLod", func(t *testing.T) {
+		src := `package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return image0At(pos)
+}
+`
+		p, err := shader.CompileFragment([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := glsl.Fragment(p, "shaderFragment", glsl.Options{FlipY: "true", FlipRows: "uShaderFlipRows"})
+		if !strings.Contains(got, "texelFetch(T0,") {
+			t.Errorf("image0At missing texelFetch(T0, ...):\n%s", got)
+		}
+		if strings.Contains(got, "textureLod") || strings.Contains(got, "textureSize") {
+			t.Errorf("image0At-only shader unexpectedly emitted textureLod/textureSize:\n%s", got)
+		}
+	})
+
+	t.Run("FlipRows empty omits row flip", func(t *testing.T) {
+		src := `package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return image0Sample(pos)
+}
+`
+		p, err := shader.CompileFragment([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := glsl.Fragment(p, "shaderFragment", glsl.Options{FlipY: "true"})
+		if !strings.Contains(got, "textureLod(T0, q / ts, 0.0)") {
+			t.Errorf("missing textureLod:\n%s", got)
+		}
+		for _, bad := range []string{"int fh =", "q.y = float(fh)", "flipRows"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("FlipRows empty unexpectedly emitted %q:\n%s", bad, got)
+			}
+		}
+	})
+
+	t.Run("dynamic loop and non-uniform branch use textureLod", func(t *testing.T) {
+		src := `package main
+
+var Steps int
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	sum := vec4(0)
+	if pos.x > rectSize().x*0.5 {
+		for i := 0; i < Steps; i++ {
+			sum += image0Sample(pos + vec2(float(i)*0.5, 0))
+		}
+	} else {
+		sum = image0Sample(pos)
+	}
+	return sum / max(float(Steps), 1)
+}
+`
+		p, err := shader.CompileFragment([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := glsl.Fragment(p, "shaderFragment", glsl.Options{FlipY: "true", FlipRows: "uShaderFlipRows"})
+		if !strings.Contains(got, "textureLod(T0, q / ts, 0.0)") {
+			t.Errorf("dynamic loop/branch shader missing textureLod:\n%s", got)
+		}
+		if bareTexture.MatchString(got) {
+			t.Errorf("dynamic loop/branch shader emitted bare texture():\n%s", got)
+		}
+		if strings.Contains(got, "texelFetch") {
+			t.Errorf("dynamic loop/branch sample shader unexpectedly emitted texelFetch:\n%s", got)
+		}
+	})
+
+	t.Run("non-library glsl.Compile unchanged", func(t *testing.T) {
+		src := `package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return image0Sample(pos)
+}
+`
+		p, err := shader.CompileFragment([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, fs := glsl.Compile(p, glsl.GLSLVersionES300, -1)
+		if !strings.Contains(fs, "texelFetch(T0,") {
+			t.Errorf("glsl.Compile should keep four-tap texelFetch body:\n%s", fs)
+		}
+		if strings.Contains(fs, "textureLod") {
+			t.Errorf("glsl.Compile should not emit library-only textureLod:\n%s", fs)
+		}
+	})
 }

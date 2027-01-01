@@ -347,8 +347,16 @@ type Options struct {
 	// release. Unlike a shortcut of an element around the view, which runs
 	// with the next frame, it keeps its place among the keys typed after
 	// it, as does what it sends with Send. A key that only types text may
-	// come as its text alone, as on Linux, which OnKey does not see.
+	// come as its text alone, as on Linux, which OnKey does not see; OnText
+	// sees that text instead.
 	OnKey func(mods ui.Modifiers, key ui.Key) bool
+	// OnText sees text that arrives without a key press first (an input
+	// method's commit, or a key that only types text on Linux) before the
+	// terminal sends it to the program, on the main thread, and reports
+	// whether it took the text; text taken is not sent, and its key's
+	// release is not sent either. It is not asked for text whose key OnKey
+	// saw. Unlike OnPaste, it does not see pastes.
+	OnText func(text string) bool
 	// OnScroll sees the wheel scroll the view by whole rows, negative up
 	// (a mouse wheel's notch is three, or on Windows as many as its "lines
 	// to scroll" setting asks), before the terminal scrolls its
@@ -1286,6 +1294,18 @@ func (t *Terminal) SetFont(f Font) {
 	t.redraw()
 }
 
+// SetKeybinds changes the keys bound to actions, as Options.Keybinds,
+// keeping Options.NoDefaultKeybinds; keys the overrides do not name keep
+// their defaults, and ActionNone unbinds a key. The context menu's
+// shortcuts read the new bindings from the next build.
+func (t *Terminal) SetKeybinds(keybinds []Keybind) {
+	keybinds = append([]Keybind(nil), keybinds...)
+	t.mu.Lock()
+	t.opts.Keybinds = keybinds
+	t.binds = keybindsOf(t.opts.NoDefaultKeybinds, keybinds)
+	t.mu.Unlock()
+}
+
 // font returns the font, at the size zooms set; t.mu is held.
 func (t *Terminal) font() Font {
 	f := t.opts.Font
@@ -1460,6 +1480,14 @@ func (t *Terminal) Send(data []byte) {
 	if len(data) > 0 {
 		t.in.push(append([]byte(nil), data...))
 	}
+}
+
+// SyncInput waits until input already sent or typed before the call has
+// been written to the program (or Conn), in order. It lets an app place
+// something after typed input without racing the input queue, as a tmux
+// client key that must follow the bytes typed before it.
+func (t *Terminal) SyncInput() {
+	t.in.sync(t.done)
 }
 
 // Feed shows data as if the program wrote it: text and escape sequences.
@@ -1943,10 +1971,11 @@ func unhex(c byte) (byte, bool) {
 // goroutine of its own: a program that does not read its input must not
 // block the reader, which answers its queries.
 type inputQueue struct {
-	mu     sync.Mutex
-	cond   *sync.Cond
-	queue  []queued
-	closed bool
+	mu       sync.Mutex
+	cond     *sync.Cond
+	closedCh chan struct{}
+	queue    []queued
+	closed   bool
 }
 
 // queued is input to write, and what to run once it is written.
@@ -1958,6 +1987,9 @@ type queued struct {
 func (q *inputQueue) init() {
 	if q.cond == nil {
 		q.cond = sync.NewCond(&q.mu)
+	}
+	if q.closedCh == nil {
+		q.closedCh = make(chan struct{})
 	}
 }
 
@@ -1975,12 +2007,36 @@ func (q *inputQueue) pushDone(p []byte, done func()) {
 	q.mu.Unlock()
 }
 
+// sync waits until every item queued before it has been written, or until
+// the queue closes or stop is closed.
+func (q *inputQueue) sync(stop <-chan struct{}) {
+	done := make(chan struct{})
+	q.mu.Lock()
+	q.init()
+	if q.closed {
+		q.mu.Unlock()
+		return
+	}
+	closedCh := q.closedCh
+	q.queue = append(q.queue, queued{done: func() { close(done) }})
+	q.cond.Signal()
+	q.mu.Unlock()
+	select {
+	case <-done:
+	case <-closedCh:
+	case <-stop:
+	}
+}
+
 func (q *inputQueue) close() {
 	q.mu.Lock()
 	q.init()
-	q.closed = true
-	q.queue = nil
-	q.cond.Broadcast()
+	if !q.closed {
+		q.closed = true
+		q.queue = nil
+		close(q.closedCh)
+		q.cond.Broadcast()
+	}
 	q.mu.Unlock()
 }
 

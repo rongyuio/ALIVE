@@ -73,4 +73,4 @@ save.Button.Disabled(func() bool { return !app.dirty.Get() })
 
 ## 在测试中
 
-分段按名称查找：`tt.Click("Save")` 单击按钮，`tt.Click("More options")` 或箭头自己的 `Label` 打开菜单；系统菜单由 `tt.Menu` 列出，由 `tt.ChooseMenuItem` 从中选择（`tt.SetSystemMenus(true)`），在窗口中绘制的菜单则由 `tt.Click` 选择其中的菜单项。见[测试](testing.md)。
+分段按名称查找：`tt.Click("Save")` 单击按钮，`tt.Click("More options")` 或箭头自己的 `Label` 打开菜单；无论是系统菜单还是在窗口中绘制的菜单，都可以由 `tt.Menu` 列出、`tt.ChooseMenuItem` 从中选择并用 `tt.CloseMenu` 关闭（绘制的菜单也可以用 `tt.Click` 选择其中的菜单项）。见[测试](testing.md)。

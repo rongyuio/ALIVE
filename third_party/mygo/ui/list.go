@@ -380,7 +380,8 @@ func (l *ListElement[T, K]) menuRow() nodeID {
 		return 0
 	}
 	k := l.ch.key(i)
-	if r := l.v.rows[k]; r != nil && l.ch.peekChosen(k) {
+	if r := l.v.rows[k]; r != nil && l.ch.peekFocused(k) &&
+		(r.made == l.v.gen || l.v.same(r.item, l.items[i])) {
 		return r.node
 	}
 	return 0

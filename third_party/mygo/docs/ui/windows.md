@@ -163,8 +163,10 @@ not be permitted in Mac App Store builds.
 the one taking the keyboard. Native UI draws an inactive window as the
 system does: the theme's accent, its hover and pressed shades, and the
 selection turn to `Theme.InactiveAccent`, gray, so a selected row of a
-window behind others shows gray, and focus rings and carets go. Read the
-signal for a look of your own:
+window behind others shows gray, and focus rings and carets go. Clear
+`Theme.InactiveAccent` to `s.Color{}` (or set it to `Theme.Accent`) to
+keep the accent in unfocused windows. Read the signal for a look of your
+own:
 
 ```go
 active := c.WindowActive()
@@ -264,7 +266,10 @@ WebKitGTK), and on Windows no WebView2 Runtime.
 
 The build tag `mygo_nowebview` says so in the binary, on macOS, Linux
 and Windows: the code that loads the web engine is left out (on Windows,
-WebView2's loader code and strings, ~500 KB smaller):
+WebView2's loader code and strings, ~500 KB smaller), and so is what only
+pages use, serving their custom schemes and the app's frontend, and the
+title bar's controls that pages call (`counter-native` ~85 KB smaller on
+macOS, ~66 KB on Linux, ~32 KB on Windows):
 
 ```sh
 GOFLAGS=-tags=mygo_nowebview go tool mygo build

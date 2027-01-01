@@ -964,21 +964,29 @@ func (f *fingers) scrollsItself(id nodeID) bool {
 // slider, which it presses at once.
 func (f *fingers) overScroller(x, y float32) bool {
 	e := f.e
-	for id := e.pressHit(Point{x, y}); id != 0; id = e.n(id).parent {
-		if f.scrollsItself(id) && e.n(id).flags&flagDisabled == 0 {
-			return true
+	check := func(start nodeID) (over, stopped bool) {
+		for id := start; id != 0; id = e.n(id).parent {
+			if f.scrollsItself(id) && e.n(id).flags&flagDisabled == 0 {
+				return true, true
+			}
+			if f.follows(id) && e.n(id).flags&flagDisabled == 0 {
+				return false, true
+			}
+			if f.handlesScroll(id) && e.n(id).flags&flagDisabled == 0 {
+				return true, true
+			}
+			if v, h := f.scrollsAlong(id); v || h {
+				return true, true
+			}
 		}
-		if f.follows(id) && e.n(id).flags&flagDisabled == 0 {
-			return false
-		}
-		if f.handlesScroll(id) && e.n(id).flags&flagDisabled == 0 {
-			return true
-		}
-		if v, h := f.scrollsAlong(id); v || h {
-			return true
-		}
+		return false, false
 	}
-	return false
+	p := Point{x, y}
+	if over, stopped := check(e.pressHit(p)); stopped {
+		return over
+	}
+	over, _ := check(e.scrollHit(p))
+	return over
 }
 
 // scrollsAlong reports whether id scrolls down and across: it scrolls that
@@ -1249,25 +1257,35 @@ func (f *fingers) takesVerticalDrag(x, y, dy float32) bool {
 	if f.dragsWhere(f.pressedAt(x, y), x, y) {
 		return true
 	}
-	// A disabled control takes no drag; the container around it may.
-	for id := e.aroundDisabled(e.deepHit(Point{x, y})); id != 0; id = e.n(id).parent {
-		if f.scrollsItself(id) {
-			return true
-		}
-		if f.follows(id) {
-			if f.drags(id, x, y, panY) {
-				return true
+	check := func(start nodeID) (took, stopped bool) {
+		sawScroller := false
+		// A disabled control takes no drag; the container around it may.
+		for id := e.aroundDisabled(start); id != 0; id = e.n(id).parent {
+			if f.scrollsItself(id) {
+				return true, true
 			}
-		} else if f.handlesScroll(id) {
-			return true
-		}
-		if v, _ := f.scrollsAlong(id); v {
-			if dy <= 0 || f.pulls(id) || !f.atStart(id, panY) {
-				return true
+			if f.follows(id) {
+				if f.drags(id, x, y, panY) {
+					return true, true
+				}
+			} else if f.handlesScroll(id) {
+				return true, true
+			}
+			if v, _ := f.scrollsAlong(id); v {
+				sawScroller = true
+				if dy <= 0 || f.pulls(id) || !f.atStart(id, panY) {
+					return true, true
+				}
 			}
 		}
+		return false, sawScroller
 	}
-	return false
+	p := Point{x, y}
+	if took, stopped := check(e.deepHit(p)); stopped {
+		return took
+	}
+	took, _ := check(e.scrollHit(p))
+	return took
 }
 
 // atStart reports whether the content of the scroll container id is at
@@ -1329,7 +1347,7 @@ func (f *fingers) unhover() {
 func (f *fingers) panTarget(x, y float32, axis panAxes) (nodeID, panAxes) {
 	e := f.e
 	// A pan over a disabled element scrolls what is around it.
-	for id := e.aroundDisabled(e.deepHit(Point{x, y})); id != 0; id = e.n(id).parent {
+	for id := e.aroundDisabled(e.scrollHit(Point{x, y})); id != 0; id = e.n(id).parent {
 		v, h := f.scrollsAlong(id)
 		switch {
 		case v && h:
@@ -1390,7 +1408,7 @@ func (f *fingers) pan(target nodeID, axes panAxes, x, y, dx, dy float32, momentu
 	if target != 0 && axes&panY == 0 {
 		dy, sy = 0, dy
 	}
-	for id := e.aroundDisabled(e.deepHit(Point{x, y})); id != 0 && id != target; id = e.n(id).parent {
+	for id := e.aroundDisabled(e.scrollHit(Point{x, y})); id != 0 && id != target; id = e.n(id).parent {
 		if xe := e.ext[id]; xe != nil && xe.scroll.onScroll != nil && virtualList(xe) == nil {
 			fn := xe.scroll.onScroll
 			takes := func(dx, dy float32) (took bool) {
@@ -2166,7 +2184,7 @@ func (f *fingers) tellTitleScroll() {
 func (f *fingers) scrollToTop() {
 	e := f.e
 	x, y := e.width/2, e.height/2
-	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+	for id := e.scrollHit(Point{x, y}); id != 0; id = e.n(id).parent {
 		v, _ := f.scrollsAlong(id)
 		if !v {
 			continue

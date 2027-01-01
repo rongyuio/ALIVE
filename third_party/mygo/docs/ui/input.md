@@ -514,7 +514,10 @@ From `c := ui.Current()`:
 - `c.Clipboard()` returns a `ui.Clipboard` with `Text()`, `SetText(s)`,
   `Formats()`, `Data(formats...)` and `SetData(data)` for multi-format
   transfers.
-- `c.OpenURL(url)` opens a URL in the system browser.
+- `c.OpenURL(url)` opens a URL in the system browser, or the app registered
+  for its scheme. Strings without a URL scheme and script schemes such as
+  `javascript:` are ignored; for untrusted URLs, check `ui.SafeToOpen(url)`
+  first so only `http:`, `https:` and `mailto:` open.
 - `c.OpenURLThen(url, func(err error))` and
   `c.WriteClipboardThen(text, func(err error))` do the same and tell what
   came of it on the main thread: an error when no app opened the URL, or

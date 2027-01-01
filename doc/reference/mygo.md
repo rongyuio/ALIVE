@@ -1,6 +1,6 @@
 # 本地这份 MyGo 与上游的差
 
-`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.19` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
+`third_party/mygo` 不是 `github.com/egoist/mygo@v1.0.0-beta.20` 的原样副本，是一份**本地分支**，装了上游没有的能力。升级 MyGo 前先读这一页。
 
 差了几个文件、分别是哪些，不写在这里：跑 `make fork-diff` 现算（它按 `go.mod` 钉住的版本去模块缓存里跟 `third_party/mygo` 比）。手抄的数字没有一次活到下一次补丁。
 
@@ -83,6 +83,24 @@ v1.0.0-beta.18 的上游仍然没有这条（`popoverBase` 开窗仍只看 `open
 本地把普通取图队列改成先进先出，预取单独排队，最多占 `preloadWorkers` 个 worker；已经离开视口的请求在轮到时直接丢弃，不再等固定宽限期。回归测试是 `ui/netimage/netimage_test.go` 的 `TestImageListFirstAskedFirst` 和 `TestFirstAskedFirst`。
 
 升级时：如果上游把 netimage 改成优先级队列或按可见性调度，先对照它的语义；只要不是“先请求的先取、预取让路”，这组补丁继续保留。v1.0.0-beta.18 的上游仍是后进先出，保留。
+
+## 上游 v1.0.0-beta.19 → v1.0.0-beta.20 的变化
+
+这一版对本仓库用到的面：
+
+- **`ui/markdown` 的 `Options.LoadImage` / `FileImages` 改签名**（Breaking，#4983、#4975）：收 `context.Context`，每份 `Options` 最多 6 个并发加载、128 MiB LRU 缓存、`ClearImages` 清缓存。ALIVE 没用 markdown（取图走 `internal/images` 的 `netimage`），编译不受影响。
+- **默认 `netimage` 客户端加 SSRF 防护**（#4996）：没 `SetClient` 时只放行公网地址的 http/https 并挡内网跳转。ALIVE 的 `internal/images` 自己设了客户端，走的是自定义客户端那条路（只校验 scheme），行为不变。新的 `ui/netimage/client.go` 与本地 I 组的 FIFO/preload 队列合并后共存。
+- **URL 出口校验**（#4981）：`ui.Link` / `Context.OpenURL` / `OpenExternal` 只放行已知 scheme（新增 `internal/surface/url.go`）。ALIVE 不用这几个面。
+- **Windows IME**（#4969、#5038、#5050）：按键移动焦点后第一个字符等 IME 打开；推迟重放的按键挡掉排队的 `WM_CHAR`；IME 处理按键时挡重入的 `WM_CHAR`。聊天输入受益。
+- **D3D11 等首帧的 `GetData` 去掉 `DONOTFLUSH`**（#5072）：有些驱动会一直回 S_FALSE 到截止时间。与 B 组同在 `internal/gpu/d3d11/d3d11.go`，合并后在。
+- **剪贴板读格式改 `TYMED_HGLOBAL`**（#4946）：别的程序写的剪贴板内容读得到。
+- **有损 WebP 按正确颜色解码**（#4934）：封面图走 WebP 的话受益。
+- **布局与列表**：fast 布局路径刷新缓存的 node/style/ext 切片（#5037）；列表行移动节点后重排（#5030）；`RowHeight` 新建行守当前值（#4988）；`AspectRatio` 与 `Image` 的宽也吃高度约束（#3408）；叠加层里不可滚动的装饰放滚动过去（#4959）；被按下的元素在按下期间缩小时按边缘也算点中（#5051）；滑走页面上的移动图形留在自己图层（#5088）。墙与列表受益。
+- **测试器**：`Tester.Menu` / `ChooseMenuItem` / `CloseMenu` 能驱动画出来的菜单（#5063）；`Tester.Click` 区分被滚走与被裁掉的元素（#5062）。
+- **安装器**（#5031、#5036）：Windows 安装器会退出托盘里的应用、有提权实例在跑时停下。ALIVE 没有托盘，行为不变。
+- 其余是终端、编辑器 LSP、语法高亮、移动端/浏览器、macOS/Linux、音频、包格式等本仓库不用的面。
+
+升级后 `make check` 全绿（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.20 build`）。
 
 ## 上游 v1.0.0-beta.18 → v1.0.0-beta.19 的变化
 
@@ -219,6 +237,20 @@ v1.0.0-beta.18 → beta.19 那次三路合并两处重叠文件：`internal/gpu/
 `plugins/video`；E、G、H、I 上游仍未做，保留。`go mod tidy` 未改 go.sum；`go tool mygo migrate-ui`
 报 “nothing to migrate”；`make skills-check` 通过（技能文件与 beta.19 的 CLI 逐字节一致，`install-skills`
 无改动）。`make check` 全绿（build / vet / lint / test / 打包）。
+
+v1.0.0-beta.19 → beta.20 那次三路合并五处重叠文件：`internal/gpu/d3d11/d3d11.go`、`ui/netimage/netimage.go`、
+`ui/netimage/netimage_test.go`、`ui/transition.go`、`ui/window.go`，都无冲突自动合上（`git merge-file`
+退出码 0），合并后逐处核：B 的 sink 字段、`r.sink == nil`、`makeGPU` 里的 sink 接线都在，上游新改的等首帧
+`GetData` 也在；H 的 `e.time()` 五处都在；I 的 FIFO/preload 队列与上游新加的 `client.go` SSRF 校验共存，
+`fetch` 里用自带客户端那条不变；上游 `window.go` 的 shaping 静默条件改法与本地 sink 字段同在。其余 350 个
+上游改动文件直接取 beta.20，49 个新增照拷（含 `ui/netimage/client.go`、`internal/surface/url.go`），无删除、
+无重命名；本地新增的 20 个文件与 2 个未与上游重叠的补丁文件（`ui/overlay.go`、`ui/video.go`）原样保留。
+逐组核：A 不动；B 保留；C 上游没有 `plugins/video`；E、G、H、I 上游仍未做，保留。`go mod tidy` 未改
+go.sum（beta.20 的 go.mod 依赖与 beta.19 相同）；`go tool mygo migrate-ui` 报 “nothing to migrate”；
+`make skills-check` 通过（技能文件与 beta.20 的 CLI 逐字节一致）。`third_party/mygo` 的 `internal/gpu/d3d11`、
+`ui`、`ui/netimage`、`plugins/video` 测试全过；`ui/video` 的 `TestFormatMatrix` 两条 HLS 在 Windows 上
+等不到结束（1 分钟超时），这个目录 beta.20 上游没改，与本地的补丁无关。`make check` 全绿
+（build / vet / lint / test / 打包，装出来的包打 `MyGo!!!!! v1.0.0-beta.20 build`）。
 
 ## 核对
 

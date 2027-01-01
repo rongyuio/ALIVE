@@ -32,6 +32,9 @@ func TestHTML(t *testing.T) {
 		{"---", "<hr>"},
 		{"- - -", "<hr>"},
 		{"```\n<b>code</b>\n\n  x\n```\nafter", "<pre><code>&lt;b&gt;code&lt;/b&gt;\n\n  x</code></pre><p>after</p>"},
+		{"````md\n```sh\necho hi\n```\n````", "<pre><code>```sh\necho hi\n```</code></pre>"},
+		{"````\ncode\n```` extra\n`````  \nafter", "<pre><code>code\n```` extra</code></pre><p>after</p>"},
+		{"~~~\n```\ncode\n~~~\nafter", "<pre><code>```\ncode</code></pre><p>after</p>"},
 		{"**bold** and *em* and _em_ and __bold__", "<p><strong>bold</strong> and <em>em</em> and <em>em</em> and <strong>bold</strong></p>"},
 		{"snake_case_name and 2 * 3 * 4", "<p>snake_case_name and 2 * 3 * 4</p>"},
 		{"**bold *em* bold**", "<p><strong>bold <em>em</em> bold</strong></p>"},
@@ -125,5 +128,14 @@ func TestParse(t *testing.T) {
 	}
 	if blocks := Parse(" \n\n"); len(blocks) != 0 {
 		t.Errorf("Parse of blank notes = %+v, want none", blocks)
+	}
+}
+
+func TestParseHeadingHash(t *testing.T) {
+	for src, want := range map[string]string{"## Support for C#": "Support for C#", "## Fixed ##": "Fixed", "# F# and C#  #": "F# and C#"} {
+		got := Parse(src)
+		if len(got) != 1 || !reflect.DeepEqual(got[0].Inlines, []Inline{{Kind: Text, Text: want}}) {
+			t.Errorf("Parse(%q) = %+v, want heading %q", src, got, want)
+		}
 	}
 }

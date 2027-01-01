@@ -53,6 +53,7 @@ func TestIPCConfig(t *testing.T) {
 // Go as its messages, in order, and that other requests to the path go on
 // to the scheme's handler.
 func TestIPCRequest(t *testing.T) {
+	needsPages(t)
 	svc := &testService{}
 	bindForTest(t, "Svc", svc)
 	var got []string

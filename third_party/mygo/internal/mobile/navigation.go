@@ -37,12 +37,18 @@ func (b *Backend) NewTabs(tabs []platform.Tab, h platform.TabsHandler) (platform
 	b.tabs[t.id] = t
 	b.call(&wire.ShowTabs{ID: t.id}, nil)
 	b.refocus(old)
+	for _, tab := range tabs[1:] {
+		w := tab.Window.(*window)
+		if !w.focused && w != old && w.s != nil {
+			w.s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
+		}
+	}
 	return t, nil
 }
 
 func (t *tabBar) Select(i int) {
-	t.fronted(i)
 	t.b.call(&wire.SelectTab{ID: t.id, Index: i}, nil)
+	t.fronted(i)
 }
 
 // fronted makes the windows of tab i those in front, in the order they were.

@@ -86,6 +86,8 @@ func TestOnEditHearsTheBuffersMethods(t *testing.T) {
 		{"Redo", func() { b.Redo() }, ">hello!,>hello!!"},
 		{"Set", func() { b.Set("set") }, "set"},
 		{"Reset", func() { b.Reset("reset\n") }, "reset\n"},
+		{"SetLineEnding", func() { b.SetLineEnding("\r\n") }, "reset\n"},
+		{"SetLineEnding changing nothing", func() { b.SetLineEnding("\r\n") }, ""},
 		{"Edit changing nothing", func() { b.Edit(Edit{Start: 0, End: 0}) }, ""},
 		{"EditRemote changing nothing", func() { b.EditRemote(Edit{Start: 1, End: 2, Text: "e"}) }, ""},
 	} {

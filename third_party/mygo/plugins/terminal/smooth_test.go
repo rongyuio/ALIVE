@@ -240,9 +240,9 @@ func TestTypingStopsTheScroll(t *testing.T) {
 	}
 }
 
-// TestPressWhilePulled: a press lands on the row drawn under it while the
-// content is pulled down part of a row, also in the lower part of a row,
-// which the pull moves over the top of the next row's cell.
+// TestPressWhilePulled: a press keeps the sub-row pull so clicking or
+// dragging to select does not jump the content under the pointer, while
+// still stopping any in-flight smooth scroll motion.
 func TestPressWhilePulled(t *testing.T) {
 	term, tt, at, ch := scrolled(t)
 	bottom, _ := at()
@@ -251,25 +251,70 @@ func TestPressWhilePulled(t *testing.T) {
 	if off, pull := at(); off != bottom || pull != ch/2 {
 		t.Fatalf("half a row up: offset %d, pull %v; want %d, %v", off, pull, bottom, ch/2)
 	}
-	// Row 2 is drawn half a row lower: the lower part of it is where row
-	// 3's cell is without the pull.
-	x0, y := cellCenter(term, 0, 2)
-	y += ch * 0.8 // 0.8 of the way down row 2 as drawn
-	x1, _ := cellCenter(term, 7, 2)
-	tt.Press(x0-2, y)
-	// The press settles the content on its rows, half a row up: the drag
-	// follows row 2 there.
-	if off, pull := at(); off != bottom || pull != 0 {
-		t.Errorf("after the press: offset %d, pull %v; want %d, 0", off, pull, bottom)
+	// A plain click keeps both the viewport offset and the sub-row pull.
+	x0, row2Center := cellCenter(term, 0, 2)
+	tt.ClickAt(x0, row2Center+ch/2)
+	if off, pull := at(); off != bottom || pull != ch/2 {
+		t.Errorf("after click: offset %d, pull %v; want %d, %v", off, pull, bottom, ch/2)
 	}
-	y -= ch / 2
+	// Row 2 is drawn half a row lower: the lower part of it is where row
+	// 3's cell is without the pull. Dragging across at the same y selects
+	// row 2 without jumping the viewport.
+	y := row2Center + ch*0.8 // 0.8 of the way down row 2 as drawn
+	x1, _ := cellCenter(term, 7, 2)
+	tt.Advance(time.Second) // past double-click
+	tt.Press(x0-2, y)
+	if off, pull := at(); off != bottom || pull != ch/2 {
+		t.Errorf("after press: offset %d, pull %v; want %d, %v", off, pull, bottom, ch/2)
+	}
 	tt.Move(x1+2, y)
 	tt.Release(x1+2, y)
-	tt.Command("copy")
-	// The viewport's top row is line bottom (its offset), row 2 two past.
+	if off, pull := at(); off != bottom || pull != ch/2 {
+		t.Errorf("after drag: offset %d, pull %v; want %d, %v", off, pull, bottom, ch/2)
+	}
+	sel := term.Selection()
 	wantLine := "line " + itoa(int(bottom)+2)
+	if got := strings.TrimSpace(sel.Text); got != wantLine {
+		t.Errorf("dragged in the lower part of row 2 while pulled half a row: selected %q, want %q", got, wantLine)
+	}
+	assertSelectionEnd(t, sel.End, x1, row2Center+ch/2)
+	tt.Command("copy")
 	if got := strings.TrimSpace(tt.Clipboard()); got != wantLine {
-		t.Errorf("pressed in the lower part of row 2 while pulled half a row: copied %q, want %q", got, wantLine)
+		t.Errorf("copied %q, want %q", got, wantLine)
+	}
+
+	// Pressing during an in-flight wheel glide stops the scroll in place
+	// without snapping its pull to zero.
+	tt.Wheel(100, 100, 0, -hostNotch())
+	tt.Advance(notchGlide / 4)
+	offBefore, pullBefore := at()
+	if pullBefore == 0 {
+		t.Fatalf("mid-glide pull = 0, want > 0")
+	}
+	tt.Press(x0, row2Center)
+	tt.Release(x0, row2Center)
+	tt.Advance(time.Second)
+	if off, pull := at(); off != offBefore || pull != pullBefore {
+		t.Errorf("press during glide did not stop in place: offset %d pull %v; want %d %v", off, pull, offBefore, pullBefore)
+	}
+
+	// Autoscrolling down while pulled up from the bottom flushes pull to 0.
+	term.ScrollToBottom()
+	tt.Frame()
+	tt.Scroll(100, 100, 0, -ch/2)
+	tt.Advance(100 * time.Millisecond)
+	if off, pull := at(); off != bottom || pull != ch/2 {
+		t.Fatalf("pulled at bottom: offset %d, pull %v; want %d, %v", off, pull, bottom, ch/2)
+	}
+	v := term.v
+	v.input(ptrEvent{kind: ui.PointerPress, x: x0, y: row2Center})
+	v.input(ptrEvent{kind: ui.PointerMove, x: x0, y: v.size[1] + 20, button: -1})
+	tt.Frame()
+	tt.Advance(autoscrollPeriod)
+	v.input(ptrEvent{kind: ui.PointerRelease, x: x0, y: v.size[1] + 20})
+	tt.Frame()
+	if off, pull := at(); off != bottom || pull != 0 {
+		t.Errorf("autoscroll down from pulled bottom: offset %d, pull %v; want %d, 0", off, pull, bottom)
 	}
 }
 

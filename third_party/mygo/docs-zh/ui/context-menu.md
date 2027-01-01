@@ -157,7 +157,7 @@ ui.Effect(func() {
 
 ## 测试
 
-在测试中，`tt.RightClick` 打开上下文菜单。对于系统菜单，`tt.Menu` 返回菜单项的标签，`tt.SystemMenu` 检查菜单项，`tt.ChooseMenuItem` 按路径选择，`tt.CloseMenu` 关闭菜单。对于绘制的菜单（`PopoverMenu`、`PopoverMenus` 或 `tt.SetSystemMenus(false)`），菜单项是普通元素，用 `tt.HasText` 找到，用 `tt.Click` 选择。
+在测试中，`tt.RightClick` 打开上下文菜单。无论是系统菜单还是绘制的菜单（`PopoverMenu`、`PopoverMenus` 或 `tt.SetSystemMenus(false)`），`tt.Menu` 返回菜单项的标签，`tt.ChooseMenuItem` 按路径选择，`tt.CloseMenu` 关闭菜单；`tt.SystemMenu` 仅检查系统菜单。在绘制的菜单中，菜单项也是普通元素，可以用 `tt.HasText` 找到、用 `tt.Click` 选择。
 
 ## 辅助功能
 

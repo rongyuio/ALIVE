@@ -625,6 +625,13 @@ the app's URL schemes and file associations. Its last page offers to run
 the app and to create a desktop shortcut, which is checked; silent
 installs (`/S`) create none.
 
+The installer and the uninstaller quit the app when it runs, asking the
+user first unless they are silent: it saves its work as when
+[the session ends](app.md#quitting), also in the tray without windows, and
+is ended after 10 s if it is still running. They can't quit an app that
+runs as administrator: they ask the user to quit it and stop, with exit
+code 2, before they change anything.
+
 In a folder the user chose that holds other files, as `D:\Tools`, the
 installer makes a folder for the app, `D:\Tools\My App`, since the
 uninstaller removes the app's folder with everything in it.
@@ -838,14 +845,17 @@ export default defineConfig({
 });
 ```
 
-The packages depend on GTK 4.14 or later, the earliest MyGo runs on
-(`libgtk-4-1 (>= 4.14)` in the Debian package, `gtk4>=1:4.14` in the
-PKGBUILD, and in the RPM package GTK's library and
-`(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)`, Fedora's package or openSUSE's),
-and WebKitGTK 6.0; `depends` adds more packages
+The packages depend on GTK 4.6 or later, the earliest MyGo runs on
+(Ubuntu 22.04, Debian 12, Fedora; `libgtk-4-1 (>= 4.6)` in the Debian
+package, `gtk4>=1:4.6` in the PKGBUILD, and in the RPM package GTK's
+library and `(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)`, Fedora's package or
+openSUSE's), and WebKitGTK 6.0; `depends` adds more packages
 for each format (`deb`, `rpm` and `arch`), or takes a list of Debian
 packages, as `["libnotify4"]`, mapped to the Arch Linux and
-RPM packages MyGo knows.
+RPM packages MyGo knows. WebKitGTK 6.0 (`libwebkitgtk-6.0-4`) is
+available on Debian 12+, Ubuntu 24.04+, and Ubuntu 22.04 with
+`jammy-updates` enabled (check availability for your distribution and
+architecture).
 A package the app imports can name the Linux packages it needs itself, in
 the `linux` key of its `mygo-plugin.json`, beside its sources:
 
@@ -975,7 +985,7 @@ the archive holds the original. Its fields come from the configuration:
 | `arch` | `x86_64` of amd64, `aarch64` of arm64 |
 | `url` | `homepage` in package.json, else the repository of `updates.github` |
 | `license` | `license` in mygo.json, else in package.json, else `LicenseRef-custom` |
-| `depends` | `gtk4>=1:4.14` and, unless `linux.webview` is `false`, `webkitgtk-6.0`, then `linux.depends.arch`, or when `linux.depends` is a list of Debian packages, the Arch Linux packages of those MyGo knows, as `libnotify` of `libnotify4`; the build warns about a Debian package it knows no Arch Linux package for, and leaves it out |
+| `depends` | `gtk4>=1:4.6` and, unless `linux.webview` is `false`, `webkitgtk-6.0`, then `linux.depends.arch`, or when `linux.depends` is a list of Debian packages, the Arch Linux packages of those MyGo knows, as `libnotify` of `libnotify4`; the build warns about a Debian package it knows no Arch Linux package for, and leaves it out |
 | `optdepends` | the packages the app recommends: those its own packages recommend, with the reason after a colon, and the system keyring |
 
 `-upload` leaves the PKGBUILD out: it packages the archive next to it, and
@@ -1023,14 +1033,16 @@ Running it again installs the version it finds over the installed one; a
 link of a name the app no longer has, other than its slug, stays, as one
 the user made would, until `--uninstall` removes every link to the app in
 `~/.local/bin`.
-The app needs GTK 4.14 or later: where the system's library cache has an
+The app needs GTK 4.6 or later: where the system's library cache has an
 older GTK 4, or GTK 3 and no GTK 4, `install.sh` installs nothing and says
 which GTK is there and what to do. Where it cannot tell, or there is no
 GTK at all, as on a server, it installs.
 The app needs WebKitGTK, which `install.sh` does not install: when the
 system's library cache has none, it says so after installing, with the
 command that installs it on Debian, Ubuntu, Fedora, Arch and openSUSE,
-unless `linux.webview` is `false`.
+unless `linux.webview` is `false`. On Ubuntu 22.04, `libwebkitgtk-6.0-4`
+is available through `jammy-updates` (check availability for your
+distribution and architecture).
 It also checks any extra packages named in `linux.depends` and imported
 packages' `mygo-plugin.json` manifests, printing the command that installs
 any that are missing on Debian, Ubuntu, Fedora, Arch and openSUSE.

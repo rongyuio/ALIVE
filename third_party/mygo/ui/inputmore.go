@@ -2,10 +2,12 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/reactive"
+	"github.com/egoist/mygo/internal/surface"
 	"github.com/egoist/mygo/transfer"
 )
 
@@ -521,9 +523,12 @@ func (e *engine) heldKeys() *Signal[[]Key] {
 // It is false outside a shortcut's function.
 func (c *Context) ShortcutRepeated() bool { return c.e.repeat }
 
-// OpenURLThen opens url in the system's browser, as OpenURL does, and
-// done, unless nil, gets what came of it a moment later, on the main
-// thread as a handler: an error when no app could open it.
+// OpenURLThen opens url in the system's browser, or the app registered
+// for its scheme, as OpenURL does, and done, unless nil, gets what came
+// of it a moment later, on the main thread as a handler: an error when
+// url is invalid or no app could open it. For URLs from untrusted
+// content, check SafeToOpen first so only http, https and mailto URLs
+// open.
 //
 //	ui.Current().OpenURLThen(link, func(err error) {
 //		if err != nil {
@@ -533,9 +538,16 @@ func (c *Context) ShortcutRepeated() bool { return c.e.repeat }
 func (c *Context) OpenURLThen(url string, done func(err error)) {
 	e := c.e
 	o, ok := e.host.(urlThenOpener)
-	if !ok || url == "" {
+	if !ok {
 		if done != nil {
 			err := errNoOpener
+			e.host.post(func() { e.handle(func() { done(err) }) })
+		}
+		return
+	}
+	if !surface.OpenableURL(url) {
+		if done != nil {
+			err := fmt.Errorf("ui: invalid URL %q", url)
 			e.host.post(func() { e.handle(func() { done(err) }) })
 		}
 		return

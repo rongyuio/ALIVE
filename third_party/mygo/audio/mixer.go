@@ -79,8 +79,12 @@ func setHeld(n int64) {
 // are.
 func heard() int64 { return mixed - unheard }
 
-// rampFrames is how long volume changes, fades in and fades out take: 5 ms.
+// rampFrames is how long volume changes, fades in and fades out take at
+// the default rate, 48 kHz: 5 ms.
 const rampFrames = sampleRate / 200
+
+// rampFramesAt returns how many frames at rate a 5 ms ramp takes.
+func rampFramesAt(rate int) int { return max(1, rate/200) }
 
 // A source gives a voice its frames. Its methods run under mu and never
 // block.
@@ -149,15 +153,19 @@ type voice struct {
 	st *stretcher
 
 	// The gains applied, a 2×2 matrix from the source's channels to the
-	// output's (ll, rl, lr, rr), ramping to target.
+	// output's (ll, rl, lr, rr), ramping to target. rampLen is the whole
+	// ramp in frames, at the output's rate.
 	gain, target, step [4]float32
-	rampLeft           int
+	rampLeft, rampLen  int
 
 	// The last stereo sample this voice mixed, after its gain. A seek while
-	// playing crossfades from it to the new source position.
+	// playing crossfades from it to the new source position, over
+	// seekRampLen frames. -1 while the next mix sets the length at the
+	// output's rate.
 	lastL, lastR         float32
 	seekTailL, seekTailR float32
 	seekRampLeft         int
+	seekRampLen          int
 
 	// Where the voice was in its source as the output mixed its frames,
 	// oldest first, for Position to say where it is heard.
@@ -190,7 +198,7 @@ func (v *voice) reset(f int64) {
 	// What it mixed before is not where it is any more, even while heard.
 	v.marks = v.marks[:0]
 	v.lastL, v.lastR = 0, 0
-	v.seekRampLeft = 0
+	v.seekRampLeft, v.seekRampLen = 0, 0
 }
 
 // ended reports whether the voice played to the end of its source.
@@ -377,8 +385,8 @@ func (v *voice) gains(master float64) [4]float32 {
 	return [4]float32{float32(g * math.Cos(x)), float32(g * math.Sin(x)), 0, float32(g)}
 }
 
-// retarget ramps the gains to t from now.
-func (v *voice) retarget(t [4]float32) {
+// retarget ramps the gains to t from now, over 5 ms at the output's rate.
+func (v *voice) retarget(t [4]float32, rate int) {
 	switch {
 	case v.snap:
 		v.snap, v.fadeIn = false, false
@@ -391,10 +399,11 @@ func (v *voice) retarget(t [4]float32) {
 		return
 	}
 	v.target = t
+	v.rampLen = rampFramesAt(rate)
 	for i := range t {
-		v.step[i] = (t[i] - v.gain[i]) / rampFrames
+		v.step[i] = (t[i] - v.gain[i]) / float32(v.rampLen)
 	}
-	v.rampLeft = rampFrames
+	v.rampLeft = v.rampLen
 }
 
 // advanceGain moves the voice's gain by one sample toward its target.
@@ -429,7 +438,11 @@ const (
 // play adds the voice's next frames to out and returns how many it moved
 // through its source for, and whether it is still active.
 func (v *voice) play(out []float32, master float64, rate int) (int, bool) {
-	v.retarget(v.gains(master))
+	v.retarget(v.gains(master), rate)
+	if v.seekRampLeft < 0 {
+		v.seekRampLeft = rampFramesAt(rate)
+		v.seekRampLen = v.seekRampLeft
+	}
 	effSpeed := v.speed
 	if v.st != nil && v.st.on {
 		// Stretched to the speed already.
@@ -479,19 +492,19 @@ func (v *voice) play(out []float32, master float64, rate int) (int, bool) {
 		reach = min(int(math.Ceil(interReach*scale)), maxReach)
 		// Give each row at least two uses in a full buffer.
 		if p := rowPeriod(step, reach); p != 0 && len(out)/channels >= 2*p {
-			return v.playRows(out, reach, ratio, effSpeed, scale, p)
+			return v.playRows(out, reach, ratio, effSpeed, scale, p, rate)
 		}
 	}
-	return v.playFrames(out, mode, reach, ratio, effSpeed, scale, nil)
+	return v.playFrames(out, mode, reach, ratio, effSpeed, scale, nil, rate)
 }
 
 // Keep the row cache off the stack of voices that don't use it.
-func (v *voice) playRows(out []float32, reach int, ratio, effSpeed, scale float64, p int) (int, bool) {
+func (v *voice) playRows(out []float32, reach int, ratio, effSpeed, scale float64, p, rate int) (int, bool) {
 	rows := interRows{mask: p - 1}
-	return v.playFrames(out, modeInter, reach, ratio, effSpeed, scale, &rows)
+	return v.playFrames(out, modeInter, reach, ratio, effSpeed, scale, &rows, rate)
 }
 
-func (v *voice) playFrames(out []float32, mode, reach int, ratio, effSpeed, scale float64, rows *interRows) (int, bool) {
+func (v *voice) playFrames(out []float32, mode, reach int, ratio, effSpeed, scale float64, rows *interRows, rate int) (int, bool) {
 	// Keep the product in the same function as the phase update so that
 	// arm64 can still fuse the multiply and add as in the original loop.
 	step := ratio * effSpeed
@@ -527,7 +540,7 @@ func (v *voice) playFrames(out []float32, mode, reach int, ratio, effSpeed, scal
 						if v.seekRampLeft == 0 {
 							v.lastL, v.lastR = 0, 0
 							v.fadeIn = true
-							v.retarget(v.target)
+							v.retarget(v.target, rate)
 						}
 						return len(out) / 2, true
 					}
@@ -539,7 +552,7 @@ func (v *voice) playFrames(out []float32, mode, reach int, ratio, effSpeed, scal
 							return j / 2, false
 						}
 						v.advanceGain()
-						fade := float32(v.rampLeft) / rampFrames
+						fade := float32(v.rampLeft) / float32(v.rampLen)
 						v.lastL, v.lastR = heldL*fade, heldR*fade
 						out[j] += v.lastL
 						out[j+1] += v.lastR
@@ -638,7 +651,7 @@ func (v *voice) playFrames(out []float32, mode, reach int, ratio, effSpeed, scal
 		left := l*v.gain[0] + r*v.gain[2]
 		right := l*v.gain[1] + r*v.gain[3]
 		if v.seekRampLeft > 0 {
-			old := float32(v.seekRampLeft) / rampFrames
+			old := float32(v.seekRampLeft) / float32(v.seekRampLen)
 			left = v.seekTailL*old + left*(1-old)
 			right = v.seekTailR*old + right*(1-old)
 			v.seekRampLeft--

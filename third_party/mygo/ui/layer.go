@@ -656,8 +656,8 @@ func (e *engine) hitLayers(p Point) (nodeID, bool) {
 }
 
 // deepHit returns the innermost node at p, whatever it takes, layers
-// first: what the wheel scrolls, and what a right-click opens the context
-// menu of.
+// first: what a right-click opens the context menu of, and what a press
+// lands on.
 func (e *engine) deepHit(p Point) nodeID {
 	for i := len(e.layers) - 1; i >= 0; i-- {
 		l := e.layers[i]
@@ -673,6 +673,27 @@ func (e *engine) deepHit(p Point) nodeID {
 		}
 	}
 	return e.hitAny(e.root, p, 0, 0, false)
+}
+
+// scrollHit returns the innermost node at p that handles the wheel or
+// lies inside a scroll container, layers first: a plain decoration in a
+// non-modal overlay or over a scroll container lets scrolling through,
+// while a modal layer or an anchored panel keeps it from reaching what
+// is behind.
+func (e *engine) scrollHit(p Point) nodeID {
+	for i := len(e.layers) - 1; i >= 0; i-- {
+		l := e.layers[i]
+		if l.flags&layerNoInput != 0 {
+			continue
+		}
+		if h := e.hitWalk(l.root, p, 0, 0, hitScrollNeed); h != 0 {
+			return h
+		}
+		if l.flags&layerModal != 0 || e.inPanel(l, p) {
+			return 0
+		}
+	}
+	return e.hitWalk(e.root, p, 0, 0, hitScrollNeed)
 }
 
 // pressHit returns the innermost node a press at p goes to, whatever it

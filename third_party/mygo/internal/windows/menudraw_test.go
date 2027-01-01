@@ -153,9 +153,18 @@ func TestMenuVeil(t *testing.T) {
 // are the ones the same text has over the card, not thinned by grayscale
 // antialiasing, and the item's background still shows the material through.
 func TestMenuItemText(t *testing.T) {
-	dpi := dpiOf(0)
+	testMenuItemText(t, dpiOf(0), false)
+}
+
+// Menu labels disappeared on glass when drawing changed RGB but left alpha intact.
+func TestMenuItemTextPreservedAlpha(t *testing.T) {
+	testMenuItemText(t, 168, true) // 175% scaling
+}
+
+func testMenuItemText(t *testing.T, dpi int, preserveAlpha bool) {
 	b := &Backend{themeSource: "light"}
 	p := b.menuPalette()
+	defer b.dropMenuFonts()
 	f := b.menuFace(dpi)
 	const label = "按键设置 Open 打开"
 	screen, _, _ := procGetDC.Call(0)
@@ -169,6 +178,12 @@ func TestMenuItemText(t *testing.T) {
 		procSetTextColor.Call(img.dc, uintptr(p.text))
 		at := rect{toPx(menuInset+menuPadding, dpi), 0, r.Right, h}
 		procDrawTextW.Call(img.dc, uintptr(unsafe.Pointer(u16(label))), ^uintptr(0), uintptr(unsafe.Pointer(&at)), dtSingleLine|dtVCenter|dtNoClip)
+		if preserveAlpha {
+			procGdiFlush.Call()
+			for i := range img.px {
+				img.px[i] |= 0xFF000000
+			}
+		}
 	}
 	// The text over the card, opaque, which the item's should be.
 	card := dibColor(p.veil.color) | 0xFF000000

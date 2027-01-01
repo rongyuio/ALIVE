@@ -55,6 +55,10 @@ func (ip *inlineParser) heal(s string) (string, int, bool) {
 	math, mathN := len(s), 0
 	if ip.ext&ExtMath != 0 && ip.openMath >= 0 {
 		math, mathN = ip.openMath, 2
+		// The closing dollars of display math half written: $$x$.
+		if strings.HasSuffix(s, "$") && !strings.HasSuffix(s, "$$") {
+			mathN = 1
+		}
 	}
 	if ip.ext&ExtDollarMath != 0 && ip.openDollar >= 0 && ip.openDollar < math {
 		math, mathN = ip.openDollar, 1

@@ -144,3 +144,93 @@ func TestWindowActiveKeepsLayout(t *testing.T) {
 		t.Errorf("inactive, the button is %v and the text below %v; active, %v and %v", b1, l1, b0, l0)
 	}
 }
+
+// TestWindowActiveWithAccent checks how WithAccent interacts with
+// InactiveAccent when the window is not drawn active: the base theme's
+// neutral gray is kept by default, clearing InactiveAccent (or matching
+// Accent before WithAccent) keeps the brand accent with its hover and
+// pressed shades, and a light accent whose AccentText is dark still gets
+// readable text on the inactive gray.
+func TestWindowActiveWithAccent(t *testing.T) {
+	brand := style.Hex("#0078d4")
+	th := NewSignal(LightTheme().WithAccent(brand))
+	var painted *Theme
+	var box Element
+	tt := NewTester(func() {
+		c := Current()
+		Effect(func() { c.SetTheme(th.Get()) })
+		box = Box().Style(style.Width(20), style.Height(20), style.Background(style.Palette.Accent)).Draw(func(p *Painter, _ Rect) {
+			painted = p.Theme()
+		})
+	}, 100, 60)
+	defer tt.Close()
+
+	rgba := func(c style.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
+	center := func() color.RGBA {
+		b := box.Bounds()
+		return pixel(tt, Point{b.X + b.W/2, b.Y + b.H/2})
+	}
+
+	if got := center(); got != rgba(brand) {
+		t.Fatalf("active brand accent painted %v, want %v", got, rgba(brand))
+	}
+	tt.SetWindowActive(false)
+	if got, want := center(), rgba(LightTheme().InactiveAccent); got != want {
+		t.Errorf("inactive brand accent painted %v, want neutral InactiveAccent %v", got, want)
+	}
+
+	// Clearing InactiveAccent keeps the brand accent and its shades.
+	cleared := LightTheme().WithAccent(brand)
+	cleared.InactiveAccent = style.Color{}
+	th.Set(cleared)
+	tt.Frame()
+	if got := center(); got != rgba(brand) {
+		t.Errorf("inactive with cleared InactiveAccent painted %v, want %v", got, rgba(brand))
+	}
+	if painted.AccentHover != cleared.AccentHover || painted.AccentPressed != cleared.AccentPressed {
+		t.Errorf("cleared InactiveAccent lost hover/pressed shades: got %v/%v, want %v/%v",
+			painted.AccentHover, painted.AccentPressed, cleared.AccentHover, cleared.AccentPressed)
+	}
+
+	// Setting InactiveAccent = Accent before WithAccent follows the new
+	// accent and keeps hover/pressed shades when inactive.
+	kept := LightTheme()
+	kept.InactiveAccent = kept.Accent
+	kept = kept.WithAccent(brand)
+	if kept.InactiveAccent != brand {
+		t.Errorf("InactiveAccent = Accent followed by WithAccent: got %v, want %v", kept.InactiveAccent, brand)
+	}
+	th.Set(kept)
+	tt.Frame()
+	if got := center(); got != rgba(brand) {
+		t.Errorf("inactive with InactiveAccent = Accent painted %v, want %v", got, rgba(brand))
+	}
+	if painted.AccentHover != kept.AccentHover || painted.AccentPressed != kept.AccentPressed {
+		t.Errorf("InactiveAccent = Accent lost hover/pressed shades: got %v/%v, want %v/%v",
+			painted.AccentHover, painted.AccentPressed, kept.AccentHover, kept.AccentPressed)
+	}
+
+	// A light accent (dark AccentText) fading to the neutral gray keeps
+	// readable text on the inactive fill.
+	yellow := style.Hex("#facc15")
+	for _, base := range []*Theme{LightTheme(), DarkTheme()} {
+		y := base.WithAccent(yellow)
+		th.Set(y)
+		tt.Frame()
+		if c := contrast(painted.Accent, painted.AccentText); c < 4.5 {
+			t.Errorf("dark %v inactive yellow: %v on %v has contrast %.2f, want >= 4.5",
+				base.Dark, painted.AccentText, painted.Accent, c)
+		}
+	}
+
+	// Conversely, a light InactiveAccent on a theme with white AccentText
+	// switches to dark text while inactive.
+	pale := LightTheme()
+	pale.InactiveAccent = style.Hex("#e4e4e7")
+	th.Set(pale)
+	tt.Frame()
+	if c := contrast(painted.Accent, painted.AccentText); c < 4.5 {
+		t.Errorf("pale InactiveAccent: %v on %v has contrast %.2f, want >= 4.5",
+			painted.AccentText, painted.Accent, c)
+	}
+}

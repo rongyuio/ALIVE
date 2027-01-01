@@ -158,4 +158,7 @@ func TestInactiveCaret(t *testing.T) {
 	if !tt.e.caretShown(in.id) {
 		t.Error("no caret as the keyboard came")
 	}
+	if !tt.TextInputState().Active {
+		t.Error("text input stayed inactive after SurfaceFocus")
+	}
 }

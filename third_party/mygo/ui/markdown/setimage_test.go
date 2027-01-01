@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -47,7 +48,7 @@ func TestSetImageReplacesPendingLoad(t *testing.T) {
 	started := make(chan string, 2)
 	release := make(chan struct{})
 	ctx := t.Context()
-	o := &Options{LoadImage: func(url string) (ui.ImageSource, error) {
+	o := &Options{LoadImage: func(_ context.Context, url string) (ui.ImageSource, error) {
 		started <- url
 		select {
 		case <-release:
@@ -69,11 +70,10 @@ func TestSetImageReplacesPendingLoad(t *testing.T) {
 
 	close(release)
 	wait.Until(t, "the load to end", func() bool {
-		v, _ := o.images.Load(imageTestURL)
-		e := v.(*imageEntry)
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		return e.set
+		o.images.mu.Lock()
+		defer o.images.mu.Unlock()
+		e := o.images.entries[imageTestURL]
+		return e != nil && e.set && !e.inFlight
 	})
 	tt.Frame()
 	checkMarkdownImage(t, tt, red)
@@ -182,14 +182,14 @@ func TestSetImageWaitingEntryCleanup(t *testing.T) {
 	// Unmounting one of two waiting views keeps the entry for the other.
 	showA.Set(false)
 	first.Frame()
-	if _, ok := o.images.Load(imageTestURL); !ok {
+	if !hasImageEntry(o, imageTestURL) {
 		t.Fatal("waiting image entry was removed while another view was still mounted")
 	}
 
 	// Unmounting the last waiting view removes the empty entry.
 	showB.Set(false)
 	second.Frame()
-	if _, ok := o.images.Load(imageTestURL); ok {
+	if hasImageEntry(o, imageTestURL) {
 		t.Fatal("empty waiting image entry remained in Options after unmount")
 	}
 

@@ -393,9 +393,10 @@ type AppController interface {
 	IsURLSchemeRegistered(scheme, id, name string) bool
 	// SetOpenAtLogin makes the app start at login, passing arg where the
 	// start command takes arguments; OpenedAtLogin reports whether the
-	// system started it so without one (macOS login items).
-	SetOpenAtLogin(open bool, id, name, arg string) error
-	OpenAtLogin(id, name, arg string) bool
+	// system started it so without one (macOS login items). slug is the
+	// Linux desktop entry name linked into packaged builds ("" elsewhere).
+	SetOpenAtLogin(open bool, id, slug, name, arg string) error
+	OpenAtLogin(id, slug, name, arg string) bool
 	OpenedAtLogin() bool
 	// Package describes the application bundle the process runs from; ok
 	// is false for a plain executable (e.g. `go run`). Safe to call from

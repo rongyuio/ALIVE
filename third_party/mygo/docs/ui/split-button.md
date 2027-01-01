@@ -118,6 +118,7 @@ the group.
 
 The segments are found by their names: `tt.Click("Save")` clicks the
 button, and `tt.Click("More options")`, or the arrow's own `Label`, opens
-the menu, which `tt.Menu` lists and `tt.ChooseMenuItem` chooses from
-(`tt.SetSystemMenus(true)`), or, drawn in the window, whose items
-`tt.Click` chooses. See [testing](testing.md).
+the menu, which `tt.Menu` lists, `tt.ChooseMenuItem` chooses from and
+`tt.CloseMenu` dismisses — whether shown by the system or drawn in the
+window (where items can also be chosen with `tt.Click`). See
+[testing](testing.md).

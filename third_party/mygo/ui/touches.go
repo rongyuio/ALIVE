@@ -48,8 +48,8 @@ const (
 // gestures of its own, as a whiteboard turning the page as four fingers
 // swipe. The innermost element hearing fingers under one that lands hears
 // it until it lifts. The pointer's events that the system makes of the
-// fingers (taps, scrolls) come as well. Windows, Linux and browsers tell
-// of fingers; macOS has no touchscreen.
+// fingers (taps, scrolls) come as well. Windows, Linux, browsers, iOS and
+// Android tell of fingers; macOS has no touchscreen.
 func (el Element) OnTouch(fn func(Touch)) Element {
 	id := el.node()
 	if id == 0 {

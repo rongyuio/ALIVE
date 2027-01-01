@@ -43,8 +43,11 @@ func TestDocumentEqualReadsDocument(t *testing.T) {
 	}
 
 	// Edited while it is written, back to what was written: saving asks
-	// Equal, which reads the document, and leaves it unedited.
+	// Equal, which reads the document, drops its recovery copy, and leaves it unedited.
 	doc.Set("three")
+	if !doc.backup() {
+		t.Fatal("backup failed")
+	}
 	block = true
 	done := make(chan error, 1)
 	go func() { done <- doc.Save() }()
@@ -58,6 +61,8 @@ func TestDocumentEqualReadsDocument(t *testing.T) {
 	if doc.IsEdited() {
 		t.Error("saved what Equal finds the content to be, and still edited")
 	}
+	docWork.Wait()
+	assertRecoveryCopy(t, doc, "")
 }
 
 func TestDocumentSetDiscardsStaleEqual(t *testing.T) {

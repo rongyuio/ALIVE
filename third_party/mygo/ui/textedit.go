@@ -691,7 +691,7 @@ func (ed *textEdit) firstBaseline() (float32, bool) {
 	}
 	y := t
 	if !ed.multi {
-		y += max((ed.e.n(ed.id).h-t-b-l.Height)/2, 0)
+		y += (ed.e.n(ed.id).h - t - b - l.Height) / 2
 	}
 	ed.baseline, ed.baselineRead = y+l.Lines[0].Baseline, true
 	return ed.baseline, true

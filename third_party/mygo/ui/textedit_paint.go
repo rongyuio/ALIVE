@@ -209,9 +209,10 @@ func (ed *textEdit) place(w, h, cw float32) {
 				}
 			}
 		}
-		// Its line is centered in a taller input, as it was before 1.0:
-		// a negative scroll, which everything that reads it follows.
-		ed.scrollY = min(0, (ed.layoutOf(0).Height-h)/2)
+		// Its line is centered in the input's height (negative in a taller
+		// input, positive when explicit Height is tighter than padding + line),
+		// which painting, hit-testing, caret and IME all follow.
+		ed.scrollY = (ed.layoutOf(0).Height - h) / 2
 		ed.reveal = false
 		return
 	}
@@ -339,7 +340,7 @@ func (ed *textEdit) draw(p *Painter, r Rect) {
 			}
 			pl := e.text.Layout(pp)
 			if !ed.multi {
-				py = y0 + max((h-pl.Height)/2, 0)
+				py = y0 + (h-pl.Height)/2
 			}
 			clipped := cut(pl, px)
 			p.Text(pl, px, py, placeholder)

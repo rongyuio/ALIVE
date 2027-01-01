@@ -182,8 +182,7 @@ func (b *Backend) front() *window {
 	return b.shown[len(b.shown)-1]
 }
 
-// setFront makes the window in front w (nil for none) and tells the
-// windows whose focus that changes.
+// refocus tells the windows whose focus changed as another came to the front.
 func (b *Backend) refocus(old *window) {
 	now := b.front()
 	if old == now {
@@ -191,11 +190,17 @@ func (b *Backend) refocus(old *window) {
 	}
 	if old != nil && old.focused {
 		old.focused = false
+		if old.s != nil {
+			old.s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
+		}
 		old.h.Blurred()
 	}
-	if now != nil && !now.focused {
+	if now := b.front(); now != nil && !now.focused {
 		now.focused = true
 		now.h.Focused()
+		if now.s != nil && now.focused {
+			now.s.send(platform.SurfaceEvent{Kind: platform.SurfaceFocus})
+		}
 	}
 }
 

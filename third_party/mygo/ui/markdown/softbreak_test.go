@@ -72,3 +72,41 @@ func TestPreserveLineBreaksCopy(t *testing.T) {
 		t.Errorf("copied as Markdown %q, want a hard break", got)
 	}
 }
+
+// Copying Markdown with PreserveLineBreaks turns CRLF and CR soft breaks
+// into single hard breaks without leaving a stray newline behind.
+func TestPreserveLineBreaksCopyLineEndings(t *testing.T) {
+	for _, c := range []struct {
+		name, src, find, want string
+	}{
+		{"CRLF", "line1\r\nline2", "line1\nline2", "line1\\\nline2"},
+		{"CR", "line1\rline2", "line1\nline2", "line1\\\nline2"},
+		{"LF", "line1\nline2", "line1\nline2", "line1\\\nline2"},
+		{"multiple CRLF", "one\r\ntwo\r\nthree", "one\ntwo\nthree", "one\\\ntwo\\\nthree"},
+		{"quote CRLF", "> line1\r\n> line2", "line1\nline2", "> line1\\\n> line2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tt := ui.NewTester(func() {
+				View(c.src, &Options{PreserveLineBreaks: true})
+			}, 400, 300)
+			tt.Frame()
+			r, ok := tt.Find(c.find)
+			if !ok {
+				t.Fatalf("no paragraph in the view")
+			}
+			tt.ClickAt(ui.Point{X: r.X + 2, Y: r.Y + r.H/2})
+			tt.Command("selectAll")
+			tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
+			if got := tt.Clipboard(); got != c.want {
+				t.Errorf("copied as Markdown %q, want %q", got, c.want)
+			}
+		})
+	}
+	t.Run("cut inside CRLF", func(t *testing.T) {
+		const src = "line1\r\nline2"
+		_, st := rvView(t, src, &Options{PreserveLineBreaks: true})
+		if got, want := st.hardBreaks(src, 0, 6), "line1\\\n"; got != want {
+			t.Errorf("hardBreaks(0, 6) = %q, want %q", got, want)
+		}
+	})
+}

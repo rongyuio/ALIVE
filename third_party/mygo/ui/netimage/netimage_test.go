@@ -38,10 +38,13 @@ func picture(t *testing.T, w, h int) []byte {
 }
 
 // testCache is a cache of its own, on a clock of the test's.
+// Existing cache tests serve from httptest on loopback, so testCache installs
+// http.DefaultClient; client_test.go exercises the SSRF-guarded default client.
 func testCache(t *testing.T) (*cache, *time.Time) {
 	t.Helper()
 	m := newCache()
 	m.dir = t.TempDir()
+	m.client = http.DefaultClient
 	m.once.Do(func() {}) // no app to hear from
 	clock := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return clock }
@@ -519,7 +522,11 @@ func TestImageInView(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("HOME", dir)
-	t.Cleanup(func() { idle(t, shared) })
+	SetClient(s.Client())
+	t.Cleanup(func() {
+		idle(t, shared)
+		SetClient(nil)
+	})
 	var src ui.Reader[ui.ImageSource]
 	tt := ui.NewTester(func() {
 		Image(s.URL).Style(style.Width(40), style.Height(40))
@@ -567,6 +574,11 @@ func TestViewGoneLeaves(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("HOME", dir)
+	SetClient(s.Client())
+	t.Cleanup(func() {
+		idle(t, shared)
+		SetClient(nil)
+	})
 	show := ui.NewSignal(true)
 	tt := ui.NewTester(func() {
 		ui.Show(show, func() { Image(s.URL+"/gone").Style(style.Width(40), style.Height(40)) })

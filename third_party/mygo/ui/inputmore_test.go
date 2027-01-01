@@ -499,6 +499,81 @@ func TestOpenURLThen(t *testing.T) {
 	}
 }
 
+// TestOpenURLValidation checks that Link, Context.OpenURL and
+// Context.OpenURLThen refuse schemeless paths/commands and script
+// schemes, while still opening valid external and custom-scheme URLs.
+func TestOpenURLValidation(t *testing.T) {
+	bad := []string{
+		"calc",
+		`\\host\x.exe`,
+		`C:\Windows\win.ini`,
+		"/details",
+		"javascript:alert(1)",
+		"JaVaScRiPt:alert(1)",
+		"vbscript:msgbox(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"https://example.com\ncalc",
+		"https:",
+	}
+	var c *Context
+	tt := NewTester(func() {
+		c = Current()
+		Column().Children(func() {
+			for i, u := range bad {
+				Link("bad-"+string(rune('a'+i)), u)
+			}
+			Link("good-web", "https://example.com")
+			Link("good-mail", "mailto:hi@example.com")
+			Link("good-custom", "vscode://file/a.go")
+		})
+	}, 300, 400)
+	tt.Frame()
+	for i := range bad {
+		tt.Click("bad-" + string(rune('a'+i)))
+	}
+	for _, u := range bad {
+		c.OpenURL(u)
+	}
+	var thenErrs []error
+	for _, u := range append([]string{""}, bad...) {
+		c.OpenURLThen(u, func(err error) { thenErrs = append(thenErrs, err) })
+	}
+	tt.Frame()
+	if got := tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("invalid URLs opened: %q", got)
+	}
+	if len(thenErrs) != len(bad)+1 {
+		t.Fatalf("OpenURLThen delivered %d callbacks, want %d", len(thenErrs), len(bad)+1)
+	}
+	for i, err := range thenErrs {
+		if err == nil {
+			t.Errorf("OpenURLThen invalid case %d got nil error", i)
+		}
+	}
+
+	tt.Click("good-web")
+	tt.Click("good-mail")
+	tt.Click("good-custom")
+	c.OpenURL("tel:+1-555-0100")
+	var okErr error
+	var okCalled bool
+	c.OpenURLThen("file:///tmp/report.html", func(err error) { okCalled, okErr = true, err })
+	tt.Frame()
+	want := []string{
+		"https://example.com",
+		"mailto:hi@example.com",
+		"vscode://file/a.go",
+		"tel:+1-555-0100",
+		"file:///tmp/report.html",
+	}
+	if got := tt.OpenedURLs(); !slices.Equal(got, want) {
+		t.Errorf("opened %q, want %q", got, want)
+	}
+	if !okCalled || okErr != nil {
+		t.Errorf("OpenURLThen valid URL: called=%v err=%v", okCalled, okErr)
+	}
+}
+
 // TestWriteClipboardThen checks that a write of the clipboard tells done
 // whether the text got there.
 func TestWriteClipboardThen(t *testing.T) {

@@ -415,3 +415,93 @@ func TestContentWindowWebViewFades(t *testing.T) {
 		t.Fatalf("the page at half opacity shows %s: want red mixed with the blue window behind it", seen)
 	}
 }
+
+// TestContentWindowWebViewResizedWhileHidden shows a web view at one size,
+// hides it, and shows it again larger and then smaller at another place:
+// the page takes the new size each time instead of keeping the one it had
+// before hiding.
+func TestContentWindowWebViewResizedWhileHidden(t *testing.T) {
+	view := ui.NewSignal[*mygo.WebView](nil)
+	rect := ui.NewSignal(ui.Rect{X: 20, Y: 20, W: 200, H: 150})
+	var frames atomic.Int32
+	w := newWindow(t, mygo.WindowOptions{Title: "Web view hidden resize", Width: 500, Height: 400, Content: ui.View(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 255))).Draw(countFrames(&frames)).Children(func() {
+			ui.Dynamic(func() {
+				if f, wv := rect.Get(), view.Get(); wv != nil && f.W > 0 {
+					ui.WebView(wv).Style(style.Position(style.Absolute), style.Left(f.X), style.Top(f.Y), style.Width(f.W), style.Height(f.H))
+				}
+			})
+		})
+	})})
+	v, err := w.NewWebView(mygo.WebViewOptions{BackgroundColor: "#ff0000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterChange(t, "a frame showing the web view", &frames, func() { view.Set(v) })
+	v.Page().LoadHTML(`<!doctype html><body style="margin:0;height:100vh;background:#f00">
+<script>requestAnimationFrame(() => requestAnimationFrame(() => { window.ready = true }))</script></body>`, "")
+	waitForPage(t, v.Page(), "window.ready")
+
+	var patch string
+	readable := false
+	for deadline := time.Now().Add(3 * time.Second); !readable && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		r, g, b, ok := screenPixel(w, 8, 8)
+		patch = fmt.Sprintf("#%02x%02x%02x (read %v)", r, g, b, ok)
+		readable = ok && blueish(r, g, b)
+	}
+	if !readable {
+		t.Logf("the display shows %s where the window paints native UI blue: not reading what the page shows", patch)
+	}
+
+	expectSize := func(what string, wantW, wantH int) {
+		t.Helper()
+		var gotW, gotH float64
+		if !wait.Poll(func() bool {
+			gotW, _ = mygo.EvalAs[float64](v.Page(), "innerWidth")
+			gotH, _ = mygo.EvalAs[float64](v.Page(), "innerHeight")
+			return int(math.Round(gotW)) == wantW && int(math.Round(gotH)) == wantH
+		}) {
+			t.Fatalf("%s: page size is %vx%v, want %dx%d", what, gotW, gotH, wantW, wantH)
+		}
+	}
+	expectPixels := func(what string, points [][2]float64, wantRed []bool) {
+		t.Helper()
+		if !readable {
+			return
+		}
+		var seen string
+		if !wait.Poll(func() bool {
+			seen = ""
+			good := true
+			for i, p := range points {
+				r, g, b, _ := screenPixel(w, p[0], p[1])
+				seen += fmt.Sprintf(" (%.0f, %.0f) #%02x%02x%02x", p[0], p[1], r, g, b)
+				if wantRed[i] {
+					good = good && reddish(r, g, b)
+				} else {
+					good = good && blueish(r, g, b)
+				}
+			}
+			return good
+		}) {
+			t.Fatalf("%s: the display shows%s", what, seen)
+		}
+	}
+
+	expectSize("initial", 200, 150)
+	expectPixels("initial", [][2]float64{{120, 95}, {350, 250}}, []bool{true, false})
+
+	afterChange(t, "a frame hiding the web view", &frames, func() { rect.Set(ui.Rect{}) })
+	expectPixels("hidden", [][2]float64{{120, 95}}, []bool{false})
+
+	afterChange(t, "a frame showing the web view larger", &frames, func() { rect.Set(ui.Rect{X: 20, Y: 20, W: 400, H: 300}) })
+	expectSize("shown larger after hiding", 400, 300)
+	expectPixels("shown larger after hiding", [][2]float64{{120, 95}, {350, 250}, {460, 360}}, []bool{true, true, false})
+
+	afterChange(t, "a frame hiding the web view again", &frames, func() { rect.Set(ui.Rect{}) })
+	expectPixels("hidden again", [][2]float64{{350, 250}}, []bool{false})
+
+	afterChange(t, "a frame showing the web view smaller", &frames, func() { rect.Set(ui.Rect{X: 220, Y: 180, W: 160, H: 120}) })
+	expectSize("shown smaller after hiding", 160, 120)
+	expectPixels("shown smaller after hiding", [][2]float64{{300, 240}, {100, 100}}, []bool{true, false})
+}

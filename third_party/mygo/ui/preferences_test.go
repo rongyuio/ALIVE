@@ -55,11 +55,24 @@ func TestThemeWithAccent(t *testing.T) {
 		got := base.WithAccent(pink)
 		if got.Accent != followed.Accent || got.AccentHover != followed.AccentHover ||
 			got.AccentPressed != followed.AccentPressed || got.AccentText != followed.AccentText ||
+			got.InactiveAccent != followed.InactiveAccent || got.InactiveAccent != base.InactiveAccent ||
 			got.Selection != followed.Selection || got.Focus != followed.Focus {
 			t.Errorf("dark %v: WithAccent %+v, the followed theme %+v", dark, got, followed)
 		}
 		if base.Accent == pink {
 			t.Errorf("dark %v: WithAccent changed the theme it was called on", dark)
+		}
+		// A theme that keeps its accent in inactive windows keeps that
+		// choice across WithAccent.
+		cleared := *base
+		cleared.InactiveAccent = sty.Color{}
+		if got := cleared.WithAccent(pink); got.InactiveAccent.IsSet() {
+			t.Errorf("dark %v: WithAccent overwrote cleared InactiveAccent with %v", dark, got.InactiveAccent)
+		}
+		matched := *base
+		matched.InactiveAccent = matched.Accent
+		if got := matched.WithAccent(pink); got.InactiveAccent != pink {
+			t.Errorf("dark %v: InactiveAccent = Accent after WithAccent: %v, want %v", dark, got.InactiveAccent, pink)
 		}
 	}
 	// A translucent accent is made opaque; none keeps the theme's.
@@ -92,6 +105,11 @@ func TestThemeWithPreferencesAgain(t *testing.T) {
 		// Every field following changes goes back.
 		if off := once.WithPreferences(usual); !sameTheme(off, base) {
 			t.Errorf("dark %v: turned off %+v, not %+v", base.Dark, off, base)
+		}
+		matched := *base
+		matched.InactiveAccent = matched.Accent
+		if off := matched.WithPreferences(p).WithPreferences(usual); !sameTheme(off, &matched) {
+			t.Errorf("dark %v: matched InactiveAccent turned off %+v, not %+v", base.Dark, off, &matched)
 		}
 		edited := *once
 		edited.Background, edited.Border = sty.Hex("#18181b"), sty.Hex("#3f3f46")

@@ -50,3 +50,97 @@ func TestSurfaceInsertTextWhileBlurred(t *testing.T) {
 		t.Fatalf("selectedRange after clearing blurred = %+v, want nsNotFound", got)
 	}
 }
+
+type keyDownHandler struct {
+	platform.WindowHandler
+	onEvent func(platform.SurfaceEvent) bool
+}
+
+func (h *keyDownHandler) SurfaceEvent(ev platform.SurfaceEvent) bool {
+	if h.onEvent != nil {
+		return h.onEvent(ev)
+	}
+	return false
+}
+
+// Moving focus into a text input inside an unhandled KeyPressed handler must
+// route that same key event to the input method (or raw typing), and moving
+// focus out of a text input must not route it (#4954).
+func TestKeyDownReReadsTextInputAfterFocusMove(t *testing.T) {
+	origInterpret := interpretKeys
+	t.Cleanup(func() { interpretKeys = origInterpret })
+
+	t.Run("focus moves into IME text input", func(t *testing.T) {
+		var interpreted int
+		interpretKeys = func(_, _ id) { interpreted++ }
+		var s *surface
+		h := &keyDownHandler{onEvent: func(ev platform.SurfaceEvent) bool {
+			if ev.Kind == platform.KeyPressed {
+				s.input = platform.TextInputState{Active: true}
+			}
+			return false
+		}}
+		s = &surface{w: &window{h: h}}
+		s.handleKeyDown(0, 0, platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.KeyP}, func() string { return "p" })
+		if interpreted != 1 {
+			t.Fatalf("interpretKeys called %d times, want 1", interpreted)
+		}
+	})
+
+	t.Run("focus moves into NoInputMethod text input", func(t *testing.T) {
+		var interpreted int
+		interpretKeys = func(_, _ id) { interpreted++ }
+		var gotText string
+		var s *surface
+		h := &keyDownHandler{onEvent: func(ev platform.SurfaceEvent) bool {
+			switch ev.Kind {
+			case platform.KeyPressed:
+				s.input = platform.TextInputState{Active: true, NoInputMethod: true}
+			case platform.TextInput:
+				gotText += ev.Text
+			}
+			return false
+		}}
+		s = &surface{w: &window{h: h}}
+		s.handleKeyDown(0, 0, platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.KeyP}, func() string { return "p" })
+		if interpreted != 0 || gotText != "p" {
+			t.Fatalf("interpreted=%d text=%q, want 0 and %q", interpreted, gotText, "p")
+		}
+	})
+
+	t.Run("handled key does not invoke IME", func(t *testing.T) {
+		var interpreted int
+		interpretKeys = func(_, _ id) { interpreted++ }
+		var s *surface
+		h := &keyDownHandler{onEvent: func(ev platform.SurfaceEvent) bool {
+			if ev.Kind == platform.KeyPressed {
+				s.input = platform.TextInputState{Active: true}
+				*ev.Handled = true
+				return true
+			}
+			return false
+		}}
+		s = &surface{w: &window{h: h}}
+		s.handleKeyDown(0, 0, platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.KeySlash}, func() string { return "/" })
+		if interpreted != 0 {
+			t.Fatalf("interpretKeys called %d times, want 0", interpreted)
+		}
+	})
+
+	t.Run("focus leaves text input", func(t *testing.T) {
+		var interpreted int
+		interpretKeys = func(_, _ id) { interpreted++ }
+		var s *surface
+		h := &keyDownHandler{onEvent: func(ev platform.SurfaceEvent) bool {
+			if ev.Kind == platform.KeyPressed {
+				s.input = platform.TextInputState{}
+			}
+			return false
+		}}
+		s = &surface{w: &window{h: h}, input: platform.TextInputState{Active: true}}
+		s.handleKeyDown(0, 0, platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.KeyP}, func() string { return "p" })
+		if interpreted != 0 {
+			t.Fatalf("interpretKeys called %d times, want 0", interpreted)
+		}
+	})
+}

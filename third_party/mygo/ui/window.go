@@ -531,7 +531,7 @@ func (h *windowHost) restActive(now time.Time) {
 		return
 	}
 	shapingQuiet := h.shapingRest && !h.shapeAt.IsZero() && now.Sub(h.shapeAt) >= frameIdle
-	if shapingQuiet || h.shapingRest && h.treeRest && treeQuiet {
+	if shapingQuiet || h.treeRest && treeQuiet {
 		e.text.ReleaseShaping()
 		h.shapingRest = false
 		h.layoutsMade = e.text.LayoutsMade()

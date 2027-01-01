@@ -162,6 +162,7 @@ const (
 	OffCursor              uintptr = 802
 	OffBlur                uintptr = 804
 	OffAutoFlow            uintptr = 808
+	OffNaturalRatio        uintptr = 809
 	OffOrder               uintptr = 810
 	OffHitSlopTop          uintptr = 812
 	OffHitSlopRight        uintptr = 816
@@ -319,6 +320,7 @@ var Units = [NUnits]Unit{
 	{802, 1, UnitBytes},
 	{804, 4, UnitBytes},
 	{808, 1, UnitBytes},
+	{809, 1, UnitBytes},
 	{810, 2, UnitBytes},
 	{812, 4, UnitBytes},
 	{816, 4, UnitBytes},

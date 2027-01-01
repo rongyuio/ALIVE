@@ -3,6 +3,7 @@ package audio
 import (
 	"errors"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,7 +44,8 @@ var (
 var outputRate atomic.Int64
 
 // OutputRate returns the rate the output plays at, or 0 while no output
-// is open.
+// is open. When the device refused the rate asked for, it is the rate the
+// output fell back to.
 func OutputRate() int { return int(outputRate.Load()) }
 
 // wakeOutput starts the output, or tells it a voice started. The caller
@@ -93,6 +95,37 @@ func mixFor(buf []float32, lat Latency, at int) (busy, ok bool) {
 	return mixLocked(buf, at), true
 }
 
+// outputRates returns the rates openAt tries in order: rate, half of it
+// while that is 44.1 kHz or more, 48 kHz and 44.1 kHz, each once.
+func outputRates(rate int) []int {
+	rates := []int{rate}
+	for r := rate / 2; r >= 44100; r /= 2 {
+		rates = append(rates, r)
+	}
+	for _, r := range []int{sampleRate, 44100} {
+		if !slices.Contains(rates, r) {
+			rates = append(rates, r)
+		}
+	}
+	return rates
+}
+
+// openAt opens the output at rate, trying the rates a device that refuses
+// it may take (outputRates). It returns the last error when every rate
+// fails.
+func openAt(ahead time.Duration, rate int) (device, int, int, error) {
+	var err error
+	for _, r := range outputRates(rate) {
+		var dev device
+		var n, at int
+		dev, n, at, err = openOutput(ahead, r)
+		if err == nil {
+			return dev, n, at, nil
+		}
+	}
+	return nil, 0, 0, err
+}
+
 // run opens the device while anything plays, and mixes into it.
 func run() {
 	for {
@@ -106,11 +139,7 @@ func run() {
 		if want == 0 {
 			want = sampleRate
 		}
-		dev, n, at, err := openOutput(lat.ahead(), want)
-		if err != nil && want != sampleRate {
-			// The device does not take that rate: the default one will.
-			dev, n, at, err = openOutput(lat.ahead(), sampleRate)
-		}
+		dev, n, at, err := openAt(lat.ahead(), want)
 		if err != nil {
 			setErr(err)
 			dev, n, at = newNullDevice(err != errUnsupported, want), max(2, want/100), want

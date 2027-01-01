@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode"
 	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -470,7 +471,7 @@ func (b *Backend) showMessageBox(owner uintptr, o *platform.MessageBoxOptions) (
 	// TASKDIALOG_BUTTON and TASKDIALOGCONFIG are packed (pshpack1.h), so
 	// they are laid out by hand: pointers are not 8-byte aligned.
 	btns := make([]byte, 12*len(buttons))
-	for i, label := range buttons {
+	for i, label := range taskDialogButtonLabels(buttons) {
 		s := u16(label)
 		strs = append(strs, s)
 		binary.LittleEndian.PutUint32(btns[12*i:], uint32(firstButtonID+i))
@@ -518,6 +519,123 @@ func (b *Backend) showMessageBox(owner uintptr, o *platform.MessageBoxOptions) (
 		res.Response = int(pressed - firstButtonID)
 	}
 	return res, nil
+}
+
+// taskDialogButtonLabels gives Windows dialog buttons unique mnemonic keys.
+// Existing mnemonic ampersands and doubled literal ampersands stay as they
+// are; a duplicate existing mnemonic is reassigned as if none was given.
+func taskDialogButtonLabels(labels []string) []string {
+	out := slices.Clone(labels)
+	used := make(map[rune]bool)
+	indices := make([]int, len(out))
+	for i := range indices {
+		indices[i] = -1
+	}
+	for i, label := range out {
+		for _, at := range mnemonicPositions(label) {
+			key := mnemonicKey([]rune(label)[at+1])
+			if !used[key] {
+				indices[i] = at
+				used[key] = true
+				break
+			}
+		}
+	}
+	for i, label := range out {
+		runes := normalizedMnemonics(label, indices[i])
+		if indices[i] >= 0 {
+			out[i] = string(runes)
+			continue
+		}
+		out[i] = string(runes)
+		for j, r := range runes {
+			if r == '&' && j+1 < len(runes) && runes[j+1] == '&' {
+				continue
+			}
+			key := mnemonicKey(r)
+			if (unicode.IsLetter(r) || unicode.IsDigit(r)) && !used[key] {
+				used[key] = true
+				out[i] = string(slices.Concat(runes[:j], []rune{'&'}, runes[j:]))
+				break
+			}
+		}
+		if _, ok := mnemonicKeyOf(out[i]); !ok {
+			for _, key := range "1234567890" {
+				if !used[key] {
+					used[key] = true
+					out[i] += " (&" + string(key) + ")"
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+func mnemonicPositions(s string) []int {
+	runes := []rune(s)
+	var positions []int
+	for i := 0; i+1 < len(runes); i++ {
+		if runes[i] != '&' {
+			continue
+		}
+		next := runes[i+1]
+		if next == '&' {
+			i++
+			continue
+		}
+		if unicode.IsLetter(next) || unicode.IsDigit(next) {
+			positions = append(positions, i)
+		}
+	}
+	return positions
+}
+
+func normalizedMnemonics(s string, keep int) []rune {
+	src := []rune(s)
+	out := make([]rune, 0, len(src))
+	for i := 0; i < len(src); i++ {
+		if src[i] == '&' {
+			if i+1 < len(src) {
+				if src[i+1] == '&' {
+					out = append(out, '&', '&')
+					i++
+					continue
+				}
+				if unicode.IsLetter(src[i+1]) || unicode.IsDigit(src[i+1]) {
+					if i == keep {
+						out = append(out, '&')
+					}
+					out = append(out, src[i+1])
+					i++
+					continue
+				}
+			}
+			// Escape stray ampersands (e.g. "Save & Quit" or trailing "&") so
+			// Windows renders them literally instead of treating them as mnemonics.
+			out = append(out, '&', '&')
+			continue
+		}
+		out = append(out, src[i])
+	}
+	return out
+}
+
+func mnemonicKeyOf(s string) (rune, bool) {
+	positions := mnemonicPositions(s)
+	if len(positions) == 0 {
+		return 0, false
+	}
+	runes := []rune(s)
+	return mnemonicKey(runes[positions[0]+1]), true
+}
+
+func mnemonicKey(r rune) rune {
+	key := r
+	for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+		key = min(key, next)
+	}
+	return key
 }
 
 // taskDialogIndirect calls TaskDialogIndirect. The dialog runs a modal loop

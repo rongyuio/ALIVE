@@ -36,9 +36,10 @@ type CloseEvent struct {
 type QuitEvent struct {
 	Preventable
 	// SessionEnding is true when the OS ends the session (logout, restart,
-	// shutdown) on Windows and macOS: the quit cannot be canceled, and the
-	// process may end once the quit listeners return, so they must do
-	// their work synchronously (see Application.OnBeforeQuit).
+	// shutdown) on Windows and macOS, or an installer closes the app on
+	// Windows: the quit cannot be canceled, and the process may end once
+	// the quit listeners return, so they must do their work synchronously
+	// (see Application.OnBeforeQuit).
 	SessionEnding bool
 }
 

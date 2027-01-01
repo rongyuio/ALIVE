@@ -200,13 +200,13 @@ opts.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
 }
 ```
 
-图像在 `LoadImage` 于后台 goroutine 上加载它之前显示它的描述；没有 `LoadImage` 时，视图不会从网络或磁盘加载任何东西。`markdown.FileImages(dir)` 加载相对于 `dir` 的 PNG、JPEG、GIF 和 SVG 文件。只包含图像的段落按图像的自然尺寸显示它们，最宽不超过视图的宽度，缩小时保持它们的形状：
+图像在 `LoadImage` 于后台加载它之前显示它的描述；没有 `LoadImage` 时，视图不会从网络或磁盘加载任何东西。同时进行的加载数量有限，不再有已挂载视图等待该 URL 或被 `SetImage` 替换时传入 `LoadImage` 的上下文会被取消，已加载的图像保存在有界缓存中。`markdown.FileImages(dir)` 按相对路径加载 `dir` 内的 PNG、JPEG、GIF 和 SVG 文件，拒绝带协议头的 URL、绝对路径以及会离开 `dir` 的路径或符号链接。只包含图像的段落按图像的自然尺寸显示它们，最宽不超过视图的宽度，缩小时保持它们的形状：
 
 ```go
 opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))
 ```
 
-应用自己获取并解码图像时（例如带自己的授权、大小限制或缓存），用 `SetImage` 提供它们。共享这些选项的视图会立即显示它，无论有没有 `LoadImage`；已经显示或正在等待该图像的视图会接着显示它，仍在进行的加载不会替换它。传入 nil 会忘掉该图像，之后创建的视图会再次加载它：
+应用自己获取并解码图像时（例如带自己的授权、大小限制或缓存），用 `SetImage` 提供它们。共享这些选项的视图会立即显示它，无论有没有 `LoadImage`；已经显示或正在等待该图像的视图会接着显示它，仍在进行的加载会被取消且不会替换它。传入 nil 会忘掉该图像，之后创建的视图会再次加载它；`ClearImages` 会忘掉所有已缓存图像并取消等待或进行中的加载：
 
 ```go
 opts.SetImage("https://example.com/chart.png", ui.NewBitmap(decoded))

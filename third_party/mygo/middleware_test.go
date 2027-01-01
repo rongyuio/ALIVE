@@ -430,6 +430,9 @@ func TestMiddlewareDecodeErrorSkipsChain(t *testing.T) {
 // MyGo's own calls of a page to its window (mygo:window.*) go through the
 // chain too, as Middleware's doc says.
 func TestMiddlewareWrapsWindowControls(t *testing.T) {
+	// It binds the title bar's controls for the whole test binary, which
+	// TestNoWebViewBindsNoTitleBar checks a build with the tag never does.
+	needsPages(t)
 	resetMiddleware(t)
 	bindTitleBarControls()
 	var got string

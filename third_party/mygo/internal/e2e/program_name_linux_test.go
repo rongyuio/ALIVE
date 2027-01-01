@@ -28,11 +28,24 @@ func programName() {
 		}
 	}
 	if slug := os.Getenv("MYGO_E2E_PROGRAM_NAME_SLUG"); slug != "" {
-		if err := linux.New().Init(nil, platform.AppOptions{Slug: slug}); err != nil {
+		b := linux.New()
+		if err := b.Init(nil, platform.AppOptions{Slug: slug}); err != nil {
 			fmt.Println(err)
 			os.Exit(1)
 		}
-		fmt.Println("program:", linux.TestProgramName(), "entry:", linux.TestDesktopEntryID())
+		autostart := ""
+		if cfg := os.Getenv("MYGO_E2E_AUTOSTART_CONFIG"); cfg != "" {
+			_ = os.Setenv("XDG_CONFIG_HOME", cfg)
+			if err := b.App().SetOpenAtLogin(true, "com.example.app", slug, "My App", "--mygo-opened-at-login"); err != nil {
+				fmt.Println(err)
+				os.Exit(1)
+			}
+			entries, _ := filepath.Glob(filepath.Join(cfg, "autostart", "*.desktop"))
+			if len(entries) == 1 {
+				autostart = filepath.Base(entries[0])
+			}
+		}
+		fmt.Println("program:", linux.TestProgramName(), "entry:", linux.TestDesktopEntryID(), "autostart:", autostart)
 		return
 	}
 	mygo.App.WhenReady(func() {
@@ -105,12 +118,13 @@ func TestProgramNameTheAppSet(t *testing.T) {
 func TestProgramNameOfABuild(t *testing.T) {
 	ctx := wait.Context(t)
 	for _, tt := range []struct{ set, want string }{
-		{"", "program: my-app entry: my-app.desktop"},
-		{"org.example.MyApp", "program: org.example.MyApp entry: org.example.MyApp.desktop"},
+		{"", "program: my-app entry: my-app.desktop autostart: my-app.desktop"},
+		{"org.example.MyApp", "program: org.example.MyApp entry: org.example.MyApp.desktop autostart: org.example.MyApp.desktop"},
 	} {
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$")
 		cmd.Env = append(os.Environ(), "MYGO_E2E_PROGRAM_NAME=1", "MYGO_E2E_PROGRAM_NAME_SLUG=my-app",
-			"MYGO_E2E_PROGRAM_NAME_SET="+tt.set, "GIO_LAUNCHED_DESKTOP_FILE=", "BAMF_DESKTOP_FILE_HINT=")
+			"MYGO_E2E_PROGRAM_NAME_SET="+tt.set, "MYGO_E2E_AUTOSTART_CONFIG="+t.TempDir(),
+			"GIO_LAUNCHED_DESKTOP_FILE=", "BAMF_DESKTOP_FILE_HINT=")
 		out, err := cmd.Output()
 		if err != nil || strings.TrimSpace(string(out)) != tt.want {
 			t.Errorf("named %q: output %q, %v, want %q", tt.set, out, err, tt.want)

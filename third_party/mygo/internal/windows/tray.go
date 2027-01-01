@@ -47,7 +47,6 @@ const (
 	nifTip     = 0x04
 	nifState   = 0x08
 	nifInfo    = 0x10
-	nifShowTip = 0x80
 
 	nisHidden = 0x01
 
@@ -175,7 +174,10 @@ func (t *tray) data(flags uint32) notifyIconData {
 		d.Flags |= nifIcon
 	}
 	if t.tip != "" {
-		d.Flags |= nifTip | nifShowTip
+		// Without NIF_SHOWTIP, which only matters under NOTIFYICON_VERSION_4:
+		// some tray hosts take it to mean version 4, whose callbacks
+		// trayMessage does not parse.
+		d.Flags |= nifTip
 		copyUTF16(d.Tip[:], t.tip)
 	}
 	if t.temporary && hideTemporaryTrayIcon() {

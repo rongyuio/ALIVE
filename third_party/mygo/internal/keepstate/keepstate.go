@@ -4,11 +4,11 @@
 // just works.
 //
 // It keeps data, not the world around it. What a function, a channel, an interface
-// or a pointer to another module's type holds stays as the program made it, and so
-// does a slice or a map of elements that hold any of those, which couldn't be made
-// whole. A field whose type changed since the value was saved, as a change of the
-// code may have done, stays as it is too. A pointer met a second time, as a list's
-// link back, comes back nil where it was: data, not a graph.
+// or a pointer to an external module's type holds stays as the program made it,
+// and so does a slice or a map of elements that hold any of those, which couldn't
+// be made whole. A field whose type changed since the value was saved, as a change
+// of the code may have done, stays as it is too. A pointer met a second time, as a
+// list's link back, comes back nil where it was: data, not a graph.
 package keepstate
 
 import (
@@ -18,6 +18,7 @@ import (
 	"math"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,35 +41,68 @@ var ownModule = "github.com/egoist/mygo"
 
 // Lazily resolved so apps that don't call KeepState don't link debug.ReadBuildInfo.
 var (
-	appModuleOnce sync.Once
-	appModuleVal  string
-	appModule     *string // non-nil in tests to override mainModulePath
+	appModulesOnce     sync.Once
+	appModulesVal      []string
+	appModulesOverride *[]string // non-nil in tests to override readAppModules
 )
 
-func currentAppModule() string {
-	if appModule != nil {
-		return *appModule
+func currentAppModules() []string {
+	if appModulesOverride != nil {
+		return *appModulesOverride
 	}
-	appModuleOnce.Do(func() {
-		appModuleVal = mainModulePath()
+	appModulesOnce.Do(func() {
+		appModulesVal = readAppModules()
 	})
-	return appModuleVal
+	return appModulesVal
 }
 
-func mainModulePath() string {
+func readAppModules() []string {
 	bi, ok := debug.ReadBuildInfo()
-	if !ok || bi.Main.Path == "" || bi.Main.Path == "command-line-arguments" {
-		return ""
+	if !ok {
+		return nil
 	}
-	return bi.Main.Path
+	return appModulesFromBuildInfo(bi)
+}
+
+// appModulesFromBuildInfo returns the app's own module paths: the main module
+// and any dependencies built from local directories on disk (via go.work or a
+// local replace directive). Downloaded and versioned dependencies are excluded.
+func appModulesFromBuildInfo(bi *debug.BuildInfo) []string {
+	if bi == nil {
+		return nil
+	}
+	var mods []string
+	if p := bi.Main.Path; p != "" && p != "command-line-arguments" {
+		mods = append(mods, p)
+	}
+	for _, d := range bi.Deps {
+		if d == nil || d.Path == "" || d.Path == "command-line-arguments" {
+			continue
+		}
+		if isLocalModule(d) && !slices.Contains(mods, d.Path) {
+			mods = append(mods, d.Path)
+		}
+	}
+	return mods
+}
+
+// isLocalModule reports whether d was built from a local directory on disk:
+// either a workspace module in go.work (Version == "(devel)") or a local
+// directory replace directive (Replace.Version == "(devel)").
+func isLocalModule(d *debug.Module) bool {
+	for d.Replace != nil {
+		d = d.Replace
+	}
+	return d.Version == "(devel)"
 }
 
 // walk is one Encode or Decode.
 type walk struct {
-	// pkg is the package of the value, mod the app's module, and first the
-	// start of pkg, which tells an app's other packages from the standard
-	// library's when mod is not known.
-	pkg, mod, first string
+	// pkg is the package of the value, mods the app's own modules, and first
+	// the start of pkg, which tells an app's other packages from the standard
+	// library's when mods is empty.
+	pkg, first string
+	mods       []string
 	// seen are the pointers met.
 	seen  map[unsafe.Pointer]bool
 	nodes int
@@ -79,7 +113,7 @@ type walk struct {
 func newWalk(t reflect.Type) *walk {
 	pkg := pkgOf(t)
 	first, _, _ := strings.Cut(pkg, "/")
-	return &walk{pkg: pkg, mod: currentAppModule(), first: first, seen: map[unsafe.Pointer]bool{}, fits: map[reflect.Type]bool{}}
+	return &walk{pkg: pkg, mods: currentAppModules(), first: first, seen: map[unsafe.Pointer]bool{}, fits: map[reflect.Type]bool{}}
 }
 
 // Encode returns v, a pointer, as JSON. Values it can't walk it leaves out. What
@@ -143,11 +177,20 @@ func inModule(path, mod string) bool {
 	return path == mod || strings.HasPrefix(path, mod+"/")
 }
 
+func inAnyModule(path string, mods []string) bool {
+	for _, mod := range mods {
+		if inModule(path, mod) {
+			return true
+		}
+	}
+	return false
+}
+
 // walkable says whether to go into a struct: an app's, not the standard
 // library's, whose locks and buffers restart as they are.
 func (w *walk) walkable(t reflect.Type) bool {
 	path := t.PkgPath()
-	if path == "" || path == "main" || path == w.pkg || inModule(path, w.mod) {
+	if path == "" || path == "main" || path == w.pkg || inAnyModule(path, w.mods) {
 		return true
 	}
 	first, _, _ := strings.Cut(path, "/")
@@ -155,9 +198,9 @@ func (w *walk) walkable(t reflect.Type) bool {
 }
 
 // followed says whether to go through a pointer to t: to data of the value's
-// package or the app's own module, not to the windows, cameras and bitmaps of
-// other modules, nor through the framework's own types, which lead to all of a
-// window's elements.
+// package or the app's own modules (including local workspace and replaced
+// modules), not to the windows, cameras and bitmaps of external modules, nor
+// through the framework's own types, which lead to all of a window's elements.
 func (w *walk) followed(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.Struct:
@@ -165,7 +208,7 @@ func (w *walk) followed(t reflect.Type) bool {
 		if isFramework(path) {
 			return false
 		}
-		return path == "" || path == "main" || path == w.pkg || inModule(path, w.mod)
+		return path == "" || path == "main" || path == w.pkg || inAnyModule(path, w.mods)
 	case reflect.Func, reflect.Chan, reflect.UnsafePointer, reflect.Interface:
 		return false
 	}

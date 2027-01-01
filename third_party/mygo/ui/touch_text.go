@@ -161,8 +161,7 @@ func (f *fingers) inputHandles() (c contentClient, s selEnds, sel platform.TextR
 	}
 	start, _, startGot := c.BoundsForRange(platform.TextRange{Start: sel.Start, End: sel.Start})
 	end, _, endGot := c.BoundsForRange(platform.TextRange{Start: sel.End, End: sel.End})
-	clip := e.clipOf(t.id)
-	r := e.posedRect(t.id, e.absRect(t.id))
+	clip, r := e.shownClip(t.id), e.shownBox(t.id)
 	shows := func(b platform.RectF, got bool) bool {
 		if !got {
 			return false
@@ -226,12 +225,9 @@ func (f *fingers) textNodeEnds() (selEnds, bool) {
 	lay, l, top := tn.layout()
 	box := e.absRect(tn.id)
 	ox, oy := box.X+l, box.Y+top
-	clip := e.clipOf(tn.id)
 	endAt := func(at int) (platform.RectF, bool) {
 		x, y, h := lay.Caret(at)
-		r := Rect{ox + x, oy + y, 0, h}
-		shows := r.X >= clip.X-1 && r.X <= clip.X+clip.W+1 && r.Y+h/2 >= clip.Y-1 && r.Y+h/2 <= clip.Y+clip.H+1
-		return rectF(e.posedRect(tn.id, r)), shows
+		return f.shownEnd(tn.id, Rect{ox + x, oy + y, 0, h})
 	}
 	var s selEnds
 	s.start, s.startShows = endAt(a)
@@ -269,13 +265,18 @@ func (f *fingers) scopeEnds() (selEnds, bool) {
 // content, and whether it shows: not scrolled or clipped out of what
 // holds its text.
 func (f *fingers) textEnd(sc *selScope, p textPoint) (platform.RectF, bool) {
-	e := f.e
 	lay, ox, oy := sc.layout(p.id)
 	x, y, h := lay.Caret(p.at)
-	r := Rect{ox + x, oy + y, 0, h}
-	clip := e.clipOf(p.id)
-	shows := r.X >= clip.X-1 && r.X <= clip.X+clip.W+1 && r.Y+h/2 >= clip.Y-1 && r.Y+h/2 <= clip.Y+clip.H+1
-	return rectF(e.posedRect(p.id, r)), shows
+	return f.shownEnd(p.id, Rect{ox + x, oy + y, 0, h})
+}
+
+// shownEnd returns r, the line of an end of the selection where the layout
+// put it in the text id, where the poses of id and its ancestors show it,
+// and whether it shows there: not clipped away by what holds id.
+func (f *fingers) shownEnd(id nodeID, r Rect) (platform.RectF, bool) {
+	r, clip := f.e.posedRect(id, r), f.e.shownClip(id)
+	shows := r.X >= clip.X-1 && r.X <= clip.X+clip.W+1 && r.Y+r.H/2 >= clip.Y-1 && r.Y+r.H/2 <= clip.Y+clip.H+1
+	return rectF(r), shows
 }
 
 // ends returns the ends of the selection whose handles show: the focused
@@ -592,7 +593,7 @@ func (f *fingers) showEditMenu() {
 		// Over the end's line, the start scrolled away.
 		x, y = b.X, b.Y
 	default:
-		r := e.absRect(e.focused)
+		r := e.shownBox(e.focused)
 		x, y = float64(r.X+r.W/2), float64(r.Y)
 	}
 	// In the window, where the system points it.

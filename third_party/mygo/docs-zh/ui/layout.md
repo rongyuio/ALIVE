@@ -52,6 +52,14 @@ var card = s.Of(
 ui.Image(poster).Style(s.Width(s.Fill), s.AspectRatio(16.0/9))
 ```
 
+在拉伸它的列中，它的 `MinHeight` 和 `MaxHeight`（以 DIP 为单位）也通过比例限定它的宽度，就像 CSS 传递它们那样（css-sizing-4 §4.4）：它与列同宽，但不会宽过 `MaxHeight` 在它的形状下允许的宽度。它设定的 `Width` 属于它自己，不受它们影响：带 `MaxHeight` 的 `s.Width(s.Fill)` 保持全宽并截短高度，不再符合比例，与 CSS 一样。在行中，元素的宽度由行决定，比例给出它的高度，与 1.0 之前相同。下面是一个与列同宽、最高 640 的 16:9 框：
+
+```go
+ui.Box().Style(s.MaxHeight(640), s.AspectRatio(16.0/9), s.Background(s.Palette.Surface))
+```
+
+按图片尺寸显示的[图像](image.md)或 `ui.Video` 会自行在这些限制内保持图片的形状，无需 `AspectRatio`：`s.MaxWidth(s.Percent(100)), s.MaxHeight(640)`。
+
 ## 间距
 
 - `Padding`（`s.Edges`）设置元素边框以内、子元素周围的空间，用 `s.Pad` 构建：一个值表示四边相同（`s.Pad(12)`），两个值表示垂直和水平（`s.Pad(8, 16)`），四个值表示上、右、下、左（`s.Pad(8, 12, 8, 16)`）。`s.Pad(0)` 显式清除内边距。

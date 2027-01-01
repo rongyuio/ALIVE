@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/rope"
 	"github.com/egoist/mygo/internal/text"
+	"github.com/egoist/mygo/transfer"
 )
 
 // editKind is what an edit did, which the history joins runs of.
@@ -698,11 +699,16 @@ func (ed *textEdit) Command(name string, run bool) bool {
 		if !editable || cb == nil {
 			return false
 		}
+		if !run {
+			// Without reading it: a phone asks the user about a read, or
+			// tells them.
+			return ed.onPaste != nil || slices.Contains(Clipboard{cb}.Formats(), transfer.Text)
+		}
 		s := cb.ReadText()
 		if s == "" && ed.onPaste == nil {
 			return false
 		}
-		if run && (ed.onPaste == nil || !ed.onPaste(s)) && s != "" {
+		if (ed.onPaste == nil || !ed.onPaste(s)) && s != "" {
 			ed.setComposing("")
 			// Over the selection as it is now: OnPaste may have moved it.
 			ed.editSelection(ed.clean(s), editOther)

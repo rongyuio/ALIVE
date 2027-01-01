@@ -384,6 +384,9 @@ func (st *viewState) hardBreaks(src string, a, b int) string {
 		out.WriteString(src[prev:o])
 		out.WriteString("\\\n")
 		prev = o + 1
+		if src[o] == '\r' && prev < b && src[prev] == '\n' {
+			prev++
+		}
 	}
 	out.WriteString(src[prev:b])
 	return out.String()

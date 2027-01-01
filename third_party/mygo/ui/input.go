@@ -1225,15 +1225,28 @@ func (e *engine) pointerUp(p Point, button int, canceled bool, mods Modifiers) {
 		clicks = e.pressClicks[button]
 	}
 	e.pointerTo(id, kind, p, button, clicks)
-	if !canceled && button == 0 && !e.pressTaken && (e.absRect(id).Contains(e.unpose(id, p)) || e.holdsAt(id, p)) {
+	if !canceled && button == 0 && !e.pressTaken && (e.absRect(id).Contains(e.unpose(id, p)) || e.restsAt(id, p) || e.holdsAt(id, p)) {
 		if x := e.ext[id]; x != nil && x.onClick != nil && !e.disabledIn(id, 0) && e.shown(id) {
+			e.tapped = e.byFinger
 			e.click(x, e.pressMods)
+			e.tapped = false
 		}
 	}
 	if !canceled && e.tips != nil {
 		e.tips.clicked()
 	}
 	e.rehover()
+}
+
+// restsAt reports whether p is over id where its style poses it now that it
+// is not pressed, though a pose transition still shows it as its press left
+// it: one that shrinks as it is pressed (s.Pressed(s.Scale(0.97))) is
+// clicked by a press at its edge, which it shrank away from.
+func (e *engine) restsAt(id nodeID, p Point) bool {
+	if e.motion == nil || e.n(id).flags&flagMoving == 0 {
+		return false
+	}
+	return e.motion.restsAt(e, id, p)
 }
 
 // holdsAt reports whether p is over what id holds out of its box, as a
@@ -1808,8 +1821,28 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 	if e.mods&Shift != 0 && dx == 0 {
 		dx, dy = dy, 0
 	}
-	// What is disabled takes none of it; what is around it does.
-	hit := e.aroundDisabled(e.deepHit(p))
+	for i := len(e.layers) - 1; i >= 0; i-- {
+		l := e.layers[i]
+		if l.flags&layerNoInput != 0 {
+			continue
+		}
+		if h := e.hitWalk(l.root, p, 0, 0, hitScrollNeed); h != 0 {
+			if took, sideways := e.scrollFrom(e.aroundDisabled(h), dx, dy, hdx, hdy, precise); took {
+				return true, sideways
+			}
+			if l.flags&layerModal != 0 || e.inPanel(l, p) || e.hasScroller(h) {
+				return false, false
+			}
+		} else if l.flags&layerModal != 0 || e.inPanel(l, p) {
+			return false, false
+		}
+	}
+	return e.scrollFrom(e.aroundDisabled(e.hitWalk(e.root, p, 0, 0, hitScrollNeed)), dx, dy, hdx, hdy, precise)
+}
+
+// scrollFrom delivers a wheel scroll starting at hit and walking up its
+// ancestors.
+func (e *engine) scrollFrom(hit nodeID, dx, dy, hdx, hdy float32, precise bool) (took, sideways bool) {
 	// From the innermost element out, the first handler to take it: one
 	// leaving it passes it on to the handlers around it, as an editor
 	// scrolls under what it shows over its text. The scroll containers
@@ -1912,12 +1945,52 @@ func (e *engine) tipsScrolled(id nodeID) {
 	}
 }
 
+type hitMode uint8
+
+const (
+	hitAnyNormal hitMode = iota
+	hitAnyInert
+	hitScrollNeed
+	hitScrollHave
+)
+
+// takesScroll reports whether id handles the wheel or scrolls its content.
+func (e *engine) takesScroll(id nodeID) bool {
+	if xe := e.ext[id]; xe != nil && xe.scroll.onScroll != nil {
+		return true
+	}
+	sx, sy := e.style(id).scrolls()
+	return sx || sy
+}
+
+// hasScroller reports whether id or an ancestor is a scroll container
+// (Overflow Scroll/ScrollX/ScrollBoth or a virtual list).
+func (e *engine) hasScroller(id nodeID) bool {
+	for ; id != 0; id = e.n(id).parent {
+		if x := e.ext[id]; x != nil && x.scroll.virt != nil && x.scroll.onScroll != nil {
+			return true
+		}
+		if sx, sy := e.style(id).scrolls(); sx || sy {
+			return true
+		}
+	}
+	return false
+}
+
 // hitAny returns the innermost node at p that shows there, whatever it
 // takes; inert, those of inert elements too (inertRoots), as the
 // inspector picks them.
 func (e *engine) hitAny(id nodeID, p Point, ox, oy float32, inert bool) nodeID {
+	mode := hitAnyNormal
+	if inert {
+		mode = hitAnyInert
+	}
+	return e.hitWalk(id, p, ox, oy, mode)
+}
+
+func (e *engine) hitWalk(id nodeID, p Point, ox, oy float32, mode hitMode) nodeID {
 	n := e.n(id)
-	if n.flags&(flagHidden|flagRemoved|flagExiting) != 0 || !inert && len(e.inertRoots) > 0 && slices.Contains(e.inertRoots, id) {
+	if n.flags&(flagHidden|flagRemoved|flagExiting) != 0 || mode != hitAnyInert && len(e.inertRoots) > 0 && slices.Contains(e.inertRoots, id) {
 		return 0
 	}
 	if x := e.ext[id]; x != nil && x.ignore {
@@ -1958,6 +2031,10 @@ func (e *engine) hitAny(id nodeID, p Point, ox, oy float32, inert bool) nodeID {
 			return 0
 		}
 	}
+	childMode := mode
+	if childMode == hitScrollNeed && !group && e.takesScroll(id) {
+		childMode = hitScrollHave
+	}
 	cx, cy := x, y
 	if xe := e.ext[id]; xe != nil && !group {
 		cx -= xe.scroll.scrollX + xe.scroll.overX
@@ -1966,7 +2043,7 @@ func (e *engine) hitAny(id nodeID, p Point, ox, oy float32, inert bool) nodeID {
 	if e.zUsed && !group && e.zOrdered(id) {
 		base := e.zKids(id)
 		for i := len(e.zBuf) - 1; i >= base; i-- {
-			if h := e.hitAny(e.zBuf[i], p, cx, cy, inert); h != 0 {
+			if h := e.hitWalk(e.zBuf[i], p, cx, cy, childMode); h != 0 {
 				e.zBuf = e.zBuf[:base]
 				return h
 			}
@@ -1974,12 +2051,12 @@ func (e *engine) hitAny(id nodeID, p Point, ox, oy float32, inert bool) nodeID {
 		e.zBuf = e.zBuf[:base]
 	} else {
 		for c := n.last; c != 0; c = e.n(c).prev {
-			if h := e.hitAny(c, p, cx, cy, inert); h != 0 {
+			if h := e.hitWalk(c, p, cx, cy, childMode); h != 0 {
 				return h
 			}
 		}
 	}
-	if group || !in || !e.takesAt(id, p, Rect{x, y, n.w, n.h}) {
+	if group || !in || childMode == hitScrollNeed || !e.takesAt(id, p, Rect{x, y, n.w, n.h}) {
 		return 0
 	}
 	return id

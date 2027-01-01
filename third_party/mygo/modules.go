@@ -34,9 +34,15 @@ type ShellModule struct{}
 var Shell ShellModule
 
 // OpenExternal opens a URL with the default application, e.g. a web page
-// in the default browser.
+// in the default browser. It requires a URL with a scheme (not a file
+// path or command name; use OpenPath for local files) and rejects script
+// schemes such as javascript:. For URLs from untrusted content, check
+// ui.SafeToOpen so only http, https and mailto URLs open.
 func (ShellModule) OpenExternal(url string) error {
 	needsApp("Shell.OpenExternal")
+	if !surface.OpenableURL(url) {
+		return fmt.Errorf("mygo: invalid URL %q", url)
+	}
 	return onMainValue(func() error { return backend().Shell().OpenExternal(url) })
 }
 

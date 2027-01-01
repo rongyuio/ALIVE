@@ -11,9 +11,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/wait"
 )
 
 // recoveryDocs keeps the automatic restore from racing the explicit restores below.
@@ -411,4 +413,249 @@ func TestDocumentRecoveryDoesNotSayDeletedWhenItCannotLook(t *testing.T) {
 		return
 	}
 	t.Fatalf("the document of %s was not restored", path)
+}
+
+// assertRecoveryCopy checks that d's recovery copy holds want, or is absent when want is empty.
+func assertRecoveryCopy(t *testing.T, d *Document[string], want string) {
+	t.Helper()
+	r := d.kind.recovery
+	r.mu.Lock()
+	_, inEntries := r.entries[d.id]
+	dir := r.dir
+	r.mu.Unlock()
+	hasEntry := func(data []byte) bool {
+		var entries []recoveryEntry
+		if err := json.Unmarshal(data, &entries); err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(entries, func(e recoveryEntry) bool { return e.ID == d.id })
+	}
+	if want == "" {
+		if inEntries {
+			t.Errorf("recovery entries still contains %s", d.id)
+		}
+		if got := d.backedUpAt(); got != 0 {
+			t.Errorf("backedUp = %d, want 0", got)
+		}
+		if dir != "" {
+			if _, err := os.Stat(filepath.Join(dir, d.id)); !os.IsNotExist(err) {
+				t.Errorf("recovery copy file still exists: %v", err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dir, "index.json")); err == nil && hasEntry(data) {
+				t.Errorf("recovery index.json still contains %s", d.id)
+			}
+		}
+		return
+	}
+	if !inEntries {
+		t.Fatalf("recovery entries missing %s", d.id)
+	}
+	if d.backedUpAt() == 0 {
+		t.Fatalf("backedUp = 0, want non-zero")
+	}
+	if got := readString(t, filepath.Join(dir, d.id)); got != want {
+		t.Errorf("recovery copy = %q, want %q", got, want)
+	}
+	if !hasEntry([]byte(readString(t, filepath.Join(dir, "index.json")))) {
+		t.Errorf("recovery index.json missing %s", d.id)
+	}
+}
+
+// TestDocumentRecoveryDiscardRacesBackup checks that discarding during backup never leaves a copy.
+func TestDocumentRecoveryDiscardRacesBackup(t *testing.T) {
+	t.Run("paused in Write", func(t *testing.T) {
+		entered, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		ds := testDocs(t, DocumentsOptions[string]{
+			Autosave: AutosaveOff,
+			Write: func(w io.Writer, s string) error {
+				once.Do(func() {
+					close(entered)
+					<-release
+				})
+				_, err := io.WriteString(w, s)
+				return err
+			},
+		})
+		d := ds.New()
+		d.Set("secret draft")
+
+		backupDone := make(chan bool, 1)
+		go func() { backupDone <- d.backup() }()
+		wait.For(t, "backup to enter Write", entered)
+
+		discardDone := make(chan struct{})
+		go func() {
+			d.discard()
+			close(discardDone)
+		}()
+		waitFor(t, "discard to block on b.io", func() bool {
+			buf := make([]byte, 1<<16)
+			for {
+				n := runtime.Stack(buf, true)
+				if n < len(buf) {
+					buf = buf[:n]
+					break
+				}
+				buf = make([]byte, len(buf)*2)
+			}
+			for block := range strings.SplitSeq(string(buf), "\n\n") {
+				if strings.Contains(block, "(*docBase).discard") && (strings.Contains(block, "sync.(*Mutex).Lock") || strings.Contains(block, "sync.(*Mutex).lockSlow")) {
+					return true
+				}
+			}
+			runtime.Gosched()
+			return false
+		})
+		select {
+		case <-discardDone:
+			t.Fatal("discard returned while backup held b.io")
+		default:
+		}
+		close(release)
+		wait.For(t, "backup", backupDone)
+		wait.For(t, "discard", discardDone)
+		docWork.Wait()
+
+		assertRecoveryCopy(t, d, "")
+	})
+
+	t.Run("paused before acquiring io", func(t *testing.T) {
+		captured, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		ds := testDocs(t, DocumentsOptions[string]{
+			Autosave: AutosaveOff,
+			Snapshot: func(s string) string {
+				once.Do(func() {
+					close(captured)
+					<-release
+				})
+				return s
+			},
+		})
+		d := ds.New()
+		d.Set("secret draft")
+
+		backupDone := make(chan bool, 1)
+		go func() { backupDone <- d.backup() }()
+		wait.For(t, "backup to enter Snapshot", captured)
+
+		discardDone := make(chan struct{})
+		go func() {
+			d.discard()
+			close(discardDone)
+		}()
+		wait.For(t, "discard", discardDone)
+		close(release)
+		wait.For(t, "backup", backupDone)
+		docWork.Wait()
+
+		assertRecoveryCopy(t, d, "")
+	})
+}
+
+// TestDocumentRecoveryStaleRemoveKeepsNewerCopy checks that a late remove keeps a newer copy.
+func TestDocumentRecoveryStaleRemoveKeepsNewerCopy(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	ds := testDocs(t, DocumentsOptions[string]{
+		Autosave: AutosaveOff,
+		Equal:    func(a, b string) bool { return a == b },
+		Write: func(w io.Writer, s string) error {
+			if s == "three" {
+				close(entered)
+				<-release
+			}
+			_, err := io.WriteString(w, s)
+			return err
+		},
+	})
+	path := writeTemp(t, "revert.txt", "one")
+	d, err := ds.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set("two")
+	if !d.backup() {
+		t.Fatal("initial backup failed")
+	}
+
+	d.Set("three")
+	backupDone := make(chan bool, 1)
+	go func() { backupDone <- d.backup() }()
+	wait.For(t, "backup to enter Write", entered)
+
+	// Revert to saved (spawns async remove) and immediately re-edit before Write finishes.
+	d.Set("one")
+	d.Set("four")
+	// Stop the 1s backup timer so a slow disk cannot overwrite "three" with "four".
+	d.mu.Lock()
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	d.mu.Unlock()
+	close(release)
+	wait.For(t, "backup", backupDone)
+	docWork.Wait()
+
+	// Assert before calling d.backup() again so a deleted copy is not masked.
+	assertRecoveryCopy(t, d, "three")
+}
+
+// TestDocumentRecoveryRevertDuringFirstBackup checks that reverting while the
+// first backup is writing (with b.backedUp still 0) does not leave a copy behind.
+func TestDocumentRecoveryRevertDuringFirstBackup(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	ds := testDocs(t, DocumentsOptions[string]{
+		Autosave: AutosaveOff,
+		Equal:    func(a, b string) bool { return a == b },
+		Write: func(w io.Writer, s string) error {
+			once.Do(func() {
+				close(entered)
+				<-release
+			})
+			_, err := io.WriteString(w, s)
+			return err
+		},
+	})
+	path := writeTemp(t, "revert-first.txt", "one")
+	d, err := ds.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set("two")
+	backupDone := make(chan bool, 1)
+	go func() { backupDone <- d.backup() }()
+	wait.For(t, "backup to enter Write", entered)
+
+	d.Set("one")
+	close(release)
+	wait.For(t, "backup", backupDone)
+	docWork.Wait()
+
+	assertRecoveryCopy(t, d, "")
+}
+
+// TestDocumentRecoveryReloadRemovesWithoutDeadlock checks that reload removes the copy while holding b.io.
+func TestDocumentRecoveryReloadRemovesWithoutDeadlock(t *testing.T) {
+	ds := testDocs(t, DocumentsOptions[string]{Autosave: AutosaveOff})
+	path := writeTemp(t, "reload.txt", "one")
+	d, err := ds.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set("two")
+	if !d.backup() {
+		t.Fatal("backup failed")
+	}
+	if err := os.WriteFile(path, []byte("disk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reloadDone := make(chan error, 1)
+	go func() { reloadDone <- d.reload() }()
+	if err := wait.For(t, "reload", reloadDone); err != nil {
+		t.Fatal(err)
+	}
+	docWork.Wait()
+	assertRecoveryCopy(t, d, "")
 }

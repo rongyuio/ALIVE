@@ -24,19 +24,14 @@ var (
 			style.Pressed(style.Background(style.Palette.SurfacePressed)),
 		)
 	}}
-	// A primary button is filled in the accent, without a border: as high
-	// as its label and its padding.
+	// A primary button is filled in the accent, its border clear rather
+	// than gone so that it keeps the same outer size as Button in active
+	// and inactive windows alike, and at any Theme.Spacing.
 	primaryStyle = &lazyStyle{make: func() style.Attr {
 		return style.Of(buttonStyle.get(),
-			style.Background(style.Palette.Accent), style.BorderWidth(0), style.TextColor(style.Palette.AccentText),
+			style.Background(style.Palette.Accent), style.BorderColor(style.Transparent), style.TextColor(style.Palette.AccentText),
 			style.Hover(style.Background(style.Palette.AccentHover)),
 			style.Pressed(style.Background(style.Palette.AccentPressed)))
-	}}
-	// In a window whose accent fades (accentFaded), a primary button is
-	// drawn as a plain one, its border inside the padding so that it is as
-	// large as in an active window and nothing around it moves.
-	primaryFadedStyle = &lazyStyle{make: func() style.Attr {
-		return style.Of(buttonStyle.get(), style.Padding(buttonPadY-1, buttonPadX-1))
 	}}
 )
 
@@ -52,7 +47,7 @@ func PrimaryButton[V StringValue](label V) Element {
 	el := button(c, label, primaryStyle.get())
 	accentFaded(c, el.id, func(off bool) {
 		if off {
-			el.baseStyle(primaryFadedStyle.get())
+			el.baseStyle(buttonStyle.get())
 		} else {
 			el.baseStyle(primaryStyle.get())
 		}

@@ -179,11 +179,12 @@ m.Group(func(row ui.Element) {
 
 ## Testing
 
-In tests, `tt.Click` opens the button's menu. For system menus,
-`tt.Menu`, `tt.ChooseMenuItem` and `tt.CloseMenu` inspect and choose
-items; for drawn menus (`PopoverMenuButton`, `PopoverMenus`, or
-`tt.SetSystemMenus(false)`), items are elements found with `tt.HasText`
-and chosen with `tt.Click`.
+In tests, `tt.Click` opens the button's menu. For both system menus and
+drawn menus (`PopoverMenuButton`, `PopoverMenus`, or
+`tt.SetSystemMenus(false)`), `tt.Menu`, `tt.ChooseMenuItem` and
+`tt.CloseMenu` list, choose by path and dismiss items; `tt.SystemMenu`
+inspects a system menu alone. In drawn menus, items are also elements
+found with `tt.HasText` and chosen with `tt.Click`.
 
 ## Accessibility
 

@@ -176,3 +176,175 @@ func TestMarkdownBacktickAutoClose(t *testing.T) {
 	ct.typ("`")
 	ct.want("`|`")
 }
+
+func TestMarkdownBacktickFenceAutoClose(t *testing.T) {
+	t.Run("inline code still pairs and steps over", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "say |")
+		ct.typ("`foo`")
+		ct.want("say `foo`|")
+	})
+
+	t.Run("triple backtick at line start opens full fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|")
+		ct.typ("```")
+		ct.want("```|\n```")
+		ct.typ("go")
+		ct.key(0, ui.KeyEnter)
+		ct.want("```go\n|\n```")
+	})
+
+	t.Run("triple backtick preserves indentation", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "  |")
+		ct.typ("```")
+		ct.want("  ```|\n  ```")
+		ct.typ("ts")
+		ct.key(0, ui.KeyEnter)
+		ct.want("  ```ts\n  |\n  ```")
+	})
+
+	t.Run("triple backtick preserves blockquote prefix", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "> |")
+		ct.typ("```")
+		ct.want("> ```|\n> ```")
+		ct.typ("go")
+		ct.key(0, ui.KeyEnter)
+		ct.want("> ```go\n> |\n> ```")
+	})
+
+	t.Run("triple backtick after list marker aligns closing fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "- |")
+		ct.typ("```")
+		ct.want("- ```|\n  ```")
+		ct.typ("go")
+		ct.key(0, ui.KeyEnter)
+		ct.want("- ```go\n  |\n  ```")
+	})
+
+	t.Run("ordered and quoted list fences align continuation on enter", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "1. |")
+		ct.typ("```go")
+		ct.key(0, ui.KeyEnter)
+		ct.want("1. ```go\n   |\n   ```")
+
+		ct2 := newEditorTest(t, "markdown", "> - |")
+		ct2.typ("```go")
+		ct2.key(0, ui.KeyEnter)
+		ct2.want("> - ```go\n>   |\n>   ```")
+	})
+
+	t.Run("fourth backtick extends freshly auto-paired fence and backspace shrinks symmetrically", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|")
+		ct.typ("````")
+		ct.want("````|\n````")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("```|\n```")
+		ct.typ("`")
+		ct.want("````|\n````")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("```|\n```")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("``|")
+	})
+
+	t.Run("backticks inside opened fence body do not alter closing fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|")
+		ct.typ("```")
+		ct.key(0, ui.KeyEnter)
+		ct.typ("```")
+		ct.want("```\n```|\n```")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("```\n``|\n```")
+		ct.typ("``")
+		ct.want("```\n````|\n```")
+	})
+
+	t.Run("closing unclosed untyped fence does not append extra backtick", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "```\nhello\n|")
+		ct.typ("```")
+		ct.want("```\nhello\n```|")
+	})
+
+	t.Run("task list item does not auto-pair a fenced code block", func(t *testing.T) {
+		ct := newMarkdownTest(t, "- [ ] |")
+		ct.typ("```")
+		if got := markdownText(t, ct); got != "- [ ] ```|" {
+			t.Fatalf("got %q, want %q", got, "- [ ] ```|")
+		}
+	})
+
+	t.Run("multi-caret fourth backtick backspace shrinks symmetrically", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|\n\n|")
+		ct.typ("````")
+		ct.want("````|\n````\n\n````|\n````")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("```|\n```\n\n```|\n```")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("``|\n\n``|")
+	})
+
+	t.Run("HTML comment does not auto-pair a fenced code block", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "<!--\n|\n-->")
+		ct.typ("```")
+		ct.want("<!--\n```|\n-->")
+	})
+
+	t.Run("backspace removes freshly auto-paired closing fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|")
+		ct.typ("```")
+		ct.want("```|\n```")
+		ct.key(0, ui.KeyBackspace)
+		ct.want("``|")
+	})
+
+	t.Run("closing unclosed fence does not append extra backtick or fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "```go\nfmt.Println(1)\n|")
+		ct.typ("```")
+		ct.want("```go\nfmt.Println(1)\n```|")
+	})
+
+	t.Run("new fence after closed fence still auto-pairs", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "```go\nx := 1\n```\n\n|")
+		ct.typ("```")
+		ct.want("```go\nx := 1\n```\n\n```|\n```")
+	})
+
+	t.Run("closing unclosed blockquote fence does not append extra backtick", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "> ```go\n> x := 1\n> |")
+		ct.typ("```")
+		ct.want("> ```go\n> x := 1\n> ```|")
+	})
+
+	t.Run("fence outside ended blockquote still opens new fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "> ```go\n> x := 1\n\n|")
+		ct.typ("```")
+		ct.want("> ```go\n> x := 1\n\n```|\n```")
+	})
+
+	t.Run("mid-line consecutive backticks do not append extra backtick", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "Use |")
+		ct.typ("```")
+		ct.want("Use ```|")
+	})
+
+	t.Run("triple backtick inside tilde fence does not append extra backtick", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "~~~md\n|\n~~~")
+		ct.typ("```")
+		ct.want("~~~md\n```|\n~~~")
+	})
+
+	t.Run("multi-caret triple backticks open fences at all carets", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|\n\n|")
+		ct.typ("```")
+		ct.want("```|\n```\n\n```|\n```")
+	})
+
+	t.Run("undo and redo preserve caret on paired fence", func(t *testing.T) {
+		ct := newEditorTest(t, "markdown", "|")
+		ct.typ("```")
+		ct.want("```|\n```")
+		ct.run(Undo)
+		ct.want("``|")
+		ct.run(Redo)
+		ct.want("```|\n```")
+	})
+}

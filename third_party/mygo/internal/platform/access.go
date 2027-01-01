@@ -497,7 +497,7 @@ func (a AccessAutoComplete) String() string {
 }
 
 // AccessActions are the actions an element of an AccessTree takes.
-type AccessActions uint8
+type AccessActions uint16
 
 const (
 	ActionPress AccessActions = 1 << iota
@@ -511,6 +511,16 @@ const (
 	// ActionExpand opens and closes an item of a tree with children
 	// (AccessExpand, AccessCollapse), which pressing chooses.
 	ActionExpand
+	// ActionScrollUp, ActionScrollDown, ActionScrollLeft and
+	// ActionScrollRight report the directions a scroll container can
+	// currently scroll (AccessScrollUp..AccessScrollRight).
+	ActionScrollUp
+	ActionScrollDown
+	ActionScrollLeft
+	ActionScrollRight
+	// ActionLongPress opens the element's context menu or triggers its
+	// long-press handler (AccessLongPress).
+	ActionLongPress
 )
 
 // AccessActionKind is the action of an AccessAction event.
@@ -530,6 +540,9 @@ const (
 	// AccessInsertText replaces the selection of a text field with Text,
 	// as typing it does: at the caret when nothing is selected.
 	AccessInsertText
+	// AccessLongPress opens the element's context menu or triggers its
+	// long-press handler, as Android TalkBack's ACTION_LONG_CLICK does.
+	AccessLongPress
 	// AccessScrollUp, AccessScrollDown, AccessScrollLeft and
 	// AccessScrollRight show what is above, below, left or right by about
 	// a page, scrolling the innermost container around the element that can

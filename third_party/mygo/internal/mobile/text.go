@@ -17,7 +17,11 @@ import (
 
 func textCall(m message, reply interface{ Decode(*wire.Reader) }) bool {
 	b := current.Load()
-	if b == nil || b.t == nil {
+	var t *transport
+	if b != nil {
+		t = b.t.Load()
+	}
+	if t == nil {
 		// No backend before App.Run, where an app's main registers its
 		// fonts: the host's glue, which start found, answers already.
 		h, ok := theHost.(hereCaller)
@@ -26,8 +30,8 @@ func textCall(m message, reply interface{ Decode(*wire.Reader) }) bool {
 		}
 		return ok
 	}
-	if !callHere(b, m, reply) {
-		b.t.call(m, reply)
+	if !callHere(t, m, reply) {
+		t.call(m, reply)
 	}
 	return true
 }
@@ -36,8 +40,8 @@ func textCall(m message, reply interface{ Decode(*wire.Reader) }) bool {
 type hereCaller interface{ callHere(msg []byte) []byte }
 
 // callHere calls the host on the caller's thread, where the host's glue can.
-func callHere(b *Backend, m message, reply interface{ Decode(*wire.Reader) }) bool {
-	h, ok := b.t.h.(hereCaller)
+func callHere(t *transport, m message, reply interface{ Decode(*wire.Reader) }) bool {
+	h, ok := t.h.(hereCaller)
 	if ok {
 		callHost(h, m, reply)
 	}
@@ -59,11 +63,15 @@ func callHost(h hereCaller, m message, reply interface{ Decode(*wire.Reader) }) 
 // AudioOpen opens the output.
 func AudioOpen(rate, aheadMS int) error {
 	b := current.Load()
-	if b == nil || b.t == nil {
+	if b == nil {
+		return errUnsupported
+	}
+	t := b.t.Load()
+	if t == nil {
 		return errUnsupported
 	}
 	var r wire.AudioOpenReply
-	if !callHere(b, &wire.AudioOpen{Rate: rate, Ahead: aheadMS}, &r) {
+	if !callHere(t, &wire.AudioOpen{Rate: rate, Ahead: aheadMS}, &r) {
 		return errUnsupported
 	}
 	return errorOf(r.Error)
@@ -72,11 +80,15 @@ func AudioOpen(rate, aheadMS int) error {
 // AudioWrite plays samples after those written.
 func AudioWrite(samples []byte) error {
 	b := current.Load()
-	if b == nil || b.t == nil {
+	if b == nil {
+		return errUnsupported
+	}
+	t := b.t.Load()
+	if t == nil {
 		return errUnsupported
 	}
 	var r wire.AudioWriteReply
-	if !callHere(b, &wire.AudioWrite{Samples: samples}, &r) {
+	if !callHere(t, &wire.AudioWrite{Samples: samples}, &r) {
 		return errUnsupported
 	}
 	return errorOf(r.Error)
@@ -84,8 +96,10 @@ func AudioWrite(samples []byte) error {
 
 // AudioClose closes the output.
 func AudioClose() {
-	if b := current.Load(); b != nil && b.t != nil {
-		callHere(b, &wire.AudioClose{}, nil)
+	if b := current.Load(); b != nil {
+		if t := b.t.Load(); t != nil {
+			callHere(t, &wire.AudioClose{}, nil)
+		}
 	}
 }
 

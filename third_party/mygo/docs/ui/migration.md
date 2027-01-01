@@ -1047,6 +1047,13 @@ without `OnLink`. The view opens http, https and mailto links in the
 browser, scrolls to `#anchor` links and ignores other links. Handle paths
 in `OnLink` since they no longer go through the surrounding `ui.Router`.
 
+`Options.LoadImage` and `FileImages` changed from
+`func(url string) (ui.ImageSource, error)` to
+`func(ctx context.Context, url string) (ui.ImageSource, error)`. The
+context is canceled when no mounted view still waits for the URL or
+`SetImage` replaces it, concurrent loads are bounded, and loaded images
+stay in a bounded cache (`ClearImages` empties it).
+
 `Resolve`, `LinkColor` and `CodeLink` are asked when a paragraph shows
 or changes, not on every frame. `Theme.CodeColors` is a
 `*markdown.CodeColors` (`markdown.DefaultCodeColors()`, GitHub's

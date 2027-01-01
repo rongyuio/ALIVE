@@ -81,7 +81,8 @@ func (s *surface) send(ev platform.SurfaceEvent) bool {
 		return false
 	}
 	switch ev.Kind {
-	case platform.PointerMove, platform.PointerDown, platform.PointerUp, platform.PointerScroll, platform.PointerZoom:
+	case platform.PointerMove, platform.PointerDown, platform.PointerUp, platform.PointerScroll, platform.PointerZoom,
+		platform.TouchDown, platform.TouchMove, platform.TouchUp, platform.TouchCancel:
 		ev.Mods = s.mods
 	}
 	return s.w.h.SurfaceEvent(ev)
@@ -439,9 +440,10 @@ func (s *surface) PlaceWebViews(views []platform.WebViewPlacement) {
 // splash until then, rather than showing a surface with nothing on it.
 func (s *surface) FirstFrame() { s.w.b.call(&wire.FirstFrame{ID: s.w.id}, nil) }
 
-// touch turns a finger, a pen or a mouse into pointer events: the first
-// finger is the pointer, a second pinches, and a tap soon after another
-// near it counts as a double tap.
+// touch sends each finger as a touch event (TouchDown, TouchMove, TouchUp,
+// TouchCancel) for views that follow individual fingers, and turns a finger,
+// a pen or a mouse into pointer events: the first finger is the pointer, a
+// second pinches, and a tap soon after another near it counts as a double tap.
 func (s *surface) touch(e *wire.TouchEvent) {
 	s.mods = platform.Modifiers(e.Mods)
 	if e.Kind != "touch" {
@@ -451,6 +453,7 @@ func (s *surface) touch(e *wire.TouchEvent) {
 	switch e.Phase {
 	case "down":
 		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
+		s.sendTouch(platform.TouchDown, e)
 		if len(s.fingers) == 4 && s.w.devTools {
 			// Four fingers open the inspector, as F12 does: a phone has no such
 			// key, and the system and games keep fewer fingers to themselves.
@@ -482,6 +485,7 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			return
 		}
 		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
+		s.sendTouch(platform.TouchMove, e)
 		if len(s.fingers) == 2 {
 			d := s.spread()
 			if s.pinchDist > 0 && d > 0 {
@@ -496,7 +500,14 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 		}
 	case "up", "cancel":
-		delete(s.fingers, e.Pointer)
+		if _, ok := s.fingers[e.Pointer]; ok {
+			delete(s.fingers, e.Pointer)
+			kind := platform.TouchUp
+			if e.Phase == "cancel" {
+				kind = platform.TouchCancel
+			}
+			s.sendTouch(kind, e)
+		}
 		if len(s.fingers) < 2 {
 			s.pinchDist = 0
 		} else if len(s.fingers) == 2 {
@@ -514,6 +525,18 @@ func (s *surface) touch(e *wire.TouchEvent) {
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
 		s.lastTapX, s.lastTapY, s.lastTapTime = e.X, e.Y, e.Time
 	}
+}
+
+func (s *surface) sendTouch(kind platform.SurfaceEventKind, e *wire.TouchEvent) {
+	s.send(platform.SurfaceEvent{
+		Kind:      kind,
+		ID:        uint64(e.Pointer),
+		X:         e.X,
+		Y:         e.Y,
+		Pressure:  e.Pressure,
+		TouchTime: e.Time,
+		Time:      e.Time * 1000,
+	})
 }
 
 // cancel ends the finger's press without a click: it lets go far outside
@@ -710,6 +733,26 @@ func (s *surface) accessTree() []byte {
 			}
 		}
 	}
+	const scrollActions = platform.ActionScrollUp | platform.ActionScrollDown | platform.ActionScrollLeft | platform.ActionScrollRight
+	collectionSize := make([]int, len(nodes))
+	for i := range nodes {
+		n := &nodes[i]
+		if n.Parent < 0 || n.Parent >= i || !accessCollectionRole(nodes[n.Parent].Role) {
+			continue
+		}
+		pos := n.PosInSet
+		if pos == 0 {
+			pos = n.RowIndex
+		}
+		if pos <= 0 {
+			continue
+		}
+		if n.SetSize > collectionSize[n.Parent] {
+			collectionSize[n.Parent] = n.SetSize
+		} else if collectionSize[n.Parent] < pos {
+			collectionSize[n.Parent] = pos
+		}
+	}
 	covered := make([]bool, len(nodes))
 	emitted := make([]int, len(nodes))
 	for i := range nodes {
@@ -726,11 +769,22 @@ func (s *surface) accessTree() []byte {
 		if n.Role.Ranged() && value == "" && n.Max > n.Min && n.Now >= n.Min {
 			value = strconv.Itoa(int(math.Round(100*(n.Now-n.Min)/(n.Max-n.Min)))) + "%"
 		}
+		posInSet, setSize := n.PosInSet, n.SetSize
+		if posInSet == 0 && n.RowIndex > 0 {
+			posInSet = n.RowIndex
+		}
+		if setSize == 0 && n.RowCount > 0 {
+			setSize = n.RowCount
+		}
+		if setSize == 0 && collectionSize[i] > 0 {
+			setSize = collectionSize[i]
+		}
 		named := n.Label != "" || value != "" || n.Description != ""
 		control := accessControlRole(n.Role)
+		container := n.Actions&scrollActions != 0 || accessCollectionRole(n.Role) && setSize > 0
 		interactive := control || n.States&platform.AccessFocusable != 0 ||
 			n.Actions&^platform.ActionScrollIntoView != 0 || value != ""
-		if !named && !control || inCovered && !interactive {
+		if !named && !control && !container || inCovered && !interactive {
 			covered[i] = inCovered
 			emitted[i] = parent
 			continue
@@ -759,8 +813,22 @@ func (s *surface) accessTree() []byte {
 		w.Int(int(n.Actions))
 		w.Int(n.Level)
 		w.Int(order)
+		w.Int(posInSet)
+		w.Int(setSize)
 	}
 	return w.Buf
+}
+
+// accessCollectionRole reports whether nodes of role r are collection
+// containers whose item count and hierarchy screen readers (TalkBack's
+// CollectionInfo) read around their items.
+func accessCollectionRole(r platform.AccessRole) bool {
+	switch r {
+	case platform.RoleList, platform.RoleTabList, platform.RoleTable,
+		platform.RoleTree, platform.RoleMenu, platform.RoleGrid, platform.RoleTreeGrid:
+		return true
+	}
+	return false
 }
 
 // accessControlRole reports whether nodes of role r are controls or status
@@ -799,6 +867,7 @@ func (s *surface) accessAction(node int, action string) bool {
 		"press": platform.AccessPress, "focus": platform.AccessFocus, "increment": platform.AccessIncrement,
 		"decrement": platform.AccessDecrement, "scrollIntoView": platform.AccessScrollIntoView,
 		"expand": platform.AccessExpand, "collapse": platform.AccessCollapse,
+		"longPress": platform.AccessLongPress,
 		"scrollUp": platform.AccessScrollUp, "scrollDown": platform.AccessScrollDown,
 		"scrollLeft": platform.AccessScrollLeft, "scrollRight": platform.AccessScrollRight,
 	}
@@ -809,7 +878,11 @@ func (s *surface) accessAction(node int, action string) bool {
 	did := s.send(platform.SurfaceEvent{Kind: platform.AccessAction, ID: uint64(node), Action: k})
 	// Scrolling alone says whether it did anything: the screen reader
 	// tells that an end is reached.
-	return did || k < platform.AccessScrollUp
+	switch k {
+	case platform.AccessScrollUp, platform.AccessScrollDown, platform.AccessScrollLeft, platform.AccessScrollRight:
+		return did
+	}
+	return true
 }
 
 // handleSurface handles the events of surfaces, and reports whether op

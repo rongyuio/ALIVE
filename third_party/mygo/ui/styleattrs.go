@@ -261,6 +261,14 @@ func (b *whenStyleBinding) RunEffect() {
 		return
 	}
 	e := b.el.c.e
+	if !b.wrote && !on {
+		n := e.n(nid)
+		if n.styled != appLayers || n.app == 0 || len(e.ext[nid].layers) > 2 ||
+			e.styles.hashed[n.app&styleSlotMask] != hashOwn {
+			b.last, b.wrote = false, true
+			return
+		}
+	}
 	var v uint32
 	if on {
 		v = e.styles.bundleID(b.w.Then)

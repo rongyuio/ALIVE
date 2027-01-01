@@ -707,6 +707,47 @@ func TestParserReviewMathBlockEnd(t *testing.T) {
 	}
 }
 
+// A closing math block line whose prefix partly consumes a tab must drop
+// the full closing delimiter rather than keeping its first byte.
+func TestParserReviewMathBlockPartiallyConsumedTab(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		src       string
+		wantLines string
+		wantEnd   int
+	}{
+		{"quote dollar", ">\t$$\n>\tx$$\n", "  x\n", len(">\t$$\n>\tx$$")},
+		{"quote bracket", ">\t\\[\n>\tx\\]\n", "  x\n", len(">\t\\[\n>\tx\\]")},
+		{"bullet list dollar", "- $$\n\tx$$\n", "  x\n", len("- $$\n\tx$$")},
+		{"ordered list dollar", "1. $$\n\tx$$\n", " x\n", len("1. $$\n\tx$$")},
+		{"bullet list bracket", "- \\[\n\tx\\]\n", "  x\n", len("- \\[\n\tx\\]")},
+		{"quote multiline", ">\t$$\n>\ta\n>\tx$$\n", "  a\n  x\n", len(">\t$$\n>\ta\n>\tx$$")},
+		{"quote empty close", ">\t$$\n>\t$$\n", "", len(">\t$$\n>\t$$")},
+		{"quote trailing space", ">\t$$\n>\tx$$  \n", "  x\n", len(">\t$$\n>\tx$$  ")},
+		{"quote delimiter in content", ">\t$$\n>\t$$ $$\n", "  $$ \n", len(">\t$$\n>\t$$ $$")},
+	} {
+		d := Parse(c.src)
+		checkInvariants(t, d, c.name)
+		m := -1
+		for i := 1; i < d.Len(); i++ {
+			if d.Block(i).Kind == MathBlock {
+				m = i
+				break
+			}
+		}
+		if m < 0 {
+			t.Fatalf("%s: no MathBlock found in:\n%s", c.name, zzDump(d))
+		}
+		b := d.Block(m)
+		if got := d.Lines(m); got != c.wantLines {
+			t.Errorf("%s: lines = %q, want %q", c.name, got, c.wantLines)
+		}
+		if b.End != c.wantEnd || b.Open {
+			t.Errorf("%s: End=%d Open=%v, want End=%d Open=false", c.name, b.End, b.Open, c.wantEnd)
+		}
+	}
+}
+
 func TestParserReviewRandomSetStates(t *testing.T) {
 	zzFuzzOnly(t)
 	r := rand.New(rand.NewPCG(31+zzSeed(), 32))

@@ -1098,3 +1098,129 @@ func TestStyleCompactionStaleIDs(t *testing.T) {
 		}
 	})
 }
+
+// TestMergeLayersSharesManyStaticAndWhenLayers checks that elements with
+// three or more shared layers (e.g. static bundles and style.When layers)
+// share one interned style slot instead of allocating a dedicated hashOwn
+// slot per element (#5094).
+func TestMergeLayersSharesManyStaticAndWhenLayers(t *testing.T) {
+	a := NewSignal(true)
+	b := NewSignal(true)
+	base := style.Of(style.Padding(8), style.Radius(6))
+	active := style.Of(style.Background(style.RGB(30, 40, 50)))
+	picked := style.Of(style.BorderWidth(1), style.BorderColor(style.RGB(200, 200, 200)))
+	tt := NewTester(func() {
+		Column().Children(func() {
+			for range 200 {
+				Box().Style(
+					base,
+					style.When(a, active),
+					style.When(b, picked),
+				)
+			}
+		})
+	}, 400, 600)
+	tt.Frame()
+	if n := len(tt.e.styles.list); n > 30 {
+		t.Fatalf("200 identical elements with 3 shared layers allocated %d style slots, want <= 30", n)
+	}
+	// Toggling a When layer off and on must keep styles shared and accurate.
+	a.Set(false)
+	tt.Frame()
+	if n := len(tt.e.styles.list); n > 35 {
+		t.Fatalf("after toggling When off, style table grew to %d slots, want <= 35", n)
+	}
+	a.Set(true)
+	tt.Frame()
+	if n := len(tt.e.styles.list); n > 35 {
+		t.Fatalf("after toggling When back on, style table grew to %d slots, want <= 35", n)
+	}
+}
+
+// TestStyleRestShrinksOversizedCapWithoutLargeFreeFraction checks that
+// restStyles shrinks oversized backing slices even when a previous partial
+// cut or moderate drop leaves fewer than half of len(list) free while
+// live < cap(list)/2.
+func TestStyleRestShrinksOversizedCapWithoutLargeFreeFraction(t *testing.T) {
+	nLive := NewSignal(2000)
+	tt := NewTester(func() {
+		Dynamic(func() {
+			k := nLive.Get()
+			Column().Children(func() {
+				for i := range k {
+					Box().Style(style.Width(float32(i)+0.5), style.Height(1))
+				}
+			})
+		})
+	}, 400, 400)
+	tt.Frame()
+	nLive.Set(6000)
+	tt.Frame()
+	peakCap := cap(tt.e.styles.list)
+	nLive.Set(2000)
+	tt.Frame()
+	tt.e.restStyles()
+	if got := cap(tt.e.styles.list); got > 2*len(tt.e.styles.list) {
+		t.Fatalf("after dropping 6000 -> 2000 live styles, cap=%d len=%d (peakCap=%d), want cap <= %d", got, len(tt.e.styles.list), peakCap, 2*len(tt.e.styles.list))
+	}
+	// Drop slightly further (1200 live, < cap/2 if cap was still peakCap).
+	nLive.Set(1200)
+	tt.Frame()
+	tt.e.restStyles()
+	if got := cap(tt.e.styles.list); got > 2*len(tt.e.styles.list) {
+		t.Fatalf("after dropping 2000 -> 1200 live styles, cap=%d len=%d, want cap <= %d", got, len(tt.e.styles.list), 2*len(tt.e.styles.list))
+	}
+}
+
+// TestBindWhenInitialFalseWithDynamicAndEval checks that an initially-false
+// style.When does not break updates to a preceding Dynamic (hashOwn) layer
+// or a preceding reactive property layer, and toggles on and off accurately.
+func TestBindWhenInitialFalseWithDynamicAndEval(t *testing.T) {
+	w := NewSignal(float32(40))
+	on := NewSignal(false)
+	var dynBox, evalBox Element
+	tt := NewTester(func() {
+		Column().Children(func() {
+			dynBox = Box().Style(
+				style.Dynamic(func() style.Attr { return style.Of(style.Width(w.Get()), style.Height(10)) }),
+				style.When(on, style.Opacity(0.5)),
+			)
+			evalBox = Box().Style(
+				style.Height(12),
+				style.Width(func() float32 { return w.Get() }),
+				style.When(on, style.Opacity(0.25)),
+			)
+		})
+	}, 300, 300)
+	tt.Frame()
+	if got := tt.e.style(dynBox.id).Width; got != style.Px(40) {
+		t.Fatalf("dynBox initial width = %v, want 40", got)
+	}
+	if got := tt.e.style(evalBox.id).Width; got != style.Px(40) {
+		t.Fatalf("evalBox initial width = %v, want 40", got)
+	}
+	w.Set(80)
+	tt.Frame()
+	if got := tt.e.style(dynBox.id).Width; got != style.Px(80) {
+		t.Fatalf("dynBox updated width = %v, want 80", got)
+	}
+	if got := tt.e.style(evalBox.id).Width; got != style.Px(80) {
+		t.Fatalf("evalBox updated width = %v, want 80", got)
+	}
+	on.Set(true)
+	tt.Frame()
+	if got := tt.e.style(dynBox.id).Opacity; got != style.Frac(0.5) {
+		t.Fatalf("dynBox opacity when on = %v, want 0.5", got)
+	}
+	if got := tt.e.style(evalBox.id).Opacity; got != style.Frac(0.25) {
+		t.Fatalf("evalBox opacity when on = %v, want 0.25", got)
+	}
+	on.Set(false)
+	tt.Frame()
+	if got := tt.e.style(dynBox.id).Opacity; got != (style.Fraction{}) {
+		t.Fatalf("dynBox opacity when off = %v, want unset", got)
+	}
+	if got := tt.e.style(evalBox.id).Opacity; got != (style.Fraction{}) {
+		t.Fatalf("evalBox opacity when off = %v, want unset", got)
+	}
+}

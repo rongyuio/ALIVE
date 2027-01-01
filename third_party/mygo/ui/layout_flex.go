@@ -19,8 +19,56 @@ import (
 // known, where percentages do not apply), no smaller than the padding and
 // border, as in CSS.
 func clampW(s *cstyle, w, cb float32) float32 {
+	if s.naturalRatio {
+		w = s.ratioClampW(w, cb)
+	}
 	l, _, r, _ := s.edges()
 	return max(clampSize(w, s.MinWidth, s.MaxWidth, cb), l+r)
+}
+
+// ratioClampW bounds w, an automatic width, by s's MinHeight and
+// MaxHeight through its AspectRatio (ratioWidthBounds): where the width
+// is the room a column stretches the element across, or an Image's
+// picture's (naturalRatio). In a row, an element is as wide as its
+// content and its ratio gives its height, as before 1.0.
+func (s *cstyle) ratioClampW(w, cb float32) float32 {
+	if s.AspectRatio <= 0 || s.MinHeight == 0 && s.MaxHeight == 0 {
+		return w
+	}
+	lo, hi := s.ratioWidthBounds(cb)
+	return max(min(w, hi), lo)
+}
+
+// ratioWidthBounds returns the least and the most width that s's
+// MinHeight and MaxHeight, in DIPs, make through its AspectRatio, as
+// CSS's min and max sizes transferred through an aspect ratio
+// (css-sizing-4 §4.4): only of a width that is not definite, an
+// automatic one (or an Image's picture's, naturalRatio), the least
+// capped by a MaxWidth in DIPs, the most floored by a MinWidth and the
+// least. 0 and inf for none.
+func (s *cstyle) ratioWidthBounds(cb float32) (lo, hi float32) {
+	lo, hi = 0, inf
+	ar := s.AspectRatio
+	if ar <= 0 || s.MinHeight == 0 && s.MaxHeight == 0 {
+		return lo, hi
+	}
+	if _, ok := s.Width.Resolve(cb); ok && !s.naturalRatio {
+		return lo, hi
+	}
+	if v, ok := s.MinHeight.Resolve(inf); ok {
+		lo = v * ar
+		if mx, ok := s.MaxWidth.Resolve(cb); ok {
+			lo = min(lo, mx)
+		}
+	}
+	if v, ok := s.MaxHeight.Resolve(inf); ok {
+		hi = v * ar
+		if mn, ok := s.MinWidth.Resolve(cb); ok {
+			hi = max(hi, mn)
+		}
+		hi = max(hi, lo)
+	}
+	return lo, hi
 }
 
 func clampH(s *cstyle, h, cb float32) float32 {
@@ -123,6 +171,9 @@ func hasPercent(l style.Length) bool {
 func (e *engine) clampWFor(id nodeID, s *cstyle, w, cb float32) float32 {
 	if !s.MinWidth.IsIntrinsic() && !s.MaxWidth.IsIntrinsic() {
 		return clampW(s, w, cb)
+	}
+	if s.naturalRatio {
+		w = s.ratioClampW(w, cb)
 	}
 	if m, ok := e.resolveWidthBound(id, s.MaxWidth, cb); ok && w > m {
 		w = m
@@ -1117,7 +1168,7 @@ func (e *engine) flex(id nodeID, s *cstyle, cw, ch float32, commit, sx, sy bool,
 			case ok:
 				k.cross = e.clampWFor(c, cs, v, cw)
 			case k.has(kidStretch) && cw < inf && !sWrap:
-				k.cross = e.clampWFor(c, cs, cw-marginCr, cw)
+				k.cross = e.clampWFor(c, cs, cs.ratioClampW(cw-marginCr, cw), cw)
 			default:
 				k.cross = e.fitWidthIn(c, cw-marginCr, cw, ch)
 			}
@@ -1160,13 +1211,20 @@ func (e *engine) flex(id nodeID, s *cstyle, cw, ch float32, commit, sx, sy bool,
 			if v, ok := e.resolveWidthBound(c, cs.MaxWidth, boundBase(cs.MaxWidth, cw, visW, sx)); ok {
 				k.maxMain = v
 			}
+			if cs.naturalRatio {
+				// And by its heights' bounds through the ratio.
+				lo, hi := cs.ratioWidthBounds(cw)
+				k.maxMain = min(k.maxMain, hi)
+				k.minMain = lo
+			}
 			if v, ok := e.resolveWidthBound(c, cs.MinWidth, boundBase(cs.MinWidth, cw, visW, sx)); ok {
-				k.minMain = v
+				k.minMain = max(k.minMain, v)
 			} else if !e.clipsContent(c, cs, true) {
-				k.minMain = min(e.intrinsic(c, false), k.maxMain)
+				m := min(e.intrinsic(c, false), k.maxMain)
 				if owns {
-					k.minMain = min(k.minMain, own)
+					m = min(m, own)
 				}
+				k.minMain = max(k.minMain, m)
 			}
 		} else {
 			if v, ok := e.resolveHeightBound(c, cs, cs.MaxHeight, k.cross, boundBase(cs.MaxHeight, ch, visH, sy)); ok {
@@ -1416,7 +1474,7 @@ func (e *engine) flex(id nodeID, s *cstyle, cw, ch float32, commit, sx, sy bool,
 			if row {
 				k.cross = clampH(cs, ln.cross-k.xs-k.xe, ch)
 			} else {
-				k.cross = clampW(cs, ln.cross-k.xs-k.xe, cw)
+				k.cross = clampW(cs, cs.ratioClampW(ln.cross-k.xs-k.xe, cw), cw)
 			}
 		}
 	}
@@ -2048,7 +2106,7 @@ func (e *engine) layoutStack(id nodeID, s *cstyle, cw, ch float32, commit, sx, s
 		if v, ok := cs.Width.Resolve(cw); ok {
 			w, hasW = e.clampWFor(c, cs, v, cw), true
 		} else if !cs.Width.IsIntrinsic() && jx == style.Stretch && cw < inf && !autoX && !isIcon {
-			w, hasW = e.clampWFor(c, cs, cw-ml-mr, cw), true
+			w, hasW = e.clampWFor(c, cs, cs.ratioClampW(cw-ml-mr, cw), cw), true
 		}
 		hasH := false
 		if v, ok := cs.Height.Resolve(ch); ok {

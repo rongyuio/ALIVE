@@ -179,6 +179,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         Go.send(Event.surfaceChanged(id: id, handle: Int(bitPattern: Unmanaged.passUnretained(drawHost).toOpaque()),
                                      width: Double(bounds.width), height: Double(bounds.height),
                                      scale: Double(w.screen.scale), refresh: hz))
+        if editing && !isFirstResponder { becomeFirstResponder() }
     }
 
     override func close() {
@@ -955,6 +956,8 @@ final class AccessElement: UIAccessibilityElement {
                 e.actions = r.int()
                 let level = r.int()
                 e.order = r.int()
+                _ = r.int() // posInSet
+                _ = r.int() // setSize
                 e.accessibilityLabel = label
                 e.accessibilityValue = value.isEmpty ? nil : value
                 e.accessibilityHint = hint.isEmpty ? nil : hint
@@ -989,9 +992,12 @@ final class AccessElement: UIAccessibilityElement {
                     }
                 }
                 e.accessibilityTraits = traits
-                // Groups without a name of their own hold others, which
-                // VoiceOver reads instead.
-                if role == Role.group.rawValue && label.isEmpty && value.isEmpty { continue }
+                // Unnamed structural containers (groups, lists, scroll views,
+                // tables, trees, menus) hold others, which VoiceOver reads
+                // instead as flat stops.
+                let isContainer = role == 0 || role == 11 || role == 12 || role == 17 || role == 21 ||
+                    role == 25 || role == 38 || role == 39 || role == 53 || role == 54
+                if isContainer && label.isEmpty && value.isEmpty && hint.isEmpty { continue }
                 out.append(e)
             }
         }

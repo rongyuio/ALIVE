@@ -246,7 +246,8 @@ type tray struct {
 	// panels hide, as KDE's and GNOME's AppIndicator extension do.
 	hidden bool
 	// token is the XDG activation token a panel gives before activating
-	// the icon (ProvideXdgActivationToken), for the window a click shows.
+	// the icon or clicking a menu item (ProvideXdgActivationToken), for
+	// the window the click shows or focuses.
 	token string
 	menu  dbusMenu
 }
@@ -448,8 +449,10 @@ func trayCall(id int, iface, method string, params, inv ptr) {
 	case "ContextMenu":
 		// Panels ask for it where the icon has no menu they can show.
 		gDBusMethodInvocationReturnValue(inv, 0)
+		token := t.token
+		t.token = ""
 		if t.h != nil {
-			t.h.RightClicked()
+			withActivationToken(token, t.h.RightClicked)
 		}
 	case "ProvideXdgActivationToken":
 		v := gVariantGetChildValue(params, 0)

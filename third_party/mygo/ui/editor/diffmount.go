@@ -244,7 +244,11 @@ func (p *diffPlacer) Place(w, h float32) {
 	gap := d.split.gapW()
 	d.placingSizes = [2][2]float32{{ws[0], h}, {ws[1], h}}
 	d.placingBoth = true
-	defer func() { d.placingBoth = false }()
+	d.placingDone = false
+	defer func() {
+		d.placingBoth = false
+		d.placingDone = false
+	}()
 	d.sideEls[0].Place(0, 0, ws[0], h)
 	// The line in the middle of the gap, over the bridge of connectors.
 	d.bridge.Place(ws[0], 0, gap, h)
@@ -264,6 +268,9 @@ func (p *diffPlacer) Place(w, h float32) {
 // at w×h: the other side at its size, the blocks and gaps of both
 // (prepare), and the scroll the sides share.
 func (d *DiffState) placing(ed *editor, w, h float32) {
+	if d.placingBoth && d.placingDone && ed.reveal == revealNone {
+		return
+	}
 	scale := ed.scaleOr1()
 	beforeVer, beforeComparing := d.model.version, d.model.comparing()
 	d.ensure()
@@ -296,12 +303,15 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		}
 		return e.r.W, e.r.H
 	}
+	otherLaidOut := false
 	for i := range d.eds {
 		if e := &d.eds[i]; e != ed && e.c != nil && e.r.W > 0 {
 			ew, eh := size(i, e)
 			if ew > 0 {
+				e.followOptions()
 				e.sync()
 				e.layout(ew, eh, scale)
+				otherLaidOut = true
 			}
 		}
 	}
@@ -342,6 +352,9 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 				e.update()
 			}
 		}
+	}
+	if d.placingBoth && otherLaidOut {
+		d.placingDone = true
 	}
 }
 
@@ -412,6 +425,20 @@ const diffMinColumns = 12
 func (d *DiffState) mountDivider() ui.Element {
 	tx := l10n.In(d.c.Locale())
 	const step = 10
+	setWidth := func(target float32) {
+		room := max(d.split.width-d.split.gapW(), 0)
+		minSide := d.sideMin()
+		if room < 2*minSide {
+			return
+		}
+		ws := d.split.widths(d.split.width)
+		v := max(minSide, min(target, room-minSide))
+		if v != ws[0] {
+			d.SplitPercent = v * 100 / room
+			d.split.grow = [2]float32{v, room - v}
+			d.root.Relayout()
+		}
+	}
 	move := func(dx float32) {
 		room := max(d.split.width-d.split.gapW(), 0)
 		minSide := d.sideMin()
@@ -419,11 +446,7 @@ func (d *DiffState) mountDivider() ui.Element {
 			return
 		}
 		ws := d.split.widths(d.split.width)
-		v := max(minSide, min(ws[0]+dx, room-minSide))
-		if v != ws[0] {
-			d.SplitPercent = v * 100 / room
-			d.root.Relayout()
-		}
+		setWidth(ws[0] + dx)
 	}
 	held := ui.NewSignal(false)
 	bridged := ui.NewSignal(d.unaligned())
@@ -456,14 +479,16 @@ func (d *DiffState) mountDivider() ui.Element {
 	d.held = held
 	d.bridgeOn = bridged
 	d.move = move
+	d.setSplitWidth = setWidth
 	return div
 }
 
 // mountGrip makes the handle the pointer drags the line between the sides
 // by, a few DIPs over either side, above what is over them.
 func (d *DiffState) mountGrip() ui.Element {
-	var grab float32
-	held, move, bridged := d.held, d.move, d.bridgeOn
+	var dragStartX, dragStartWidth float32
+	var dragged bool
+	held, setWidth, bridged := d.held, d.setSplitWidth, d.bridgeOn
 	div := d.divider
 	hovered := ui.NewSignal(false)
 	grip := ui.Box().Style(style.Cursor(style.CursorResizeEW)).OnHover(hovered.Set)
@@ -486,13 +511,19 @@ func (d *DiffState) mountGrip() ui.Element {
 	return grip.DragAxis(style.Horizontal).OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
-			grab = ev.Window.X
+			dragStartX = ev.Window.X
+			dragStartWidth = d.split.widths(d.split.width)[0]
+			dragged = false
 			held.Set(true)
 			div.Focus()
 		case ui.PointerMove, ui.PointerRelease:
-			if dx := ev.Window.X - grab; dx != 0 {
-				grab = ev.Window.X
-				move(dx)
+			if held.Peek() {
+				if dx := ev.Window.X - dragStartX; dx != 0 || dragged {
+					dragged = true
+					if setWidth != nil {
+						setWidth(dragStartWidth + dx)
+					}
+				}
 			}
 			if ev.Kind == ui.PointerRelease {
 				held.Set(false)

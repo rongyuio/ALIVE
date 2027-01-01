@@ -10,6 +10,8 @@ ui.Link("Privacy policy", "https://example.com/privacy")
 
 标签可以是字符串，也可以是给出字符串的信号、记忆值（memo）或函数，链接会跟随它。
 
+路由器之外不带 URL 协议的字符串以及 `javascript:` 等脚本协议会被忽略。当 URL 来自消息、接口响应等不可信内容时，先用 `ui.SafeToOpen(url)` 检查，只打开 `http:`、`https:` 和 `mailto:` 地址。
+
 ## 路由器中的路径
 
 在[路由器](navigation.md)的页面中，不带协议的路径，如 `/notes/42` 或 `edit`，会让该路由器相对当前页面导航：
