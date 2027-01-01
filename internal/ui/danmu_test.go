@@ -95,6 +95,88 @@ func TestDanmuEntersFlightRegardlessOfVideoState(t *testing.T) {
 	}
 }
 
+// TestDanmuFlightStaysSmoothWhenChatFloods 钉住「弹幕量大时画面一阵一阵」这条。
+//
+// 飞行上限 40 条、寿命 10s，长期能过的只有 4 条/秒。只看「在飞数到没到
+// 40」的闸门会让入场成团：一瞬间灌满 40 条，之后整整 10s 一条都进不来，
+// 直到最早那批一起到期才又放开、又一瞬间灌满。屏幕上一队 40 条挤着扫过去，
+// 然后空等十秒——用户看到的就是阵发。这里按 100 条/秒灌 30 秒，断言稳态
+// 后每秒入场数贴着 4，而不是 40 与 0 交替。
+func TestDanmuFlightStaysSmoothWhenChatFloods(t *testing.T) {
+	const (
+		perSec  = 100
+		seconds = 30
+	)
+	base := time.Unix(1000, 0)
+	now := base
+	a := newApp()
+	a.clock = func() time.Time { return now }
+	a.focus = &roomSession{
+		key:  "bilibili|1",
+		room: Streamer{Platform: "bilibili", RoomID: "1"},
+	}
+
+	// 每 10ms 来一条（100 条/秒），每 3 条（约 33ms）清一次已经飞完的，
+	// 和真实的 33ms ticker 同拍。
+	var admitted [seconds]int
+	for i := range seconds * perSec {
+		now = base.Add(time.Duration(i) * time.Second / perSec)
+		before := len(a.Danmu)
+		a.applyDanmu(a.media.danmuSeq, live.Danmu{Content: "冲"})
+		if len(a.Danmu) > before {
+			admitted[i/perSec]++
+		}
+		if i%3 == 2 {
+			a.tickDanmu()
+		}
+	}
+	for s := 15; s < seconds; s++ {
+		if admitted[s] < 3 || admitted[s] > 5 {
+			t.Fatalf("第 %d 秒进了 %d 条，稳态应是每秒约 4 条（40 条 / 10s）而不是成团；每秒入场数=%v",
+				s, admitted[s], admitted)
+		}
+	}
+	live := 0
+	for _, d := range a.Danmu {
+		if !d.Born.After(now) {
+			live++
+		}
+	}
+	if live < 28 || live > danmuFlyMax {
+		t.Fatalf("稳态在飞 %d 条，应当贴着上限 %d", live, danmuFlyMax)
+	}
+}
+
+// TestDanmuSparseChatNeverDropped 钉住「没超量时一条都不许丢」。
+//
+// 入场摊平只该在大流量时削峰，不该给普通房间的聊天上闸：1 条/秒一直
+// 低于上限撑得住的速度，每一条都得进飞屏层。
+func TestDanmuSparseChatNeverDropped(t *testing.T) {
+	base := time.Unix(1000, 0)
+	now := base
+	a := newApp()
+	a.clock = func() time.Time { return now }
+	a.focus = &roomSession{
+		key:  "bilibili|1",
+		room: Streamer{Platform: "bilibili", RoomID: "1"},
+	}
+	var admitted int
+	var total int
+	for s := range 20 {
+		now = base.Add(time.Duration(s) * time.Second)
+		before := len(a.Danmu)
+		a.applyDanmu(a.media.danmuSeq, live.Danmu{Content: "聊"})
+		if len(a.Danmu) > before {
+			admitted++
+		}
+		total++
+		a.tickDanmu()
+	}
+	if admitted != total {
+		t.Fatalf("每秒 1 条也被丢了 %d 条（进了 %d / 共 %d）", total-admitted, admitted, total)
+	}
+}
+
 // TestDanmuImageSpansTracks 钉住「图片弹幕和文字弹幕不重叠」这条。
 //
 // 缺陷的成因是几何的：轨道高度曾经是常量 30px（按默认字号 20 算死），而纯图

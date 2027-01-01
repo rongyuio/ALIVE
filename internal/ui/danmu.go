@@ -25,6 +25,10 @@ const (
 	// 本来就是两个数：Overlay 只处理当帧，面板吃的是 messages
 	//（MAX_MESSAGES = 300，渲染最后 200 条）。
 	danmuFlyMax = 40
+	// danmuFlyLag 是入场最多能压多久。入场按 danmuFlyMax / Dur 的间隔发车
+	// 才不成团（见 danmuAdmit）；压过这个时长的宁可丢，不能让一条弹幕
+	// 压好几秒才露脸。
+	danmuFlyLag = 2 * time.Second
 	danmuLogMax = 300
 	danmuTick   = 33 * time.Millisecond
 )
@@ -193,6 +197,9 @@ type danmuState struct {
 	startMu sync.Mutex
 	// seq 是 danmuLine.Seq 的发号器，只在主线程里读写。
 	seq uint64
+	// nextAt 是下一条弹幕最早能入场的时刻（发车间隔见 danmuAdmit），
+	// 只在主线程读写。
+	nextAt time.Time
 }
 
 // ensureDanmuLoop 保证弹幕推动器在跑。
@@ -451,6 +458,52 @@ func danmuWidthEstimate(d danmuLine, font float32) float32 {
 	return w * 1.15
 }
 
+// danmuAdmit 给这条弹幕定入场时刻；定不了（返回 false）就丢掉。
+//
+// 只看「在飞数到没到 danmuFlyMax」会让入场成团：40 条一拥而上把名额占满，
+// 之后直到最早那一批一起到期（10s）才再放开，放开瞬间又被灌满。屏幕上
+// 就是一队挤着扫过去、再空等十来秒——用户看到的是「一阵一阵」。
+//
+// 所以入场按 danmuFlyMax / Dur 发车（默认每 250ms 一条），早来的先上：
+// 间隔本身就保证同时飞的不超过上限（Dur / 间隔 = danmuFlyMax）；没超量
+// 时上一条早走完了，nextAt 落在过去，还是随到随上、不拖一条。超量时晚到
+// 的排在后面，最多压 danmuFlyLag，再晚就丢——压太久就不是直播了。
+func (a *App) danmuAdmit(now time.Time) (time.Time, bool) {
+	dur := a.getDanmuDur()
+	if dur <= 0 {
+		dur = danmuDuration
+	}
+	gap := dur / danmuFlyMax
+	if gap <= 0 {
+		gap = time.Millisecond
+	}
+	// 在飞数只数已经入场的：排队等车的 Born 在未来，还没上屏。改短时长
+	// 时新旧两套间隔会叠一会儿，这道闸挡住那一下的溢出。
+	live := 0
+	for _, d := range a.Danmu {
+		if !d.Born.After(now) {
+			live++
+		}
+	}
+	if live >= danmuFlyMax {
+		return time.Time{}, false
+	}
+	at := now
+	if a.danmu.nextAt.After(at) {
+		at = a.danmu.nextAt
+	}
+	if at.Sub(now) > danmuFlyLag {
+		return time.Time{}, false
+	}
+	a.danmu.nextAt = at.Add(gap)
+	return at, true
+}
+
+// resetDanmuAdmit 把入场发车表清回初始：换房、关弹幕都算新的一段。
+func (a *App) resetDanmuAdmit() {
+	a.danmu.nextAt = time.Time{}
+}
+
 // tickDanmu 在主线程清掉已经走完的弹幕。
 func (a *App) tickDanmu() {
 	now := a.danmuTime()
@@ -498,6 +551,7 @@ func (a *App) danmuLayer() {
 
 // dropDanmuFlight 把飞屏上这一批丢掉，并让绘制层重画一次（画成空的）。
 func (a *App) dropDanmuFlight() {
+	a.resetDanmuAdmit()
 	if a.Danmu == nil && a.danmuLanes == nil {
 		return
 	}

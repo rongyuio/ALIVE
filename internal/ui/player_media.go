@@ -1853,6 +1853,7 @@ func (a *App) resetDanmuHistory() {
 	a.panelSeen = 0
 	a.panelPending = 0
 	a.danmuLanes = nil
+	a.resetDanmuAdmit()
 }
 
 func (m *playerMedia) closeDanmaku() {
@@ -2022,8 +2023,6 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 		// 三支齐全时面板按平台色画卡；缺了按金额档位取色（ui.superChatTiers）。
 		BackgroundPrice:  d.BackgroundPrice,
 		BackgroundBottom: d.BackgroundBottom,
-		Born:             a.danmuTime(),
-		Dur:              a.getDanmuDur(),
 	}
 
 	// 历史：收到就留，和飞行无关。走 appendDanmuLog 而不是直接 append：
@@ -2037,13 +2036,20 @@ func (a *App) applyDanmu(seq int, d live.Danmu) {
 	if !a.getDanmuOn() || kind != danmuChat {
 		return
 	}
-	if len(a.Danmu) >= danmuFlyMax {
+	// 入场时刻由发车间隔定（见 danmuAdmit）：超量时它排在未来几秒里，
+	// Born 不是 now。轨道也按这个时刻排，不然排进去的时间和它实际入场
+	// 的时间对不上，追尾判据会算错。
+	now := a.danmuTime()
+	born, ok := a.danmuAdmit(now)
+	if !ok {
 		return
 	}
+	line.Born = born
+	line.Dur = a.getDanmuDur()
 	// 轨道在真正上屏时才分配：日志不需要，而且分配要看当前窗口的轨道数。
 	// span 是这条要占几条轨道——纯图弹幕比一行字高得多，按一条分就会压到
 	// 上下相邻轨道上，那就是「图片弹幕和文字弹幕重叠」。
-	line.Track = a.takeDanmuTrack(a.danmuTime(),
+	line.Track = a.takeDanmuTrack(born,
 		danmuWidthEstimate(line, a.getDanmuFont()), danmuLaneSpan(line, a.getDanmuFont()))
 	// 正文的 span 在这里切一次：飞屏层每秒重建三十次，进去只读。
 	if !line.imageOnly() {
