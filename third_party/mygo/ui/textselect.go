@@ -550,20 +550,32 @@ func (s *edgeScroll) drag(e *engine, from func() nodeID, scope nodeID, at Point,
 			outer = true // from scope up, the first scroll container alone
 		}
 		sx, sy := e.style(id).scrolls()
+		x := e.ext[id]
+		isVirt := x != nil && x.scroll.virt != nil
+		if isVirt {
+			if _, ok := x.scroll.virt.(wheeler); !ok && (x.scroll.onScroll == nil || x.scroll.appScroll) {
+				continue
+			}
+			if sb, ok := x.scroll.virt.(sideBar); ok {
+				if _, content, view := sb.barX(); content > view {
+					sx = true
+				}
+			}
+		}
 		if !sx && !sy {
 			continue
 		}
 		b, p := e.absRect(id), e.unpose(id, at)
 		if sx && !took[0] {
-			if dx := dragScrollSpeed(p.X-b.X, b.W); dx != 0 && e.edgeStep(id, dx, 0) {
+			if dx := dragScrollSpeed(p.X-b.X, b.W); dx != 0 && selectEdgeStep(e, id, dx, 0) {
 				took[0] = true
-				virt = virt || e.x(id).scroll.virt != nil
+				virt = virt || isVirt
 			}
 		}
 		if sy && !took[1] {
-			if dy := dragScrollSpeed(p.Y-b.Y, b.H); dy != 0 && e.edgeStep(id, 0, dy) {
+			if dy := dragScrollSpeed(p.Y-b.Y, b.H); dy != 0 && selectEdgeStep(e, id, 0, dy) {
 				took[1] = true
-				virt = virt || e.x(id).scroll.virt != nil
+				virt = virt || isVirt
 			}
 		}
 		if outer || took[0] && took[1] {
@@ -595,6 +607,32 @@ func (s *edgeScroll) drag(e *engine, from func() nodeID, scope nodeID, at Point,
 			s.drag(e, from, scope, s.at, on, follow)
 		}
 	})
+}
+
+// selectEdgeStep scrolls container id along one drag-selection axis. Virtual
+// lists move directly through wheeler.wheelBy so Shift-modified drags keep
+// their pointer axis and app OnScroll wheel callbacks are not invoked.
+func selectEdgeStep(e *engine, id nodeID, dx, dy float32) bool {
+	x := e.x(id)
+	if x.scroll.virt == nil {
+		return e.edgeStep(id, dx, dy)
+	}
+	if w, ok := x.scroll.virt.(wheeler); ok {
+		moved := false
+		e.handle(func() {
+			e.stopScroll(id)
+			e.stopWheel(id)
+			moved = w.wheelBy(dx, dy)
+		})
+		return moved
+	}
+	if x.scroll.onScroll == nil || x.scroll.appScroll {
+		return false
+	}
+	moved := false
+	fn := x.scroll.onScroll
+	e.handle(func() { moved = fn(dx, dy) })
+	return moved
 }
 
 // pointerOver shows the text cursor over the texts of the container.

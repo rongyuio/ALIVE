@@ -201,10 +201,11 @@ func TestTreeRowsSelectableLeaves(t *testing.T) {
 	}
 }
 
-// Buttons are as large as their label and padding, as before 1.0: a
-// button has a border of 1 around padding of 6 and 14, a primary button
-// none, and a button in a toolbar neither a face nor a border, padded 6
-// and 10, under what the app styled.
+// Buttons are as large as their label and padding: a button and a
+// primary button both have 1 DIP border room around padding of 6 and 14
+// (the primary button's border clear) so they match side by side, and a
+// button in a toolbar has neither a face nor a border, padded 6 and 10,
+// under what the app styled.
 func TestButtonSizes(t *testing.T) {
 	tt := NewTester(func() {
 		Column().Style(style.Align(style.Start)).Children(func() {
@@ -221,7 +222,7 @@ func TestButtonSizes(t *testing.T) {
 		padX, padY  float32
 	}{
 		{"plain", "Plain", 15, 7},
-		{"prime", "Prime", 14, 6},
+		{"prime", "Prime", 15, 7},
 		{"flat", "Flat", 10, 6},
 		{"styled", "Styled", 10, 6},
 	} {

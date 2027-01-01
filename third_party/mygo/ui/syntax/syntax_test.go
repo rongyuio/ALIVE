@@ -55,6 +55,12 @@ func TestTokenizers(t *testing.T) {
 			"kw(const)var(s)op(=)str(`a)esc(${)var(b)op(+)str(`c)esc(${)var(d)esc(})str(`)esc(})str(e`)"},
 		{"js", []string{"x = /a[/]b/g.test(y)"},
 			"var(x)op(=)re(/a[/]b/g)punct(.)fn(test)punct(()var(y)punct())"},
+		{"js", []string{"return (this / a) + (this / b);"},
+			"kw(return)punct(()kw(this)op(/)var(a)punct())op(+)punct(()kw(this)op(/)var(b)punct();)"},
+		{"ts", []string{"return (this / a) + (this / b);"},
+			"kw(return)punct(()kw(this)op(/)var(a)punct())op(+)punct(()kw(this)op(/)var(b)punct();)"},
+		{"js", []string{"return (super / a) + (null / b) + (true / c) + (false / d);"},
+			"kw(return)punct(()kw(super)op(/)var(a)punct())op(+)punct(()const(null)op(/)var(b)punct())op(+)punct(()const(true)op(/)var(c)punct())op(+)punct(()const(false)op(/)var(d)punct();)"},
 		{"python", []string{`@app.route("/")`, `def f(x): return f"{x!r}" + r'\d'  # c`},
 			`meta(@app.route)punct(()str("/")punct()) / kw(def)fn(f)punct(()var(x)punct())op(:)kw(return)str(f")esc({)var(x)op(!)var(r)esc(})str(")op(+)str(r'\d')comment(# c)`},
 		// Each of Python's f-strings, the single-quoted ones last of all.
@@ -70,6 +76,10 @@ func TestTokenizers(t *testing.T) {
 			"meta(#include)op(<)var(stdio)punct(.)prop(h)op(>) / type(int)var(x)op(=)num(0x1fu)punct(;)"},
 		{"css", []string{".a:hover, #b { color: red; margin: -4px; }"},
 			"type(.a)kw(:hover)punct(,)type(#b)punct({)prop(color)punct(:)const(red)punct(;)prop(margin)punct(:)num(-4px)punct(;)punct(})"},
+		{"css", []string{".a { color: red } .b { margin: 0 }"},
+			"type(.a)punct({)prop(color)punct(:)const(red)punct(})type(.b)punct({)prop(margin)punct(:)num(0)punct(})"},
+		{"scss", []string{".a { &:hover { color: red } span:focus { margin: 0 } }"},
+			"type(.a)punct({)op(&)kw(:hover)punct({)prop(color)punct(:)const(red)punct(})tag(span)kw(:focus)punct({)prop(margin)punct(:)num(0)punct(})punct(})"},
 		{"html", []string{`<div class="x">a &amp; b<script>let y = 1</script>`},
 			`punct(<)tag(div)attr(class)op(=)str("x")punct(>)text(a)esc(&amp;)text(b)punct(<)tag(script)punct(>)kw(let)var(y)op(=)num(1)punct(</)tag(script)punct(>)`},
 		// ERB's Ruby in tags, in attribute values and across lines, its
@@ -133,6 +143,12 @@ func TestTokenizers(t *testing.T) {
 			`punct({)var(pkgs)op(?)fn(import)op(<)var(nixpkgs)op(>)punct({})punct(})op(:)kw(let)prop(s)op(=)str("a)esc(${)var(pkgs)punct(.)prop(hello-world)esc(}\n)str(")punct(;)comment(# c) / ` +
 				`kw(in)kw(rec)punct({)prop(x)op(=)str('' echo)esc(${)var(s)esc(}) / str('')punct(;)prop(y)op(=)var(s)op(//)punct({)prop(z)op(=)const(true)punct(;)punct(};)comment(/* d */)punct(}) / ` +
 				`prop(inputs)punct(.)prop(x)punct(.)str("y")punct(.)text($)punct({)var(s)punct(})op(=)var(a)punct(.)prop(b)op(==)var(c)punct(;)`},
+		{"csharp", []string{`var s = @"a ""b""`, `c";`},
+			`kw(var)var(s)op(=)str(@"a ""b"") / str(c")punct(;)`},
+		{"csharp", []string{`var s = @"a ""b\" + x; var q = @"""\";`},
+			`kw(var)var(s)op(=)str(@"a ""b\")op(+)var(x)punct(;)kw(var)var(q)op(=)str(@"""\")punct(;)`},
+		{"csharp", []string{`var s = $@"a ""{x}""`, `b"; var t = @$"c ""{y}""";`},
+			`kw(var)var(s)op(=)str($@"a "")esc({)var(x)esc(})str("") / str(b")punct(;)kw(var)var(t)op(=)str(@$"c "")esc({)var(y)esc(})str(""")punct(;)`},
 	} {
 		l := LanguageNamed(c.lang)
 		if l == nil {

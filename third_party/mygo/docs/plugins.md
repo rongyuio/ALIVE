@@ -51,8 +51,9 @@ JavaScript package whose functions call them. The app uses the Go half with
   for Go, native UI, and web pages (`@mygo-plugins/audiocapture`).
 - Preferences (`plugins/preferences`): small values an app keeps between
   its runs, as UserDefaults and SharedPreferences do, in a JSON file in
-  the app's data directory. A `Set` or `Delete` that can't write the file
-  returns its error and changes nothing. It is all Go.
+  the app's data directory, or in browsers in the page's `localStorage`. A
+  `Set` or `Delete` that can't write there returns its error and changes
+  nothing. It is all Go.
 - Camera (`plugins/camera`): on phones a camera's live preview in native
   UI, its photos and the QR codes it sees ([Phones](mobile/plugins.md)).
   `camera.ReadCodes` reads the QR codes in an image's bytes, a screenshot

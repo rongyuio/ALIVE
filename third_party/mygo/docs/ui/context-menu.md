@@ -225,11 +225,12 @@ menu stay the system's.
 
 ## Testing
 
-In tests, `tt.RightClick` opens a context menu. For system menus,
-`tt.Menu` returns item labels, `tt.SystemMenu` inspects the items,
-`tt.ChooseMenuItem` chooses by path and `tt.CloseMenu` dismisses it. For
-drawn menus (`PopoverMenu`, `PopoverMenus`, or `tt.SetSystemMenus(false)`),
-items are ordinary elements found with `tt.HasText` and chosen with
+In tests, `tt.RightClick` opens a context menu. For both system menus
+and drawn menus (`PopoverMenu`, `PopoverMenus`, or
+`tt.SetSystemMenus(false)`), `tt.Menu` returns item labels,
+`tt.ChooseMenuItem` chooses by path and `tt.CloseMenu` dismisses it;
+`tt.SystemMenu` inspects a system menu alone. In drawn menus, items are
+also ordinary elements found with `tt.HasText` and chosen with
 `tt.Click`.
 
 ## Accessibility

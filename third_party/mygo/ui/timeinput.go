@@ -29,7 +29,7 @@ func timeLooks() *timeLook {
 	return timeLookOf.get(func() timeLook {
 		return timeLook{
 			timeInputStyle: style.Of(
-				style.Direction(style.Horizontal), style.Align(style.Center), style.AlignSelf(style.Start), style.Padding(6, 8), style.MinHeight(28), style.NoShrink(true),
+				style.Direction(style.Horizontal), style.Align(style.Center), style.AlignSelf(style.Start), style.Padding(6, 8), style.NoShrink(true),
 				themedRadius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 				style.FocusWithin(style.BorderColor(style.Palette.Accent)),
 				style.Invalid(style.BorderColor(style.Palette.Danger)),

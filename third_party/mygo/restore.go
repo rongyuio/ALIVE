@@ -210,10 +210,12 @@ func restoredState() []byte {
 // such as ui.Router, are kept through them in place; a nil pointer stays nil.
 //
 // It keeps data. Functions, channels, interfaces, the standard library's structs
-// but time.Time, and pointers to other modules' types stay as the program makes
-// them, and so does a slice or a map of elements that hold any of those. What the
-// change of the code gave another type stays as made. A pointer met a second time,
-// as a list's link back, comes back nil: it keeps data, not a graph.
+// but time.Time, and pointers to external modules' types stay as the program
+// makes them (pointers to the app's own module and local workspace or replaced
+// modules are followed, except MyGo's own types), and so does a slice or a map
+// of elements that hold any of those. What the change of the code gave another
+// type stays as made. A pointer met a second time, as a list's link back, comes
+// back nil: it keeps data, not a graph.
 //
 // It reads v on the main thread: change v there too, as views do, through
 // Window.Update from other goroutines. A map changed on another goroutine as it

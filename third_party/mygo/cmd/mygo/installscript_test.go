@@ -232,8 +232,8 @@ func TestInstallScript(t *testing.T) {
 	libc := "\tlibc.so.6 (libc6,x86-64, OS ABI: Linux 3.2.0) => /lib/x86_64-linux-gnu/libc.so.6\n"
 	// gtk is the cache's line for a GTK 4 of version, its library linked
 	// as the distributions link it and named as GTK's build names it:
-	// libgtk-4.so.1 to libgtk-4.so.1.1400.2 for 4.14.2, and, as the
-	// interface age of a development release (odd minor) is 0, to
+	// libgtk-4.so.1 to libgtk-4.so.1.600.9 for 4.6.9 (Ubuntu 22.04), and,
+	// as the interface age of a development release (odd minor) is 0, to
 	// libgtk-4.so.1.1307.0 for 4.13.7.
 	libDir := t.TempDir()
 	gtk := func(minor, micro int) string {
@@ -267,16 +267,18 @@ func TestInstallScript(t *testing.T) {
 	installed("1.0.0")
 
 	// It installs nothing where the app would not open: a GTK 4 older than
-	// 4.14, or GTK 3 without GTK 4, says so and what to do. Where it cannot
+	// 4.6, or GTK 3 without GTK 4, says so and what to do. Where it cannot
 	// tell (no cache, a library named otherwise) and with no GTK at all (a
-	// server) it installs.
+	// server) it installs, as it does on GTK 4.6 (Ubuntu 22.04) and later.
 	gtk3 := "\tlibgtk-3.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libgtk-3.so.0\n"
 	for _, cache := range []struct {
 		libs, says string
 	}{
-		{libs: libc + gtk(6, 9), says: "install.sh: My App needs GTK 4.14 or later, and this system has GTK 4.6.9: upgrade the system to one with GTK 4.14 or later (such as Ubuntu 24.04, Debian 13 or Fedora 40), then run this again\n"},
-		{libs: libc + gtk(13, 7), says: "this system has GTK 4.13.7"},
-		{libs: libc + gtk3, says: "install.sh: My App needs GTK 4.14 or later, and this system has no GTK 4: install it (libgtk-4-1 on Debian and Ubuntu, gtk4 on Fedora and Arch Linux), or upgrade the system where that is older than 4.14, then run this again\n"},
+		{libs: libc + gtk(4, 8), says: "install.sh: My App needs GTK 4.6 or later, and this system has GTK 4.4.8: upgrade the system to one with GTK 4.6 or later (such as Ubuntu 22.04 or Debian 12), then run this again\n"},
+		{libs: libc + gtk(6, 9)},  // Ubuntu 22.04: GTK 4.6.9
+		{libs: libc + gtk(8, 3)},  // Debian 12: GTK 4.8.3
+		{libs: libc + gtk(13, 7)}, // 4.13.7 is newer than 4.6
+		{libs: libc + gtk3, says: "install.sh: My App needs GTK 4.6 or later, and this system has no GTK 4: install it (libgtk-4-1 on Debian and Ubuntu, gtk4 on Fedora and Arch Linux), or upgrade the system where that is older than 4.6, then run this again\n"},
 		{libs: libc + gtk3 + gtk(16, 0)},
 		{libs: libc},
 		{libs: libc + gtk(100, 1)}, // 4.100.1
@@ -301,7 +303,7 @@ func TestInstallScript(t *testing.T) {
 	run(alone, filepath.Join(local, "my-app-1.0.0-linux-amd64.tar.gz"))
 	installed("1.0.0")
 	// The GTK it asks for is the one the app checks for when it starts.
-	if ffi, _ := os.ReadFile(filepath.Join("..", "..", "internal", "linux", "ffi.go")); !strings.Contains(string(ffi), "gtkMinor < 14 {") {
+	if ffi, _ := os.ReadFile(filepath.Join("..", "..", "internal", "linux", "ffi.go")); !strings.Contains(string(ffi), "gtkMinor < 6 {") {
 		t.Error("install.sh asks for another GTK than the app needs")
 	}
 	// The libraries it looks for are those the app loads.

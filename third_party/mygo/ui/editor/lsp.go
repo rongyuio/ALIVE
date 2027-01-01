@@ -125,6 +125,7 @@ type completions struct {
 	version  uint64
 	request  bool // a request is out
 	scrollTo bool
+	emptyOK  bool // the list opened with no prefix, as after a dot
 }
 
 func (cc *completions) open() bool { return cc.shown && len(cc.filtered) > 0 }
@@ -247,6 +248,7 @@ func (ed *editor) showCompletions(at int, items []Completion) {
 		}
 	}
 	cc.shown, cc.at, cc.caret, cc.items, cc.request = true, start, p.head, copied, false
+	cc.emptyOK = start == p.head
 	cc.filter(ed.slice(start, p.head))
 	if len(cc.filtered) == 0 {
 		cc.shown = false

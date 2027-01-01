@@ -270,3 +270,43 @@ func TestDefaultApp(t *testing.T) {
 		t.Errorf("DefaultApp passed %q, want %q", fake.DefaultAppURLs, want)
 	}
 }
+
+func TestOpenExternalValidation(t *testing.T) {
+	onMain(func() { fake.OpenedExternal = nil })
+	defer onMain(func() { fake.OpenedExternal = nil })
+
+	for _, bad := range []string{
+		"",
+		"calc",
+		`\\host\x.exe`,
+		`C:\Windows\win.ini`,
+		"/etc/passwd",
+		"javascript:alert(1)",
+		"vbscript:msgbox(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"https://example.com\ncalc",
+		"https:",
+	} {
+		if err := Shell.OpenExternal(bad); err == nil {
+			t.Errorf("OpenExternal(%q) = nil, want error", bad)
+		}
+	}
+	if got := onMainValue(func() []string { return slices.Clone(fake.OpenedExternal) }); len(got) != 0 {
+		t.Fatalf("invalid URLs reached backend: %q", got)
+	}
+
+	good := []string{
+		"https://example.com",
+		"mailto:hi@example.com",
+		"vscode://file/a.go",
+		"file:///tmp/report.html",
+	}
+	for _, u := range good {
+		if err := Shell.OpenExternal(u); err != nil {
+			t.Errorf("OpenExternal(%q) = %v, want nil", u, err)
+		}
+	}
+	if got := onMainValue(func() []string { return slices.Clone(fake.OpenedExternal) }); !slices.Equal(got, good) {
+		t.Errorf("opened %q, want %q", got, good)
+	}
+}

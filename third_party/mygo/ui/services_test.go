@@ -8,6 +8,7 @@ func TestSafeToOpen(t *testing.T) {
 		"https://example.com/a?b": true, "HTTP://x": true, "mailto:a@b.c": true,
 		"file:///etc/passwd": false, "javascript:alert(1)": false, "calc": false,
 		`\\host\x.exe`: false, "https://x\\y": false, "https://x\ny": false, "": false,
+		"https:": false, "mailto:  ": false,
 	} {
 		if got := SafeToOpen(url); got != want {
 			t.Errorf("SafeToOpen(%q) = %v, want %v", url, got, want)

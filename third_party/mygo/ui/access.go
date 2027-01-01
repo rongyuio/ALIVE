@@ -690,6 +690,34 @@ func (e *engine) accessActions(id nodeID, an *platform.AccessNode, scrolled bool
 		if _, ok := x.widget.(accessEditor); ok || x.acc.setRange != nil {
 			a |= platform.ActionSetValue
 		}
+		if x.more.onMenu != nil || x.more.touch != nil && x.more.touch.onLongPress != nil {
+			a |= platform.ActionLongPress
+		}
+		if e.keyScroller(id) {
+			ox, oy, mx, my, _ := e.scrollLimits(id)
+			sx, sy := e.style(id).scrolls()
+			if v := virtualList(x); v != nil {
+				sy = true
+				if bx, ok := v.(interface{ barX() (float64, float64, float64) }); ok {
+					xoff, xtotal, xview := bx.barX()
+					if xtotal > xview {
+						sx, ox, mx = true, float32(xoff), float32(xtotal-xview)
+					}
+				}
+			}
+			if sy && oy > 0 {
+				a |= platform.ActionScrollUp
+			}
+			if sy && oy < my {
+				a |= platform.ActionScrollDown
+			}
+			if sx && ox > 0 {
+				a |= platform.ActionScrollLeft
+			}
+			if sx && ox < mx {
+				a |= platform.ActionScrollRight
+			}
+		}
 	}
 	if an.States&platform.AccessReadOnly != 0 {
 		a &^= platform.ActionSetValue | platform.ActionIncrement | platform.ActionDecrement
@@ -1090,6 +1118,18 @@ func (e *engine) accessAction(ev platform.SurfaceEvent) {
 			k = KeyRight
 		}
 		e.key(KeyEvent{Key: k})
+	case platform.AccessLongPress:
+		if x == nil {
+			return
+		}
+		r := e.absRect(id)
+		at := Point{r.X + r.W/2, r.Y + r.H/2}
+		if e.contextMenu(id, at, false) {
+			return
+		}
+		if x.more.touch != nil && x.more.touch.onLongPress != nil {
+			e.handle(x.more.touch.onLongPress)
+		}
 	case platform.AccessSelectText:
 		if ed != nil {
 			e.handle(func() { ed.accessEdit(ev) })

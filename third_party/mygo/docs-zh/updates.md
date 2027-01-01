@@ -227,12 +227,12 @@ mygo.Updater.SetSource(accountUpdates{token: session.Token})
 
 ## 用 MyGo 0.x 安装的应用
 
-在 Linux 上，应用需要 GTK 4.14 或更新版本，而用 MyGo 0.x 构建的应用运行在 GTK 3 上。已安装的 0.x 应用会安装其更新源中的最新版本，事先不检查系统：它只校验清单为它保留的 `signature`，也不保留自己的副本。在没有 GTK 4.14 的系统上，例如 Ubuntu 22.04 或 Debian 12，更新会装上，但应用再也无法启动，直到用户重新安装它。macOS 和 Windows 没有这种限制。
+在 Linux 上，应用需要 GTK 4.6 或更新版本，而用 MyGo 0.x 构建的应用运行在 GTK 3 上。已安装的 0.x 应用会安装其更新源中的最新版本，事先不检查系统：它只校验清单为它保留的 `signature`，也不保留自己的副本。在没有 GTK 4.6 的系统上（早于 Ubuntu 22.04 或 Debian 12），更新会装上，但应用再也无法启动，直到用户重新安装它。macOS 和 Windows 没有这种限制。显示网页的应用还需要 WebKitGTK 6.0（`libwebkitgtk-6.0-4`，在 Debian 12+、Ubuntu 24.04+ 以及启用 `jammy-updates` 的 Ubuntu 22.04 上可用），而 0.x 网页应用运行在 WebKitGTK 4.1 上。在低于 4.14 的 GTK 上，MyGo 会优雅降级：保留 GTK 默认渲染器、原生 UI 通过内存绘制、文件对话框改用 `GtkFileChooserNative`，无障碍树保持关闭。
 
 如果你的应用曾在 Linux 上以 MyGo 0.x 发布，请把新版本的构建发布到 0.x 应用不会查看的地方，再发布最后一个 0.x 版本，让它在系统能运行新版本时转过去：
 
 1. 给新版本一个自己的更新源：新的 `tagPrefix`，例如 `app-v`，或新的 `url`。带 `tagPrefix` 时，`mygo build -upload` 创建的发布不会成为仓库的最新发布，而 0.x 应用读取的正是最新发布。把安装命令指向带新前缀的发布，例如 `…/releases/download/app-v1.0.0/install.sh`，它会安装其中最新的版本，并先检查 GTK。
-2. 第一个新版本发布后，在旧的更新源上发布最后一个 0.x 版本，它在系统能运行新版本时用 `mygo.Updater.SetSource` 读取新的更新源：macOS 和 Windows 上总是如此，Linux 上则在 `libgtk-4.so.1` 为 4.14 或更新版本时。其他情况下，它留在旧的更新源上，在那里它就是最新版本。更早的 0.x 版本会先更新到它。
+2. 第一个新版本发布后，在旧的更新源上发布最后一个 0.x 版本，它在系统能运行新版本时用 `mygo.Updater.SetSource` 读取新的更新源：macOS 和 Windows 上总是如此，Linux 上则在 `libgtk-4.so.1` 为 4.6 或更新版本时（对于显示网页的应用，还需已安装 `libwebkitgtk-6.0.so.4`）。其他情况下，它留在旧的更新源上，在那里它就是最新版本。更早的 0.x 版本会先更新到它。
 
 最后一个 0.x 版本，新版本在 GitHub 上以 `app-v` 为标签：
 
@@ -283,14 +283,14 @@ func get(ctx context.Context, url string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-// hasGTK414 报告系统是否有 GTK 4.14 或更新版本。库文件以版本命名：
-// libgtk-4.so.1.1400.2 即 4.14.2。
-func hasGTK414() bool {
+// hasGTK46 报告系统是否有 GTK 4.6 或更新版本。库文件以版本命名：
+// libgtk-4.so.1.600.9 即 4.6.9。
+func hasGTK46() bool {
 	for _, pattern := range []string{"/usr/lib/*/libgtk-4.so.1.*", "/usr/lib64/libgtk-4.so.1.*", "/usr/lib/libgtk-4.so.1.*"} {
 		files, _ := filepath.Glob(pattern)
 		for _, f := range files {
 			var minor, micro int
-			if _, err := fmt.Sscanf(strings.TrimPrefix(filepath.Base(f), "libgtk-4.so.1."), "%d.%d", &minor, &micro); err == nil && minor/100 >= 14 {
+			if _, err := fmt.Sscanf(strings.TrimPrefix(filepath.Base(f), "libgtk-4.so.1."), "%d.%d", &minor, &micro); err == nil && minor/100 >= 6 {
 				return true
 			}
 		}
@@ -298,10 +298,20 @@ func hasGTK414() bool {
 	return false
 }
 
-// 在应用检查更新之前：
-if runtime.GOOS != "linux" || hasGTK414() {
+// hasWebKit6 报告系统是否有 WebKitGTK 6.0，显示网页的应用除了 GTK 4.6 之外还需要它。
+func hasWebKit6() bool {
+	for _, pattern := range []string{"/usr/lib/*/libwebkitgtk-6.0.so.4*", "/usr/lib64/libwebkitgtk-6.0.so.4*", "/usr/lib/libwebkitgtk-6.0.so.4*"} {
+		if files, _ := filepath.Glob(pattern); len(files) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// 在应用检查更新之前（仅显示原生 UI 的应用只需要 hasGTK46()）：
+if runtime.GOOS != "linux" || (hasGTK46() && hasWebKit6()) {
 	mygo.Updater.SetSource(newFeed{})
 }
 ```
 
-最后一个 0.x 版本留下的用户，在系统有了 GTK 4.14 之后，可以用安装脚本安装新版本。
+最后一个 0.x 版本留下的用户，在系统有了 GTK 4.6（以及网页应用所需的 WebKitGTK 6.0）之后，可以用安装脚本安装新版本。

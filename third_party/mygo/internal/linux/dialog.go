@@ -12,13 +12,14 @@ import (
 	"github.com/egoist/mygo/internal/platform"
 )
 
-// File dialogs are GtkFileDialogs, which go through the desktop portal's
-// file chooser where there is one; message boxes GtkMessageDialogs, as
-// GtkAlertDialog makes, with what an alert has not (a title of its own, a
-// checkbox, destructive buttons), and which end as their parent goes.
-// GTK 4 shows them asynchronously: each method runs the main loop until
-// the dialog is done (runModal), as GTK 3's gtk_dialog_run did, and Quit
-// dismisses it.
+// File dialogs are GtkFileDialogs (GTK 4.10), which go through the desktop
+// portal's file chooser where there is one; before GTK 4.10 they are
+// GtkFileChooserNatives (GTK 4.0), which do the same. Message boxes are
+// GtkMessageDialogs, as GtkAlertDialog makes, with what an alert has not
+// (a title of its own, a checkbox, destructive buttons), and which end as
+// their parent goes. GTK 4 shows them asynchronously: each method runs the
+// main loop until the dialog is done (runModal), as GTK 3's gtk_dialog_run
+// did, and Quit dismisses it.
 
 var (
 	dialogsOnce                     sync.Once
@@ -43,40 +44,66 @@ var (
 	gtkFileFilterSetName            func(f ptr, name *byte)
 	gtkFileFilterAddPattern         func(f ptr, pattern *byte)
 	gtkFileFilterAddMimeType        func(f ptr, mime *byte)
-	gListStoreNew                   func(t uintptr) ptr
-	gListStoreAppend                func(s, item ptr)
-	gFileGetPath                    func(f ptr) ptr
-	gCancellableNew                 func() ptr
-	gCancellableCancel              func(c ptr)
-	gtkMessageDialogNew             func(parent ptr, flags, kind, buttons int32, format, arg *byte) ptr
-	gtkMessageDialogSecondaryText   func(d ptr, format, arg *byte)
-	gtkMessageDialogGetMessageArea  func(d ptr) ptr
-	gtkDialogAddButton              func(d ptr, label *byte, response int32) ptr
-	gtkDialogSetDefaultResponse     func(d ptr, response int32)
-	gtkCheckButtonNewWithLabel      func(label *byte) ptr
-	gtkCheckButtonGetActive         func(b ptr) bool
-	gtkCheckButtonSetActive         func(b ptr, v bool)
+	// GtkFileChooserNative, for GTK before 4.10.
+	gtkFileChooserNativeNew        func(title *byte, parent ptr, action int32, accept, cancel *byte) ptr
+	gtkNativeDialogSetModal        func(d ptr, modal bool)
+	gtkNativeDialogShow            func(d ptr)
+	gtkNativeDialogHide            func(d ptr)
+	gtkNativeDialogDestroy         func(d ptr)
+	gtkFileChooserSetMultiple      func(fc ptr, multiple bool)
+	gtkFileChooserSetCurrentFolder func(fc, file ptr, gerr *ptr) bool
+	gtkFileChooserSetCurrentName   func(fc ptr, name *byte)
+	gtkFileChooserAddFilter        func(fc, filter ptr)
+	gtkFileChooserGetFile          func(fc ptr) ptr
+	gtkFileChooserGetFiles         func(fc ptr) ptr
+	gListStoreNew                  func(t uintptr) ptr
+	gListStoreAppend               func(s, item ptr)
+	gFileGetPath                   func(f ptr) ptr
+	gCancellableNew                func() ptr
+	gCancellableCancel             func(c ptr)
+	gtkMessageDialogNew            func(parent ptr, flags, kind, buttons int32, format, arg *byte) ptr
+	gtkMessageDialogSecondaryText  func(d ptr, format, arg *byte)
+	gtkMessageDialogGetMessageArea func(d ptr) ptr
+	gtkDialogAddButton             func(d ptr, label *byte, response int32) ptr
+	gtkDialogSetDefaultResponse    func(d ptr, response int32)
+	gtkCheckButtonNewWithLabel     func(label *byte) ptr
+	gtkCheckButtonGetActive        func(b ptr) bool
+	gtkCheckButtonSetActive        func(b ptr, v bool)
 )
 
 func loadDialogs() {
 	dialogsOnce.Do(func() {
 		t, o, g := libGTK, libGIO, libGIO
-		mustBind(t, &gtkFileDialogNew, "gtk_file_dialog_new")
-		mustBind(t, &gtkFileDialogSetTitle, "gtk_file_dialog_set_title")
-		mustBind(t, &gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
-		mustBind(t, &gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
-		mustBind(t, &gtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name")
-		mustBind(t, &gtkFileDialogSetFilters, "gtk_file_dialog_set_filters")
-		mustBind(t, &gtkFileDialogOpen, "gtk_file_dialog_open")
-		mustBind(t, &gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
-		mustBind(t, &gtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple")
-		mustBind(t, &gtkFileDialogOpenMultipleFinish, "gtk_file_dialog_open_multiple_finish")
-		mustBind(t, &gtkFileDialogSelectFolder, "gtk_file_dialog_select_folder")
-		mustBind(t, &gtkFileDialogSelectFolderFinish, "gtk_file_dialog_select_folder_finish")
-		mustBind(t, &gtkFileDialogSelectFolders, "gtk_file_dialog_select_multiple_folders")
-		mustBind(t, &gtkFileDialogSelectFoldersFin, "gtk_file_dialog_select_multiple_folders_finish")
-		mustBind(t, &gtkFileDialogSave, "gtk_file_dialog_save")
-		mustBind(t, &gtkFileDialogSaveFinish, "gtk_file_dialog_save_finish")
+		// GtkFileDialog came in GTK 4.10: before, GtkFileChooserNative.
+		if !bind(t, &gtkFileDialogNew, "gtk_file_dialog_new") ||
+			!bind(t, &gtkFileDialogSetTitle, "gtk_file_dialog_set_title") ||
+			!bind(t, &gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label") ||
+			!bind(t, &gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder") ||
+			!bind(t, &gtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name") ||
+			!bind(t, &gtkFileDialogSetFilters, "gtk_file_dialog_set_filters") ||
+			!bind(t, &gtkFileDialogOpen, "gtk_file_dialog_open") ||
+			!bind(t, &gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish") ||
+			!bind(t, &gtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple") ||
+			!bind(t, &gtkFileDialogOpenMultipleFinish, "gtk_file_dialog_open_multiple_finish") ||
+			!bind(t, &gtkFileDialogSelectFolder, "gtk_file_dialog_select_folder") ||
+			!bind(t, &gtkFileDialogSelectFolderFinish, "gtk_file_dialog_select_folder_finish") ||
+			!bind(t, &gtkFileDialogSelectFolders, "gtk_file_dialog_select_multiple_folders") ||
+			!bind(t, &gtkFileDialogSelectFoldersFin, "gtk_file_dialog_select_multiple_folders_finish") ||
+			!bind(t, &gtkFileDialogSave, "gtk_file_dialog_save") ||
+			!bind(t, &gtkFileDialogSaveFinish, "gtk_file_dialog_save_finish") {
+			gtkFileDialogNew = nil
+			mustBind(t, &gtkFileChooserNativeNew, "gtk_file_chooser_native_new")
+			mustBind(t, &gtkNativeDialogSetModal, "gtk_native_dialog_set_modal")
+			mustBind(t, &gtkNativeDialogShow, "gtk_native_dialog_show")
+			mustBind(t, &gtkNativeDialogHide, "gtk_native_dialog_hide")
+			mustBind(t, &gtkNativeDialogDestroy, "gtk_native_dialog_destroy")
+			mustBind(t, &gtkFileChooserSetMultiple, "gtk_file_chooser_set_select_multiple")
+			mustBind(t, &gtkFileChooserSetCurrentFolder, "gtk_file_chooser_set_current_folder")
+			mustBind(t, &gtkFileChooserSetCurrentName, "gtk_file_chooser_set_current_name")
+			mustBind(t, &gtkFileChooserAddFilter, "gtk_file_chooser_add_filter")
+			mustBind(t, &gtkFileChooserGetFile, "gtk_file_chooser_get_file")
+			mustBind(t, &gtkFileChooserGetFiles, "gtk_file_chooser_get_files")
+		}
 		mustBind(t, &gtkFileFilterNew, "gtk_file_filter_new")
 		mustBind(t, &gtkFileFilterGetType, "gtk_file_filter_get_type")
 		mustBind(t, &gtkFileFilterSetName, "gtk_file_filter_set_name")
@@ -132,6 +159,49 @@ func (b *Backend) awaitDialog(start func(cancellable, data ptr), finish func(res
 	b.runModal(func() bool { return done }, func() { gCancellableCancel(cancellable) })
 }
 
+// dialogFolder returns the folder and, when saving, the file name a file
+// dialog starts in, from defaultPath.
+func dialogFolder(defaultPath string, save bool) (folder, name string) {
+	if defaultPath == "" {
+		return "", ""
+	}
+	folder = defaultPath
+	if st, err := os.Stat(defaultPath); err != nil || !st.IsDir() {
+		folder = filepath.Dir(defaultPath)
+		if save {
+			name = filepath.Base(defaultPath)
+		}
+	}
+	return folder, name
+}
+
+// fileFilter returns a GtkFileFilter of f, which the caller unrefs.
+func fileFilter(f platform.FileFilter) ptr {
+	filter := gtkFileFilterNew()
+	name := f.Name
+	if name == "" {
+		name = strings.Join(append(slices.Clip(f.Extensions), f.MIMETypes...), ", ")
+	}
+	gtkFileFilterSetName(filter, textCS(name))
+	for _, e := range f.Extensions {
+		e = strings.TrimPrefix(e, ".")
+		if e == "*" {
+			gtkFileFilterAddPattern(filter, cs("*"))
+			continue
+		}
+		gtkFileFilterAddPattern(filter, cs("*."+e))
+		if up := strings.ToUpper(e); up != e {
+			gtkFileFilterAddPattern(filter, cs("*."+up))
+		}
+	}
+	// GTK matches "kind/*" itself, and the portal's file chooser
+	// takes the types as they are.
+	for _, m := range f.MIMETypes {
+		gtkFileFilterAddMimeType(filter, cs(m))
+	}
+	return filter
+}
+
 // fileDialog returns a GtkFileDialog with the options shared by opening
 // and saving.
 func fileDialog(title, accept, defaultPath string, filters []platform.FileFilter, save bool) ptr {
@@ -141,13 +211,9 @@ func fileDialog(title, accept, defaultPath string, filters []platform.FileFilter
 	if accept != "" {
 		gtkFileDialogSetAcceptLabel(d, textCS(accept))
 	}
-	if defaultPath != "" {
-		folder := defaultPath
-		if st, err := os.Stat(defaultPath); err != nil || !st.IsDir() {
-			folder = filepath.Dir(defaultPath)
-			if save {
-				gtkFileDialogSetInitialName(d, textCS(filepath.Base(defaultPath)))
-			}
+	if folder, name := dialogFolder(defaultPath, save); folder != "" {
+		if save && name != "" {
+			gtkFileDialogSetInitialName(d, textCS(name))
 		}
 		f := gFileNewForPath(cs(folder))
 		gtkFileDialogSetInitialFolder(d, f)
@@ -156,28 +222,7 @@ func fileDialog(title, accept, defaultPath string, filters []platform.FileFilter
 	if len(filters) > 0 {
 		store := gListStoreNew(gtkFileFilterGetType())
 		for _, f := range filters {
-			filter := gtkFileFilterNew()
-			name := f.Name
-			if name == "" {
-				name = strings.Join(append(slices.Clip(f.Extensions), f.MIMETypes...), ", ")
-			}
-			gtkFileFilterSetName(filter, textCS(name))
-			for _, e := range f.Extensions {
-				e = strings.TrimPrefix(e, ".")
-				if e == "*" {
-					gtkFileFilterAddPattern(filter, cs("*"))
-					continue
-				}
-				gtkFileFilterAddPattern(filter, cs("*."+e))
-				if up := strings.ToUpper(e); up != e {
-					gtkFileFilterAddPattern(filter, cs("*."+up))
-				}
-			}
-			// GTK matches "kind/*" itself, and the portal's file chooser
-			// takes the types as they are.
-			for _, m := range f.MIMETypes {
-				gtkFileFilterAddMimeType(filter, cs(m))
-			}
+			filter := fileFilter(f)
 			gListStoreAppend(store, filter)
 			gObjectUnref(filter)
 		}
@@ -185,6 +230,68 @@ func fileDialog(title, accept, defaultPath string, filters []platform.FileFilter
 		gObjectUnref(store)
 	}
 	return d
+}
+
+// fileChooserNative returns a GtkFileChooserNative (GTK 4.0) with the
+// options shared by opening and saving, for GTK before 4.10, which has no
+// GtkFileDialog. action is a GtkFileChooserAction (0 open, 1 save, 2
+// select folder). The caller owns the dialog.
+func fileChooserNative(title, accept, defaultPath string, filters []platform.FileFilter, action int32, multiple, save bool, parent ptr) ptr {
+	var acceptLabel *byte
+	if accept != "" {
+		acceptLabel = textCS(accept)
+	}
+	d := gtkFileChooserNativeNew(textCS(title), parent, action, acceptLabel, nil)
+	gtkNativeDialogSetModal(d, true)
+	if multiple {
+		gtkFileChooserSetMultiple(d, true)
+	}
+	if folder, name := dialogFolder(defaultPath, save); folder != "" {
+		if save && name != "" {
+			gtkFileChooserSetCurrentName(d, textCS(name))
+		}
+		f := gFileNewForPath(cs(folder))
+		gtkFileChooserSetCurrentFolder(d, f, nil)
+		gObjectUnref(f)
+	}
+	for _, f := range filters {
+		filter := fileFilter(f)
+		gtkFileChooserAddFilter(d, filter)
+		gObjectUnref(filter)
+	}
+	return d
+}
+
+// runFileChooser shows dlg, a GtkFileChooserNative, and runs the main loop
+// until it responds or Quit dismisses it, as awaitDialog does for
+// GtkFileDialog. It returns the paths accepted, and destroys and unrefs
+// the dialog.
+func (d dialogs) runFileChooser(dlg ptr, multiple bool) []string {
+	var paths []string
+	done := false
+	key := connectInt(dlg, "response", func(r int32) {
+		if done {
+			return
+		}
+		done = true
+		if r != -3 { // GTK_RESPONSE_ACCEPT
+			return
+		}
+		if multiple {
+			paths = filePaths(gtkFileChooserGetFiles(dlg))
+		} else if p := filePath(gtkFileChooserGetFile(dlg)); p != "" {
+			paths = []string{p}
+		}
+	})
+	gtkNativeDialogShow(dlg)
+	d.b.runModal(func() bool { return done }, func() {
+		gtkNativeDialogHide(dlg)
+		done = true
+	})
+	handlers.drop(key)
+	gtkNativeDialogDestroy(dlg)
+	gObjectUnref(dlg)
+	return paths
 }
 
 // filePath returns the path of a GFile, which it releases.
@@ -218,6 +325,7 @@ func filePaths(list ptr) []string {
 // file dialog shows hidden files as the user last chose
 // (ShowHiddenFiles is the user's to toggle).
 func (d dialogs) ShowOpenDialog(parent platform.Window, o *platform.OpenDialogOptions, cb func([]string, error)) {
+	loadDialogs()
 	tx := platform.CurrentTexts()
 	title := tx.Open
 	if o.OpenDirectories {
@@ -225,6 +333,10 @@ func (d dialogs) ShowOpenDialog(parent platform.Window, o *platform.OpenDialogOp
 	}
 	if o.Title != "" {
 		title = o.Title
+	}
+	if gtkFileDialogNew == nil {
+		d.showOpenDialogChooser(parent, title, o, cb)
+		return
 	}
 	dlg := fileDialog(title, o.ButtonLabel, o.DefaultPath, o.Filters, false)
 	defer gObjectUnref(dlg)
@@ -256,11 +368,38 @@ func (d dialogs) ShowOpenDialog(parent platform.Window, o *platform.OpenDialogOp
 	cb(paths, nil)
 }
 
+// showOpenDialogChooser shows a GtkFileChooserNative, which GTK before 4.10
+// has in place of GtkFileDialog.
+func (d dialogs) showOpenDialogChooser(parent platform.Window, title string, o *platform.OpenDialogOptions, cb func([]string, error)) {
+	action := int32(0) // GTK_FILE_CHOOSER_ACTION_OPEN
+	if o.OpenDirectories {
+		action = 2 // GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER
+	}
+	dlg := fileChooserNative(title, o.ButtonLabel, o.DefaultPath, o.Filters, action, o.Multiple, false, fileDialogParent(parent))
+	cb(d.runFileChooser(dlg, o.Multiple), nil)
+}
+
+// showSaveDialogChooser shows a GtkFileChooserNative for saving, which GTK
+// before 4.10 has in place of GtkFileDialog.
+func (d dialogs) showSaveDialogChooser(parent platform.Window, title string, o *platform.SaveDialogOptions, cb func(string, error)) {
+	dlg := fileChooserNative(title, o.ButtonLabel, o.DefaultPath, o.Filters, 1, false, true, fileDialogParent(parent)) // GTK_FILE_CHOOSER_ACTION_SAVE
+	path := ""
+	if paths := d.runFileChooser(dlg, false); len(paths) > 0 {
+		path = paths[0]
+	}
+	cb(path, nil)
+}
+
 func (d dialogs) ShowSaveDialog(parent platform.Window, o *platform.SaveDialogOptions, cb func(string, error)) {
+	loadDialogs()
 	tx := platform.CurrentTexts()
 	title := o.Title
 	if title == "" {
 		title = tx.Save
+	}
+	if gtkFileDialogNew == nil {
+		d.showSaveDialogChooser(parent, title, o, cb)
+		return
 	}
 	dlg := fileDialog(title, o.ButtonLabel, o.DefaultPath, o.Filters, true)
 	defer gObjectUnref(dlg)

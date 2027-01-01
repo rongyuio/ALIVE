@@ -20,7 +20,7 @@ class PermissionFlowPlugin : MyGoPlugin {
         "photos" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         "contacts" -> arrayOf(Manifest.permission.READ_CONTACTS)
         "location" -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        "bluetooth" -> if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyArray()
+        "bluetooth" -> bluetoothPermissions(Build.VERSION.SDK_INT, declaredPermissions())
         "calendars" -> arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         "notifications" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
         // All files access from Android 11, which only Settings gives;
@@ -46,11 +46,15 @@ class PermissionFlowPlugin : MyGoPlugin {
         return if (asked.getBoolean(p, false)) "denied" else "notDetermined"
     }
 
-    /** Whether the app's manifest names them: Android turns down others without a word. */
-    private fun declared(perms: Array<String>): Boolean {
+    private fun declaredPermissions(): Set<String> {
         val ctx = PluginHost.context
         val info = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS)
-        val listed = info.requestedPermissions ?: emptyArray()
+        return (info.requestedPermissions ?: emptyArray()).toSet()
+    }
+
+    /** Whether the app's manifest names them: Android turns down others without a word. */
+    private fun declared(perms: Array<String>): Boolean {
+        val listed = declaredPermissions()
         return perms.all { it in listed }
     }
 
@@ -103,6 +107,45 @@ class PermissionFlowPlugin : MyGoPlugin {
                 reply.success(null)
             }
             else -> reply.failure(PluginFailure("NoMethod", method))
+        }
+    }
+
+    companion object {
+        private const val BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT"
+        private const val BLUETOOTH_SCAN = "android.permission.BLUETOOTH_SCAN"
+        private const val BLUETOOTH_ADVERTISE = "android.permission.BLUETOOTH_ADVERTISE"
+
+        /**
+         * Runtime permissions required for Bluetooth on Android:
+         * - API 31+: whichever of BLUETOOTH_CONNECT, BLUETOOTH_SCAN, and
+         *   BLUETOOTH_ADVERTISE the manifest declares (defaulting to
+         *   BLUETOOTH_CONNECT when none are declared so Request fails with
+         *   NoUsageDescription instead of reporting Granted).
+         * - API <= 30: apps that scan (declaring BLUETOOTH_SCAN or
+         *   BLUETOOTH_ADMIN) require ACCESS_FINE_LOCATION on API 29-30, or
+         *   ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION on API 26-28;
+         *   connect-only apps need no runtime permission before API 31.
+         */
+        internal fun bluetoothPermissions(sdkInt: Int, declared: Set<String>): Array<String> {
+            if (sdkInt >= 31) {
+                val needed = listOf(BLUETOOTH_CONNECT, BLUETOOTH_SCAN, BLUETOOTH_ADVERTISE).filter { it in declared }
+                return if (needed.isNotEmpty()) needed.toTypedArray() else arrayOf(BLUETOOTH_CONNECT)
+            }
+            if (BLUETOOTH_SCAN !in declared && Manifest.permission.BLUETOOTH_ADMIN !in declared) {
+                return emptyArray()
+            }
+            val fine = Manifest.permission.ACCESS_FINE_LOCATION
+            val coarse = Manifest.permission.ACCESS_COARSE_LOCATION
+            if (sdkInt >= 29) {
+                return arrayOf(fine)
+            }
+            val hasFine = fine in declared
+            val hasCoarse = coarse in declared
+            return when {
+                hasFine && hasCoarse -> arrayOf(fine, coarse)
+                hasCoarse -> arrayOf(coarse)
+                else -> arrayOf(fine)
+            }
         }
     }
 }

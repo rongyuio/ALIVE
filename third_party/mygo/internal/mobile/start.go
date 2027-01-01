@@ -17,6 +17,7 @@ func mainMain()
 // start runs the app's main function on a thread of its own, Go's main
 // thread, once the host is there.
 func start() {
+	adoptHost()
 	redirectOutput()
 	if h, ok := theHost.(interface{ callHere(msg []byte) []byte }); ok {
 		askTimeZone(h)
@@ -36,8 +37,10 @@ func runMain(main func()) {
 
 // drain runs the calls Go made of the host, on the UI thread.
 func drain() {
-	if b := current.Load(); b != nil && b.t != nil {
-		b.t.drain()
+	if b := current.Load(); b != nil {
+		if t := b.t.Load(); t != nil {
+			t.drain()
+		}
 	}
 }
 

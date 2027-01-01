@@ -179,7 +179,11 @@ func (t *scrollTracks) cancelAnimation(id nodeID) {
 func (t *scrollTracks) sync(presented bool) {
 	e := t.e
 	kept := t.states[:0]
-	for _, s := range t.states {
+	n := len(t.states)
+	// By index, as t.states grows: apply lays a virtual list out, whose
+	// newly built rows may bind ScrollStates of their own (#5015).
+	for i := 0; i < len(t.states); i++ {
+		s := t.states[i]
 		id := s.el.node()
 		if id == 0 || s.el.c.e != e {
 			if id == 0 && s.el.c != nil && s.el.c.e == e {
@@ -197,12 +201,17 @@ func (t *scrollTracks) sync(presented bool) {
 			kept = append(kept, s)
 		}
 		if presented {
-			s.write(e, id)
+			if i < n {
+				s.write(e, id)
+			}
 		} else if s.want {
 			s.apply(e, id)
+			if e.closing {
+				return
+			}
 		}
 	}
-	clear(t.states[len(kept):])
+	clear(kept[len(kept):cap(kept)])
 	t.states = kept
 }
 

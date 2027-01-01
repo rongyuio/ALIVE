@@ -63,7 +63,7 @@ mygo.App.OnActivate(func(hasVisibleWindows bool) {
 
 - `App.Quit()` 关闭每个窗口（`OnClose` 监听器可以拒绝），然后退出；`OnBeforeQuit` 和 `OnWillQuit` 监听器也可以取消它。Cmd+Q、退出菜单项和终端中的 Ctrl+C（SIGINT 和 SIGTERM）以同样的方式退出；第二次信号会立即退出。
 - 任何监听器或窗口取消退出时，都会触发 `OnQuitCanceled`：如果应用在 `OnBeforeQuit` 中设置了退出状态，就应在这里清除，否则应用继续运行时仍会保留该状态。在 `OnWillQuit` 阶段取消退出，不会重新打开已经关闭的窗口。
-- 在 Windows 和 macOS 上，操作系统结束会话（注销、重启、关机）时，仍会依次运行退出监听器和窗口的 `OnClose`，然后运行 `OnQuit`，但这些回调无法取消退出：`QuitEvent` 的 `SessionEnding` 已设置，进程可能在这些回调和 `OnQuit` 返回后立即结束。必须保留的数据应在回调中同步保存，不要弹出对话框，也不要依赖需要等待的 goroutine。如果退出流程已运行过这些回调，则只完成剩余流程。Linux 不会向 MyGo 通知会话结束：关机或终止用户进程的注销会发送 SIGTERM，按与 `App.Quit()` 相同的流程退出。
+- 在 Windows 和 macOS 上，操作系统结束会话（注销、重启、关机）时，仍会依次运行退出监听器和窗口的 `OnClose`，然后运行 `OnQuit`，但这些回调无法取消退出：`QuitEvent` 的 `SessionEnding` 已设置，进程可能在这些回调和 `OnQuit` 返回后立即结束。必须保留的数据应在回调中同步保存，不要弹出对话框，也不要依赖需要等待的 goroutine。如果退出流程已运行过这些回调，则只完成剩余流程。[Windows 安装程序](distribution.md#安装程序)和卸载程序也用同样的方式退出正在运行的应用。Linux 不会向 MyGo 通知会话结束：关机或终止用户进程的注销会发送 SIGTERM，按与 `App.Quit()` 相同的流程退出。
 - `App.Exit(code)` 立即退出，不触发事件。
 - `App.Relaunch()` 退出，然后用相同的参数再次启动应用，例如在更改了需要重启的设置之后。`App.Relaunch(args...)` 改为传入其他参数，替换应用启动时的参数，让新实例知道它为什么启动，而不用依赖两者共享的文件：
 

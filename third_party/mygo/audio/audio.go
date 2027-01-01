@@ -34,7 +34,8 @@ import (
 )
 
 // The output's format: it plays at this rate when no voice asks for
-// another, and every player is resampled to it.
+// another and the device refuses every other, and every player is
+// resampled to it.
 const (
 	sampleRate = 48000
 	channels   = 2
@@ -440,7 +441,9 @@ func (p *Player) Seek(t time.Duration) {
 	if ramp {
 		v.seekTailL, v.seekTailR = tailL, tailR
 		v.lastL, v.lastR = tailL, tailR
-		v.seekRampLeft = rampFrames
+		// The ramp is as long as 5 ms at the output's rate, which mix
+		// knows when it mixes the next frame.
+		v.seekRampLeft = -1
 	}
 }
 

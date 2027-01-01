@@ -1,5 +1,6 @@
 package dev.mygo
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,6 +18,7 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.IBinder
 import android.util.Base64
 import org.json.JSONObject
@@ -33,6 +35,7 @@ class BackgroundAudioPlugin : MyGoPlugin {
     private var session: MediaSession? = null
     private var focus: AudioFocusRequest? = null
     private var interrupted = false
+    private var askedNotifications = false
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(devices: Array<AudioDeviceInfo>) {
             if (devices.any { it.isSink }) lifecycle("outputChanged")
@@ -100,6 +103,16 @@ class BackgroundAudioPlugin : MyGoPlugin {
         return s
     }
 
+    private fun ensureNotifications() {
+        if (askedNotifications || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val perms = arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        if (PluginHost.hasPermissions(perms) || PluginHost.activity == null) return
+        askedNotifications = true
+        PluginHost.requestPermissions(perms) { granted ->
+            if (granted) BackgroundAudioService.repost(context)
+        }
+    }
+
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
         if (method == "clear") {
             session?.let {
@@ -161,6 +174,7 @@ class BackgroundAudioPlugin : MyGoPlugin {
         action(8, android.R.drawable.ic_delete, "Stop")
         val notification = builder.setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken)).build()
         BackgroundAudioService.update(context, notification, playing, if (playing) ::requestFocus else null)
+        ensureNotifications()
         if (!playing && (!interrupted || state == PlaybackState.STATE_STOPPED)) abandonFocus()
         reply.success(null)
     }
@@ -193,6 +207,13 @@ class BackgroundAudioService : Service() {
                 context.startForegroundService(Intent(context, BackgroundAudioService::class.java))
                 starting = notice
             } else if (!play) publish(context)
+        }
+
+        fun repost(context: Context) {
+            val notice = current ?: return
+            val service = active
+            if (service != null && playing) service.startForeground(ID, notice)
+            else if (starting == null) publish(context)
         }
 
         private fun publish(context: Context) {

@@ -17,7 +17,7 @@ func rulesOf(lx *lexer) LexerRules {
 	}
 	for _, s := range lx.strings {
 		r.Strings = append(r.Strings, StringRule{Open: s.open, Close: s.close, Prefix: s.prefix, Escape: s.escape,
-			Multiline: s.multiline, InterpolationOpen: s.interpOpen, InterpolationClose: s.interpClose, Variables: s.dollar, Kind: s.kind})
+			DoubleClose: s.doubleClose, Multiline: s.multiline, InterpolationOpen: s.interpOpen, InterpolationClose: s.interpClose, Variables: s.dollar, Kind: s.kind})
 	}
 	return r
 }

@@ -173,6 +173,7 @@ func TestUntrustedDefaults(t *testing.T) {
 // The handlers of custom schemes tell which page asks, and untrusted
 // pages get no CORS headers for other origins.
 func TestUntrustedSchemeRequests(t *testing.T) {
+	needsPages(t)
 	w, v, fv := untrustedWebView(t)
 	rec := request(t, fv.Window, "POST", "plugin://localhost/msg", strings.NewReader("hi"))
 	if want := fmt.Sprintf("web view %d in window %d", v.w.id, w.ID()); rec.body.String() != want {

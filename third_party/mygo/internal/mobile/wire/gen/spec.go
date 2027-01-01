@@ -225,6 +225,8 @@ var calls = []msg{
 		args: []field{f("Req", "int"), f("Store", "int"), f("URL", "string"), f("Name", "string"), f("Domain", "string"), f("Path", "string"), f("Attributes", "string")}},
 	{name: "ClearSiteData", doc: "the data of Types (platform.SiteData) to delete from the store, whatever its age",
 		args: []field{f("Req", "int"), f("Store", "int"), f("Types", "int")}},
+
+	{name: "ClipboardHolds", doc: "what the clipboard holds, without reading it: a read has iOS ask the user, and Android tell them", wait: true, reply: []field{f("Text", "bool"), f("Image", "bool")}},
 }
 
 // events go from the host to Go.

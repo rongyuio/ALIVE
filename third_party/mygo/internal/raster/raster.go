@@ -1373,9 +1373,10 @@ func (r *renderer) shadow(op *scene.Op) {
 		}
 		for x := x0; x < x1; x++ {
 			if x >= ml && x < mh && (x < kl || x >= kh) {
-				x = mh - 1
 				if x < kl {
 					x = min(mh, kl) - 1
+				} else {
+					x = mh - 1
 				}
 				continue
 			}

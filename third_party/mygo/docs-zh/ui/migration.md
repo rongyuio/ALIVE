@@ -684,6 +684,8 @@ app.md.Code = map[string]func(b *markdown.CodeBlockView){
 
 `Options.OnLink` 的签名从 `func(url string)` 改为 `func(url string) bool`。要保留原有行为，请在所有分支中返回 `true`，包括忽略链接时。返回 `false` 则交给视图处理，效果与未设置 `OnLink` 相同。视图在浏览器中打开 http、https 和 mailto 链接，滚动到 `#anchor` 指向的位置，忽略其他链接。指向路径的链接不再经过外围的 `ui.Router`，请在 `OnLink` 中处理。
 
+`Options.LoadImage` 和 `FileImages` 的签名从 `func(url string) (ui.ImageSource, error)` 改为 `func(ctx context.Context, url string) (ui.ImageSource, error)`。不再有已挂载视图等待该 URL 或被 `SetImage` 替换时上下文会被取消，同时进行的加载数量受限，已加载图像保存在有界缓存中（可用 `ClearImages` 清空）。
+
 `Resolve`、`LinkColor` 和 `CodeLink` 在段落显示或变化时被询问，而不是每帧都被询问。`Theme.CodeColors` 是 `*markdown.CodeColors`（`markdown.DefaultCodeColors()`，GitHub 的颜色），不再是 `*editor.Theme`。字重是 `style.Weight`。图片按 PNG、JPEG、GIF 和 SVG 解码。
 
 #### 代码编辑器（`ui/editor`）

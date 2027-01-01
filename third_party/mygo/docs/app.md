@@ -98,9 +98,10 @@ mygo.App.OnActivate(func(hasVisibleWindows bool) {
   `QuitEvent`'s `SessionEnding` is set, and the process may end as soon as
   they and `OnQuit` return. Save what must survive synchronously there,
   without dialogs or goroutines to wait for. A quit that already ran them
-  only finishes. Linux tells MyGo of no session end: shutdown, and a
-  logout that stops the user's processes, send SIGTERM, which quits like
-  `App.Quit()`.
+  only finishes. The [Windows installer](distribution.md#the-installer)
+  and uninstaller quit a running app the same way. Linux tells MyGo of no
+  session end: shutdown, and a logout that stops the user's processes,
+  send SIGTERM, which quits like `App.Quit()`.
 - On iOS and Android the system ends apps, and a SIGTERM is the system
   ending the process: it runs what the system's own termination runs (the
   quit listeners with `SessionEnding` set and the windows' `OnClose`, which

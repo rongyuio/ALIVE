@@ -132,7 +132,7 @@ func (b *docBase) writeHoldingIO(target string, op writeOp) (wrote, moved bool, 
 		drop = true
 	}
 	if drop {
-		b.kind.recovery.remove(b)
+		b.kind.recovery.removeLocked(b)
 	}
 	return true, moved, nil
 }
@@ -168,10 +168,10 @@ func (b *docBase) reloadLocked(path string, at *uint64) error {
 	b.scheduleLocked()
 	backedUp := b.backedUp != 0
 	b.mu.Unlock()
-	b.io.Unlock()
 	if backedUp {
-		b.kind.recovery.remove(b)
+		b.kind.recovery.removeLocked(b)
 	}
+	b.io.Unlock()
 	postMain(func() {
 		fire(&b.onReload)
 		if w := b.parent(); w != nil {

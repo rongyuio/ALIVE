@@ -719,7 +719,8 @@ func encodeEvent(name string, payload any) (message, error) {
 // Those of a title bar a page draws itself are bound in every app, the
 // first time a window has a page, so an app of native UI alone never builds
 // their method table at run time; the linker keeps them all the same, as
-// pageScripts, which binds them, is reachable from NewWindow. Those that
+// pageScripts, which binds them, is reachable from NewWindow (but in
+// builds with mygo_nowebview, which leave them out: webViewBuilt). Those that
 // place the window, which reach more of Window and of the backends, are
 // bound by BindWindowControls. Each signature shares one closure (winDo,
 // winIs, winSet, winXY), which bindFuncs calls through reflect.

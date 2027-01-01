@@ -230,8 +230,8 @@ func (v *view) stepScroll(term *vt.Terminal, now time.Time) bool {
 	return v.smooth.moving()
 }
 
-// settleScroll ends the scrollback's motion, at the row it shows, as a
-// press or a key takes over. t.mu is held.
+// settleScroll ends the scrollback's motion and snaps to whole rows, as a
+// key or scrollbar drag takes over. t.mu is held.
 func (v *view) settleScroll() {
 	v.smooth.stop()
 	v.pull = 0

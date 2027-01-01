@@ -15,6 +15,20 @@ var logo, _ = ui.DecodeBitmap(logoPNG)
 ui.Image(logo).Fit(ui.Contain).Style(s.Width(64), s.Height(64))
 ```
 
+At its own size, an image its style bounds with `MinWidth`, `MaxWidth`,
+`MinHeight` or `MaxHeight`, and sizes no other way, keeps its picture's
+shape within them, as CSS's `<img>` does (CSS 2 §10.4): a `MaxHeight`
+makes it narrower as well as shorter. A picture fitted to a card, as wide
+as the card at most, 640 DIPs high at most, and never larger than it is:
+
+```go
+ui.Image(func() ui.ImageSource { return shot.Get() }).
+	Style(s.MaxWidth(s.Percent(100)), s.MaxHeight(640))
+```
+
+A `Width` or `Height` it sets is its own: bounded, it is as its style
+says, and `Fit` fits the picture inside.
+
 ## Bitmaps
 
 `ui.NewBitmap` makes a bitmap of an `image.Image`, and `ui.DecodeBitmap`
@@ -33,6 +47,11 @@ import (
 	_ "golang.org/x/image/webp" // and WebP
 )
 ```
+
+Decode WebP so, rather than with that package and `ui.NewBitmap`: it gives
+the colors of pictures with losses washed out
+([golang/go#40173](https://github.com/golang/go/issues/40173)), which
+`DecodeBitmap`, `DecodeBitmapScaled` and `DecodeImage` put right.
 
 A bitmap shown much smaller than its pixels, as a photo in a thumbnail,
 draws from copies of it halved again and again, made as it first shows
@@ -230,7 +249,12 @@ about what it shows at, so a list of thumbnails does not hold full-size
 photos. `netimage.Load` returns a `ui.Reader[ui.ImageSource]` to draw it
 another way, `netimage.Preload` downloads ahead, `netimage.Forget` and
 `netimage.Clear` evict cached entries, and `netimage.SetClient` sets the
-HTTP client.
+HTTP client. By default `ui/netimage` fetches only `http` and `https`
+URLs on public addresses (refusing loopback, private, link-local,
+multicast, unspecified and CGNAT addresses, as well as `https`-to-`http`
+redirects) through the system's proxy; call `netimage.SetClient` to
+reach a local or private server or to customize authentication and
+redirect handling.
 
 ## Accessibility
 

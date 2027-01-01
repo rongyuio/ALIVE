@@ -278,6 +278,34 @@ func TestSingleLineSelection(t *testing.T) {
 	}
 }
 
+// With a caret alone, the commands take all lines, and a final newline
+// stays at the end, as it does with all the text selected.
+func TestWholeTextKeepsFinalNewline(t *testing.T) {
+	for _, tc := range []struct {
+		cmd        Command
+		text, want string
+	}{
+		{SortLines, "b\na\n", "a\nb\n"},
+		{SortLinesCaseInsensitive, "B\na\n", "a\nB\n"},
+		{ReverseLines, "a\nb\n", "b\na\n"},
+		{UniqueLines, "a\n\na\nb\n", "a\n\nb\n"},
+		{SortLines, "b\na\n\n", "\na\nb\n"}, // a blank line is a line
+		{SortLines, "b\na", "a\nb"},
+		{SortLines, "\n", "\n"},
+	} {
+		for _, all := range []bool{false, true} {
+			ct := newEditorTest(t, "", "|"+tc.text)
+			if all {
+				ct.run(SelectAll)
+			}
+			ct.run(tc.cmd)
+			if got := ct.st.Buffer.String(); got != tc.want {
+				t.Errorf("%s of %q, all selected %v: got %q, want %q", tc.cmd, tc.text, all, got, tc.want)
+			}
+		}
+	}
+}
+
 // Line commands with whole-line selections, as Cmd+L makes, and with
 // adjacent carets.
 func TestReviewLineCommands(t *testing.T) {
@@ -321,12 +349,32 @@ func TestReviewLineCommands(t *testing.T) {
 	ct = newEditorTest(t, "", "語\n|a")
 	ct.run(SortLines)
 	ct.want("a\n|語")
-	ct = newEditorTest(t, "", "é|\n")
+	ct = newEditorTest(t, "", "é|\n\n")
 	ct.run(ReverseLines)
-	ct.want("\n|é")
+	ct.want("\n|é\n")
 	ct = newEditorTest(t, "", "\n\n|é ")
 	ct.run(UniqueLines)
 	ct.want("\n|é ")
+}
+
+// Blank lines join without a space of their own: none at the start of the
+// line, nor after an opening bracket, and one between words.
+func TestJoinBlankLines(t *testing.T) {
+	for in, want := range map[string]string{
+		"|\nfoo":            "foo",
+		"  |\n\tfoo":        "foo",
+		"[\n\nfoo\nbar]":    "foo bar",
+		"[f(\n\nx\n\n)]":    "f(x)",
+		"[a\n\n  \nb]":      "a b",
+		"[a\nb]":            "a b",
+		"[// a\n// b]\nend": "// a b\nend",
+	} {
+		ct := newEditorTest(t, "go", in)
+		ct.run(JoinLines)
+		if got := ct.st.Buffer.String(); got != want {
+			t.Errorf("joining %q: got %q, want %q", in, got, want)
+		}
+	}
 }
 
 // Carets in one word, or in a word with a selection, convert its case
@@ -528,6 +576,41 @@ func TestReviewCompletionCaretMoved(t *testing.T) {
 		if got := ct.show(); got != c.want {
 			t.Errorf("%s: Enter gives %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestCompletionBackspace(t *testing.T) {
+	ct := newEditorTest(t, "", "|")
+	ct.st.OnCompletion = func(r CompletionRequest) {
+		ct.st.ShowCompletions(r.Offset-len(r.Prefix), []Completion{{Label: "const"}, {Label: "class"}})
+	}
+	ct.tt.Frame()
+	ct.typ("cons")
+	if !ct.tt.HasExactText("const") || ct.tt.HasExactText("class") {
+		t.Fatal("expected only const for cons")
+	}
+	for range 3 {
+		ct.key(0, ui.KeyBackspace)
+	}
+	if !ct.tt.HasExactText("class") {
+		t.Error("backspacing to c did not bring back class")
+	}
+	ct.key(0, ui.KeyBackspace)
+	if ct.st.ed.complete.open() {
+		t.Error("deleting the word left the list open")
+	}
+	ct.key(0, ui.KeyEnter)
+	ct.want("\n|")
+
+	// The list opened by a dot is still useful back at the dot.
+	ct.typ("obj.c")
+	ct.key(0, ui.KeyBackspace)
+	if !ct.tt.HasExactText("const") {
+		t.Error("backspacing to the dot closed the list")
+	}
+	ct.key(0, ui.KeyBackspace)
+	if ct.tt.HasExactText("const") {
+		t.Error("deleting the dot left the list open")
 	}
 }
 

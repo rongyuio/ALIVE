@@ -95,6 +95,23 @@ content, as a column does, the width a `Height` it sets times it:
 ui.Image(poster).Style(s.Width(s.Fill), s.AspectRatio(16.0/9))
 ```
 
+Across a column that stretches it, its `MinHeight` and `MaxHeight` (in
+DIPs) bound its width through the ratio too, as CSS transfers them
+(css-sizing-4 §4.4): it is as wide as the column, but no wider than its
+`MaxHeight` lets it be at its shape. A `Width` it sets is its own, which
+they do not change: `s.Width(s.Fill)` with a `MaxHeight` keeps the full
+width and cuts the height, off the ratio, as CSS does. In a row an
+element is as wide as the row makes it and its ratio gives its height,
+as before 1.0. A 16:9 frame as wide as its column, 640 high at most:
+
+```go
+ui.Box().Style(s.MaxHeight(640), s.AspectRatio(16.0/9), s.Background(s.Palette.Surface))
+```
+
+An [Image](image.md) or a `ui.Video` at its picture's size keeps the
+picture's shape within such bounds by itself, without `AspectRatio`:
+`s.MaxWidth(s.Percent(100)), s.MaxHeight(640)`.
+
 ## Spacing
 
 - `Padding` (`s.Edges`) sets the room inside the element's border around

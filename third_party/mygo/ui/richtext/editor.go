@@ -152,6 +152,10 @@ type editor struct {
 	// revealHeld keeps the caret where the list holds it rather than
 	// revealing it, after an edit that set the selection.
 	revealHeld bool
+	// dragSelects is set while a drag extends the selection. The caret is
+	// at the pointer then, and dragScroll alone scrolls: to reveal the
+	// caret in a block taller than the editor would undo it.
+	dragSelects bool
 	// An input method's composition at the caret, its caret composeCaret
 	// runes in, and composeSelected what it selects in it, in UTF-16
 	// units; composeShown is it as the line shows it, its newlines spaces.
@@ -667,10 +671,10 @@ func (ed *editor) refresh() {
 		pv := ed.view(i, ed.width)
 		held := ed.revealHeld && ed.caretHeld(i)
 		ed.revealHeld = false
-		if held {
+		if held || ed.dragSelects {
 			// The list keeps the caret's line where it is (HoldRow), as
 			// an undo putting it back where it was: revealing it would
-			// let go of it.
+			// let go of it. A drag scrolls by itself.
 		} else if pv.block {
 			ed.list.Reveal(i, 0, max(pv.h, 1))
 		} else {

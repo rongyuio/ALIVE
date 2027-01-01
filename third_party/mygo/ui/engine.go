@@ -107,6 +107,9 @@ type engine struct {
 	// byFinger says a finger pressed last, not the mouse, and no key was
 	// typed since: what it focuses shows an on-screen keyboard.
 	byFinger bool
+	// tapped says the click being handled is a finger's tap, not a key's,
+	// the mouse's or assistive technology's.
+	tapped bool
 	// liftFocus defers moving focus out of a text input until pointerUp
 	// (before click) so the keyboard stays put while the finger is down.
 	liftFocus struct {

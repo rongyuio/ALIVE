@@ -139,10 +139,10 @@ func main() {
 | 平台 | 带网页的窗口需要 | 原生 UI 的窗口需要 |
 |---|---|---|
 | macOS 13 或更高版本 | 什么都不需要：WKWebView 是 macOS 的一部分 | 什么都不需要：它们用 Metal 绘制 |
-| Linux（x64、arm64） | GTK 4.14 或更高版本和 WebKitGTK 6.0：Debian 和 Ubuntu 上 `libwebkitgtk-6.0-4`，Fedora 上 `webkitgtk6.0`，Arch Linux 上 `webkitgtk-6.0` | 仅 GTK 4.14 或更高版本：用 Vulkan 绘制，没有 Vulkan 驱动时在 CPU 上绘制 |
+| Linux（x64、arm64） | GTK 4.6 或更高版本和 WebKitGTK 6.0：Debian 12+ 和 Ubuntu 22.04+（22.04 需 `jammy-updates`）上 `libwebkitgtk-6.0-4`，Fedora 上 `webkitgtk6.0`，Arch Linux 上 `webkitgtk-6.0` | 仅 GTK 4.6 或更高版本（Ubuntu 22.04、Debian 12、Fedora）：GTK 4.14+ 用 Vulkan 绘制，没有 Vulkan 驱动时在 CPU 上绘制 |
 | Windows 10 和 11（x64、arm64） | [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，Windows 11 已包含 | 什么都不需要：它们用 Direct3D 11 绘制 |
 
-所有窗口都显示原生 UI 的应用既不需要 WebKitGTK，也不需要 WebView2 Runtime。Linux 上的托盘图标需要一个显示 StatusNotifierItem 的面板，MyGo 自己通过 D-Bus 提供它们。在 Linux 上，除非应用主动启用，MyGo 会关闭 WebKitGTK 的 DMA-BUF 渲染器，见[在 Linux 上绘制网页](app.md#在-linux-上绘制网页)。
+所有窗口都显示原生 UI 的应用既不需要 WebKitGTK，也不需要 WebView2 Runtime。在低于 4.14 的 GTK 上，MyGo 会优雅降级：保留 GTK 默认渲染器、原生 UI 通过内存绘制、文件对话框改用 `GtkFileChooserNative`，无障碍树保持关闭。Linux 上的托盘图标需要一个显示 StatusNotifierItem 的面板，MyGo 自己通过 D-Bus 提供它们。在 Linux 上，除非应用主动启用，MyGo 会关闭 WebKitGTK 的 DMA-BUF 渲染器，见[在 Linux 上绘制网页](app.md#在-linux-上绘制网页)。
 
 显示网页的应用可以通过 `mygo.WebViewAvailable()` 检查系统是否有可用的 webview，在 `App.Run` 之前也能调用；如果没有，可改为打开原生 UI 窗口，其运行要求见表格最后一列。
 

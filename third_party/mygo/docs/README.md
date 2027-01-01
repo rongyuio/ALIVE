@@ -215,11 +215,14 @@ Apps run on:
 | Platform | Windows with web pages need | Windows of native UI need |
 |---|---|---|
 | macOS 13 or later | nothing: WKWebView is part of macOS | nothing: they draw with Metal |
-| Linux (x64, arm64) | GTK 4.14 or later and WebKitGTK 6.0: `libwebkitgtk-6.0-4` on Debian and Ubuntu, `webkitgtk6.0` on Fedora, `webkitgtk-6.0` on Arch Linux | GTK 4.14 or later alone: they draw with Vulkan, or on the CPU without a Vulkan driver |
+| Linux (x64, arm64) | GTK 4.6 or later and WebKitGTK 6.0: `libwebkitgtk-6.0-4` on Debian 12+ and Ubuntu 22.04+ (`jammy-updates` on 22.04), `webkitgtk6.0` on Fedora, `webkitgtk-6.0` on Arch Linux | GTK 4.6 or later alone (Ubuntu 22.04, Debian 12, Fedora): they draw with Vulkan on GTK 4.14+, or on the CPU without a Vulkan driver |
 | Windows 10 and 11 (x64, arm64) | the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 includes | nothing: they draw with Direct3D 11 |
 
 An app whose windows all show native UI needs neither WebKitGTK nor the
-WebView2 Runtime. Tray icons on Linux need a panel that shows
+WebView2 Runtime. On GTK before 4.14, MyGo degrades gracefully:
+GTK keeps its default renderer, native UI draws in memory, file dialogs
+use `GtkFileChooserNative`, and the assistive-technology tree is off.
+Tray icons on Linux need a panel that shows
 StatusNotifierItems, which MyGo serves over D-Bus itself.
 On Linux, MyGo turns WebKitGTK's DMA-BUF renderer off unless the app opts
 in, see [drawing web pages on Linux](app.md#drawing-web-pages-on-linux).

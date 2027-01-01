@@ -112,7 +112,7 @@ var (
 	cbSurfaceFocusIn, cbSurfaceFocusOut, cbSurfaceRealize                     ptr
 	cbSurfaceUnrealize, cbSurfaceTick, cbDrawHidden, cbPlaceLater, cbIMCommit ptr
 	cbIMPreedit, cbIMPreeditEnd, cbDMABUFRelease, cbDMABUFReleased            ptr
-	cbFrameRelease                                                            ptr
+	cbFrameRelease, cbClearSwallowTab                                         ptr
 	surfaceCursors                                                            = map[platform.Cursor]ptr{}
 )
 
@@ -152,8 +152,13 @@ func loadSurface() {
 		mustBind(t, &gtkSnapshotAppendTexture, "gtk_snapshot_append_texture")
 		mustBind(t, &gtkSnapshotPushRoundedClip, "gtk_snapshot_push_rounded_clip")
 		mustBind(t, &gtkSnapshotPop, "gtk_snapshot_pop")
-		mustBind(t, &gtkGraphicsOffloadNew, "gtk_graphics_offload_new")
-		mustBind(t, &gtkGraphicsOffloadSetChild, "gtk_graphics_offload_set_child")
+		// GtkGraphicsOffload came in GTK 4.14: without it, the widget is
+		// the window's content directly.
+		if !bind(t, &gtkGraphicsOffloadNew, "gtk_graphics_offload_new") ||
+			!bind(t, &gtkGraphicsOffloadSetChild, "gtk_graphics_offload_set_child") {
+			gtkGraphicsOffloadNew = nil
+			gtkGraphicsOffloadSetChild = nil
+		}
 		mustBind(t, &gtkIMMulticontextNew, "gtk_im_multicontext_new")
 		mustBind(t, &gtkIMContextSetClientWidget, "gtk_im_context_set_client_widget")
 		mustBind(t, &gtkIMContextFilterKeypress, "gtk_im_context_filter_keypress")
@@ -163,23 +168,28 @@ func loadSurface() {
 		mustBind(t, &gtkIMContextSetCursorLoc, "gtk_im_context_set_cursor_location")
 		mustBind(t, &gtkIMContextGetPreedit, "gtk_im_context_get_preedit_string")
 		mustBind(t, &gdkTouchEventGetEmulating, "gdk_touch_event_get_emulating_pointer")
-		mustBind(t, &gdkDisplayGetDmabufFormats, "gdk_display_get_dmabuf_formats")
-		mustBind(t, &gdkDmabufFormatsGetNFormats, "gdk_dmabuf_formats_get_n_formats")
-		mustBind(t, &gdkDmabufFormatsGetFormat, "gdk_dmabuf_formats_get_format")
-		mustBind(t, &gdkDmabufBuilderNew, "gdk_dmabuf_texture_builder_new")
-		mustBind(t, &gdkDmabufBuilderSetDisplay, "gdk_dmabuf_texture_builder_set_display")
-		mustBind(t, &gdkDmabufBuilderSetWidth, "gdk_dmabuf_texture_builder_set_width")
-		mustBind(t, &gdkDmabufBuilderSetHeight, "gdk_dmabuf_texture_builder_set_height")
-		mustBind(t, &gdkDmabufBuilderSetFourcc, "gdk_dmabuf_texture_builder_set_fourcc")
-		mustBind(t, &gdkDmabufBuilderSetModifier, "gdk_dmabuf_texture_builder_set_modifier")
-		mustBind(t, &gdkDmabufBuilderSetPremult, "gdk_dmabuf_texture_builder_set_premultiplied")
-		mustBind(t, &gdkDmabufBuilderSetNPlanes, "gdk_dmabuf_texture_builder_set_n_planes")
-		mustBind(t, &gdkDmabufBuilderSetFD, "gdk_dmabuf_texture_builder_set_fd")
-		mustBind(t, &gdkDmabufBuilderSetStride, "gdk_dmabuf_texture_builder_set_stride")
-		mustBind(t, &gdkDmabufBuilderSetOffset, "gdk_dmabuf_texture_builder_set_offset")
-		mustBind(t, &gdkDmabufBuilderSetUpdateTex, "gdk_dmabuf_texture_builder_set_update_texture")
-		mustBind(t, &gdkDmabufBuilderSetUpdateReg, "gdk_dmabuf_texture_builder_set_update_region")
-		mustBind(t, &gdkDmabufBuilderBuild, "gdk_dmabuf_texture_builder_build")
+		// GdkDmabufTexture and its builder came in GTK 4.14: without them
+		// the GPU renderers draw into memory (PresentDamage).
+		if !bind(t, &gdkDisplayGetDmabufFormats, "gdk_display_get_dmabuf_formats") ||
+			!bind(t, &gdkDmabufFormatsGetNFormats, "gdk_dmabuf_formats_get_n_formats") ||
+			!bind(t, &gdkDmabufFormatsGetFormat, "gdk_dmabuf_formats_get_format") ||
+			!bind(t, &gdkDmabufBuilderNew, "gdk_dmabuf_texture_builder_new") ||
+			!bind(t, &gdkDmabufBuilderSetDisplay, "gdk_dmabuf_texture_builder_set_display") ||
+			!bind(t, &gdkDmabufBuilderSetWidth, "gdk_dmabuf_texture_builder_set_width") ||
+			!bind(t, &gdkDmabufBuilderSetHeight, "gdk_dmabuf_texture_builder_set_height") ||
+			!bind(t, &gdkDmabufBuilderSetFourcc, "gdk_dmabuf_texture_builder_set_fourcc") ||
+			!bind(t, &gdkDmabufBuilderSetModifier, "gdk_dmabuf_texture_builder_set_modifier") ||
+			!bind(t, &gdkDmabufBuilderSetPremult, "gdk_dmabuf_texture_builder_set_premultiplied") ||
+			!bind(t, &gdkDmabufBuilderSetNPlanes, "gdk_dmabuf_texture_builder_set_n_planes") ||
+			!bind(t, &gdkDmabufBuilderSetFD, "gdk_dmabuf_texture_builder_set_fd") ||
+			!bind(t, &gdkDmabufBuilderSetStride, "gdk_dmabuf_texture_builder_set_stride") ||
+			!bind(t, &gdkDmabufBuilderSetOffset, "gdk_dmabuf_texture_builder_set_offset") ||
+			!bind(t, &gdkDmabufBuilderSetUpdateTex, "gdk_dmabuf_texture_builder_set_update_texture") ||
+			!bind(t, &gdkDmabufBuilderSetUpdateReg, "gdk_dmabuf_texture_builder_set_update_region") ||
+			!bind(t, &gdkDmabufBuilderBuild, "gdk_dmabuf_texture_builder_build") {
+			gdkDisplayGetDmabufFormats = nil
+			gdkDmabufBuilderNew = nil
+		}
 		if !bind(t, &gdkMemoryBuilderNew, "gdk_memory_texture_builder_new") ||
 			!bind(t, &gdkMemoryBuilderSetBytes, "gdk_memory_texture_builder_set_bytes") ||
 			!bind(t, &gdkMemoryBuilderSetStride, "gdk_memory_texture_builder_set_stride") ||
@@ -276,8 +286,14 @@ type surface struct {
 
 	focused   bool // the focus controller has entered the area
 	textInput bool
-	caret     platform.RectF
-	input     platform.TextInputState
+	// imActive tells that the GtkIMContext has the focus (FocusIn was
+	// called and FocusOut not yet). It is separate from imFocused, the
+	// focused element's wish, and focused, the controller's enter/leave:
+	// GTK reports a widget as unfocused inside its focus-in signal, where
+	// SetTextInput may run before the widget's focus is set.
+	imActive bool
+	caret    platform.RectF
+	input    platform.TextInputState
 	// down are the keys held, which tell a press's auto-repeat.
 	down keysDown
 	// lastPointer is the last press of the first button, or the motion
@@ -302,6 +318,16 @@ type surface struct {
 
 	// capture gives the content every key pressed first (CaptureKeys).
 	capture bool
+	// swallowTab ignores the duplicate Tab key press GTK before 4.14
+	// delivers to the surface right after an embedded web view's tabOut.
+	swallowTab swallowedTab
+}
+
+type swallowedTab struct {
+	active  bool
+	time    uint32
+	keycode uint32
+	back    bool
 }
 
 func (w *window) createSurface() {
@@ -311,8 +337,10 @@ func (w *window) createSurface() {
 	s.im = gtkIMMulticontextNew()
 	s.area = newWidget()
 	gtkWidgetSetFocusable(s.area, true)
-	s.offload = gtkGraphicsOffloadNew(s.area)
-	gObjectUnref(s.area) // the offload holds it
+	if gtkGraphicsOffloadNew != nil {
+		s.offload = gtkGraphicsOffloadNew(s.area)
+		gObjectUnref(s.area) // the offload holds it
+	}
 	legacy := gtkEventControllerLegacyNew()
 	connect(legacy, "event", cbSurfaceEvent, data)
 	gtkWidgetAddController(s.area, legacy)
@@ -419,7 +447,7 @@ func (s *surface) Size() (float64, float64, float64) {
 // scale returns how many device pixels a DIP of the surface is, which GDK
 // may tell in fractions.
 func (s *surface) scale() float64 {
-	if surf := widgetSurface(s.area); surf != 0 {
+	if surf := widgetSurface(s.area); surf != 0 && gdkSurfaceGetScale != nil {
 		if scale := gdkSurfaceGetScale(surf); scale > 0 {
 			return scale
 		}
@@ -581,7 +609,8 @@ func region(rects []image.Rectangle) ptr {
 // blend).
 func (s *surface) memoryFormat() int32 {
 	const premultipliedBGRA, opaqueBGRX = 0, 29
-	if s.w.opts.Transparent || s.layers != 0 {
+	// GDK_MEMORY_B8G8R8X8 came in GTK 4.14.
+	if s.w.opts.Transparent || s.layers != 0 || gtkMinor < 14 {
 		return premultipliedBGRA
 	}
 	return opaqueBGRX
@@ -646,6 +675,9 @@ func (s *surface) DisplayBackend() string {
 // DMABUFFormats returns the formats and modifiers of DMA-BUFs GTK shows:
 // those its renderer imports, and the linear ones it maps.
 func (s *surface) DMABUFFormats() []platform.DMABUFFormat {
+	if gdkDisplayGetDmabufFormats == nil {
+		return nil
+	}
 	formats := gdkDisplayGetDmabufFormats(gtkWidgetGetDisplay(s.area))
 	if formats == 0 {
 		return nil
@@ -672,7 +704,7 @@ func (s *surface) PresentDMABUF(buf platform.DMABUF, damage []image.Rectangle, r
 		releaseLater(release)
 		return true
 	}
-	if len(buf.Planes) == 0 {
+	if len(buf.Planes) == 0 || gdkDmabufBuilderNew == nil {
 		releaseLater(release)
 		return false
 	}
@@ -853,20 +885,17 @@ func (s *surface) SetCursor(c platform.Cursor) {
 
 func (s *surface) focusIn() {
 	// GTK can send enter before gtk_widget_has_focus becomes true.
-	// SurfaceFocus can call SetTextInput to reactivate an editor
-	// that lost the input method on blur.
+	// SurfaceFocus can call SetTextInput to reactivate an editor that
+	// lost the input method on blur, so the content hears the focus first
+	// and the input context follows the state it leaves.
 	s.focused = true
-	if s.imFocused() {
-		gtkIMContextFocusIn(s.im)
-	}
 	s.send(platform.SurfaceEvent{Kind: platform.SurfaceFocus})
+	s.focusIM(s.imFocused())
 }
 
 func (s *surface) focusOut() {
 	s.focused = false
-	if s.imFocused() {
-		gtkIMContextFocusOut(s.im)
-	}
+	s.focusIM(false)
 	s.down.clear()
 	s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
 }
@@ -885,18 +914,30 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 	// then takes the keyboard as text input, and delivers a held key's
 	// auto-repeat as a release and a press each, where it comes as presses
 	// with no release between otherwise (keysDown tells a repeat by that).
-	if was, want := s.imFocused(), active && !t.NoInputMethod; s.focused && want != was {
-		if want {
-			gtkIMContextFocusIn(s.im)
-		} else {
-			gtkIMContextFocusOut(s.im)
-		}
-	}
 	s.input = t
 	s.textInput, s.caret = active, caret
+	s.focusIM(s.imFocused())
 	if active {
 		r := gdkRectangle{X: int32(caret.X), Y: int32(caret.Y), Width: max(int32(caret.W), 1), Height: int32(caret.H + 0.5)}
 		gtkIMContextSetCursorLoc(s.im, &r)
+	}
+}
+
+// focusIM gives the input context its focus when want and the surface has
+// it, or takes it away otherwise. It tracks the context's own focus state
+// (imActive) separately from imFocused, the focused element's wish, and
+// focused, the controller's enter/leave, because GTK reports a widget as
+// unfocused inside its focus-in signal, where SetTextInput may run before
+// the widget's focus is set.
+func (s *surface) focusIM(want bool) {
+	if want && s.focused {
+		if !s.imActive {
+			gtkIMContextFocusIn(s.im)
+			s.imActive = true
+		}
+	} else if s.imActive {
+		gtkIMContextFocusOut(s.im)
+		s.imActive = false
 	}
 }
 
@@ -1258,7 +1299,9 @@ func scrollEvent(event ptr, x, y float64) platform.SurfaceEvent {
 	gdkScrollEventGetDeltas(event, &dx, &dy)
 	switch dir := gdkScrollEventGetDirection(event); dir {
 	case 4: // smooth: a touchpad's, or on X11 one in the wheel's unit
-		if gdkScrollEventGetUnit(event) == gdkScrollUnitSurface {
+		// GdkScrollEvent:unit came in GTK 4.8: before, smooth events use
+		// the wheel's unit, as X11's do.
+		if gdkScrollEventGetUnit != nil && gdkScrollEventGetUnit(event) == gdkScrollUnitSurface {
 			ev.DX, ev.DY, ev.Precise = dx*touchpadScale, dy*touchpadScale, true
 			break
 		}
@@ -1472,6 +1515,17 @@ func keyCode(keycode uint32) platform.KeyCode {
 
 // keyEvent handles a GdkKeyEvent, and reports whether it stops there.
 func (s *surface) keyEvent(typ int32, event ptr) bool {
+	if typ == gdkKeyPress && s.swallowTab.active {
+		keyval := gdkKeyEventGetKeyval(event)
+		keycode := gdkKeyEventGetKeycode(event)
+		back := keyval == 0xfe20 || gdkMods(gdkEventGetModifierState(event))&platform.ModShift != 0
+		match := isTabKeyval(keyval) && keycode == s.swallowTab.keycode &&
+			gdkEventGetTime(event) == s.swallowTab.time && back == s.swallowTab.back
+		s.swallowTab.active = false
+		if match {
+			return true
+		}
+	}
 	kind := platform.KeyPressed
 	repeat := false
 	keyval, keycode, state := gdkKeyEventGetKeyval(event), gdkKeyEventGetKeycode(event), gdkEventGetModifierState(event)
@@ -1486,6 +1540,7 @@ func (s *surface) keyEvent(typ int32, event ptr) bool {
 		s.pressing = event
 		defer func() { s.pressing = 0 }()
 	}
+	wasTextInput := s.textInput
 	if s.rawInput() {
 		if kind == platform.KeyPressed {
 			defer s.typed(keyval, state)
@@ -1501,12 +1556,25 @@ func (s *surface) keyEvent(typ int32, event ptr) bool {
 		}
 		return true
 	}
-	return s.key(kind, keyval, keycode, state, repeat)
+	stop, handled := s.key(kind, keyval, keycode, state, repeat)
+	// A key handler that moved focus into a text input and left the key
+	// unhandled activated the input context after the filter check above:
+	// hand the press to the input method (or raw typing) now so the first
+	// character is not dropped (#4954).
+	if kind == platform.KeyPressed && !wasTextInput && s.textInput && !handled && !s.w.closed &&
+		modifierKeyval(keyval) == 0 && gdkMods(state)&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) == 0 {
+		if s.rawInput() {
+			s.typed(keyval, state)
+		} else {
+			gtkIMContextFilterKeypress(s.im, event)
+		}
+	}
+	return stop
 }
 
 // key sends a key's press or release, not taken by an input method, and
-// reports whether the content took it.
-func (s *surface) key(kind platform.SurfaceEventKind, keyval, keycode, state uint32, repeat bool) bool {
+// reports whether the content took it and whether a handler acted on it.
+func (s *surface) key(kind platform.SurfaceEventKind, keyval, keycode, state uint32, repeat bool) (stop, handled bool) {
 	// A modifier key on its own: the state is the one before the
 	// event, so the key's own bit goes in or out, unless the same
 	// modifier of the other side stays held.
@@ -1518,7 +1586,8 @@ func (s *surface) key(kind platform.SurfaceEventKind, keyval, keycode, state uin
 			mods &^= bit
 		}
 		s.send(platform.SurfaceEvent{Kind: platform.ModifiersChanged, Mods: mods})
-		return s.rawKey(kind, keycode, mods, repeat)
+		taken := s.rawKey(kind, keycode, mods, repeat)
+		return taken, taken
 	}
 	k := keyvalKey(keyval)
 	mods := gdkMods(state)
@@ -1532,19 +1601,22 @@ func (s *surface) key(kind platform.SurfaceEventKind, keyval, keycode, state uin
 		switch {
 		case kind == platform.KeyReleased && physical != platform.KeyUnknown:
 			s.send(platform.SurfaceEvent{Kind: kind, PhysicalKey: physical, Code: code, Mods: mods})
-			return false
+			return false, false
 		case !platform.KeyByPosition(k, physical, mods):
-			return s.rawKey(kind, keycode, mods, repeat)
+			taken := s.rawKey(kind, keycode, mods, repeat)
+			return taken, taken
 		}
 	}
-	taken := s.send(platform.SurfaceEvent{Kind: kind, Key: k, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat})
+	taken := s.send(platform.SurfaceEvent{Kind: kind, Key: k, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat, Handled: &handled})
 	if !taken && kind == platform.KeyPressed && len(s.w.roleKeys) > 0 {
 		// The key stops here, so the shortcuts of items with a role,
 		// which are in the bubble phase, never see it: a key the content
 		// leaves runs its item, as under a web view (cbWebViewKey).
-		s.w.roleKey(keyval, keycode, state)
+		if s.w.roleKey(keyval, keycode, state) {
+			handled = true
+		}
 	}
-	return true
+	return true, handled
 }
 
 // rawKey sends a key shortcuts have no name for, whose keyval tells nothing
@@ -1709,6 +1781,12 @@ func initSurfaceCallbacks() {
 	})
 	// GTK let go of the buffer of a frame drawn in memory, on any thread.
 	cbFrameRelease = purego.NewCallback(func(data ptr) { releaseFrame(data) })
+	cbClearSwallowTab = purego.NewCallback(func(data ptr) int32 {
+		if s := b().surfaceOf(data); s != nil {
+			s.swallowTab.active = false
+		}
+		return 0 // G_SOURCE_REMOVE
+	})
 	cbDMABUFReleased = purego.NewCallback(func(data ptr) int32 {
 		releasedMu.Lock()
 		fns := released

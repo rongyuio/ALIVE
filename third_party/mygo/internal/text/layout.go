@@ -630,6 +630,9 @@ type System struct {
 	// runs holds joined glyphs (GlyphRun).
 	runs  map[runKey]*atlasEntry
 	masks map[uint64]*atlasEntry
+	// entrySlab batches atlasEntry allocations so caching new glyphs
+	// allocates once per slab instead of once per glyph.
+	entrySlab []atlasEntry
 	// transient holds the masks drawn for the frame being painted alone,
 	// recent a frame each was requested in (failed requests too), and
 	// transientUses counts the times Mask returned one of them (TransientUses).
@@ -886,6 +889,7 @@ func (s *System) forgetAtlased() {
 	s.clearFastGlyphs()
 	clear(s.runs)
 	clear(s.masks)
+	s.entrySlab = nil
 	clear(s.transient)
 	s.transientSizes = nil
 	clear(s.recent)
@@ -1544,13 +1548,23 @@ func (s *System) EndFrame() {
 	}
 }
 
-// ReleaseShaping lets go of what the engine keeps of text shaped lately, for
-// when a window goes idle: the next frames shape it again.
+// ReleaseShaping lets go of what the engine keeps of text shaped lately
+// and cached layouts not used by the most recent frames, for when a
+// window rests: visible text nodes hold their own layout pointers, and
+// anything else shapes again when needed.
 func (s *System) ReleaseShaping() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if k, ok := s.eng.(shapingKeeper); ok {
 		k.releaseShaping()
+	}
+	evicted := false
+	for s.oldest != nil && uint32(s.frame)-s.oldest.used >= liveLayoutFrames {
+		s.removeLayout(s.oldest)
+		evicted = true
+	}
+	if evicted && len(s.layouts) == 0 {
+		s.layouts = map[uint64]*cached{}
 	}
 }
 

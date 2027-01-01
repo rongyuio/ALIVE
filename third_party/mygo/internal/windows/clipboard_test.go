@@ -420,3 +420,100 @@ func TestDecodedPNG(t *testing.T) {
 	}
 	runtime.KeepAlive(img)
 }
+
+// Clipboard writes must advertise and render standard formats (CF_UNICODETEXT,
+// HTML Format, registered MIME types) as TYMED_HGLOBAL rather than TYMED_ISTREAM,
+// both before and after Flush, so consumers such as WPS Writer can paste them.
+func TestClipboardOffersHGlobal(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if hr, _, _ := procOleInitialize.Call(0); failed(hr) {
+		t.Fatal(hresultError("OleInitialize", hr))
+	}
+	defer ole32.NewProc("OleUninitialize").Call()
+	dropOnce.Do(initDropTarget)
+
+	procOleGetClipboard := ole32.NewProc("OleGetClipboard")
+	hwnd := createWindow(0, "STATIC", "", 0, 0, 0, 0, 0, 0)
+	if hwnd == 0 {
+		t.Fatal("cannot create the clipboard's owner")
+	}
+	defer procDestroyWindow.Call(hwnd)
+	c := clipboard{&Backend{appHwnd: hwnd}}
+	defer c.Close()
+
+	const html = "<p><b>Hello</b></p>"
+	const text = "Hello"
+	d := transfer.New(transfer.NewItem(
+		transfer.Bytes(transfer.HTML, []byte(html)),
+		transfer.Bytes(transfer.Text, []byte(text)),
+	))
+	if err := c.WriteData(d, false, nil); err != nil {
+		t.Fatalf("WriteData: %v", err)
+	}
+
+	cfTextHTML := uint16(registerClipboardFormat(string(transfer.HTML)))
+	cfTextPlain := uint16(registerClipboardFormat(string(transfer.Text)))
+	checkFormats := []uint16{cfUnicodeText, uint16(cfHTML), cfTextHTML, cfTextPlain}
+
+	check := func(phase string) {
+		t.Helper()
+		var obj uintptr
+		if hr, _, _ := procOleGetClipboard.Call(uintptr(unsafe.Pointer(&obj))); failed(hr) || obj == 0 {
+			t.Fatalf("%s: OleGetClipboard failed: %#x", phase, hr)
+		}
+		defer release(obj)
+
+		var enum uintptr
+		if hr := comCall(obj, dataEnumFormatEtc, 1, uintptr(unsafe.Pointer(&enum))); hr != sOK || enum == 0 {
+			t.Fatalf("%s: EnumFormatEtc failed: %#x", phase, hr)
+		}
+		seen := map[uint16]uint32{}
+		for {
+			var fe formatEtc
+			if comCall(enum, 3, 1, uintptr(unsafe.Pointer(&fe)), 0) != sOK {
+				break
+			}
+			if fe.Device != 0 {
+				procCoTaskMemFree.Call(fe.Device)
+			}
+			if slices.Contains(checkFormats, fe.Format) {
+				seen[fe.Format] = fe.Tymed
+			}
+		}
+		release(enum)
+
+		for _, id := range checkFormats {
+			tymed, ok := seen[id]
+			if !ok {
+				t.Fatalf("%s: format %d missing from EnumFormatEtc", phase, id)
+			}
+			if tymed != tymedHGlobal {
+				t.Fatalf("%s: format %d enumerated tymed=%d, want %d (TYMED_HGLOBAL)", phase, id, tymed, tymedHGlobal)
+			}
+			q := formatEtc{Format: id, Aspect: dvaspectContent, Index: -1, Tymed: tymedHGlobal | tymedStream}
+			var m stgMedium
+			if hr := comCall(obj, dataGetData, uintptr(unsafe.Pointer(&q)), uintptr(unsafe.Pointer(&m))); hr != sOK {
+				t.Fatalf("%s: GetData(format=%d) failed: %#x", phase, id, hr)
+			}
+			gotTymed := m.Tymed
+			procReleaseStgMedium.Call(uintptr(unsafe.Pointer(&m)))
+			if gotTymed != tymedHGlobal {
+				t.Fatalf("%s: GetData(format=%d, HGLOBAL|ISTREAM) returned tymed=%d, want %d", phase, id, gotTymed, tymedHGlobal)
+			}
+		}
+
+		if got := c.ReadHTML(); got != html {
+			t.Fatalf("%s: ReadHTML = %q, want %q", phase, got, html)
+		}
+		if got := c.ReadText(); got != text {
+			t.Fatalf("%s: ReadText = %q, want %q", phase, got, text)
+		}
+	}
+
+	check("before Flush")
+	if err := c.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	check("after Flush")
+}

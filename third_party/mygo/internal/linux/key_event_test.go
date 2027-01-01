@@ -232,3 +232,84 @@ func TestRoleActionByPlace(t *testing.T) {
 		}
 	}
 }
+
+// Moving focus into a text input inside an unhandled KeyPressed handler must
+// feed that press to the newly active input method (or raw typing) so the
+// first character is not lost (#4954).
+func TestKeyEventFocusTextInputEngagesIM(t *testing.T) {
+	origFilter := gtkIMContextFilterKeypress
+	t.Cleanup(func() { gtkIMContextFilterKeypress = origFilter })
+
+	t.Run("IME text input receives first press", func(t *testing.T) {
+		var filtered int
+		gtkIMContextFilterKeypress = func(_, _ ptr) bool {
+			filtered++
+			return true
+		}
+		s, sink := keySurface(t)
+		sink.taken = func(ev platform.SurfaceEvent) bool {
+			if ev.Kind == platform.KeyPressed {
+				s.textInput = true
+				s.input = platform.TextInputState{Active: true}
+			}
+			return false
+		}
+		sendKey(s, gdkKeyPress, 'p', 25, 0)
+		if filtered != 1 {
+			t.Fatalf("gtkIMContextFilterKeypress called %d times, want 1", filtered)
+		}
+	})
+
+	t.Run("NoInputMethod text input types first press", func(t *testing.T) {
+		var filtered int
+		gtkIMContextFilterKeypress = func(_, _ ptr) bool {
+			filtered++
+			return true
+		}
+		s, sink := keySurface(t)
+		sink.taken = func(ev platform.SurfaceEvent) bool {
+			if ev.Kind == platform.KeyPressed {
+				s.textInput = true
+				s.input = platform.TextInputState{Active: true, NoInputMethod: true}
+			}
+			return false
+		}
+		sendKey(s, gdkKeyPress, 'p', 25, 0)
+		if filtered != 0 {
+			t.Fatalf("gtkIMContextFilterKeypress called %d times, want 0", filtered)
+		}
+		var text string
+		for _, ev := range sink.got {
+			if ev.Kind == platform.TextInput {
+				text += ev.Text
+			}
+		}
+		if text != "p" {
+			t.Fatalf("TextInput = %q, want %q", text, "p")
+		}
+	})
+
+	t.Run("handled key does not engage IM", func(t *testing.T) {
+		var filtered int
+		gtkIMContextFilterKeypress = func(_, _ ptr) bool {
+			filtered++
+			return true
+		}
+		s, sink := keySurface(t)
+		sink.taken = func(ev platform.SurfaceEvent) bool {
+			if ev.Kind == platform.KeyPressed {
+				s.textInput = true
+				s.input = platform.TextInputState{Active: true}
+				if ev.Handled != nil {
+					*ev.Handled = true
+				}
+				return true
+			}
+			return false
+		}
+		sendKey(s, gdkKeyPress, '/', 53, 0)
+		if filtered != 0 {
+			t.Fatalf("gtkIMContextFilterKeypress called %d times, want 0", filtered)
+		}
+	})
+}

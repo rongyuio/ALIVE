@@ -22,7 +22,7 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
         // Over the window the user is in, which an iPad may have several of.
         let active = UIApplication.shared.connectedScenes.lazy
             .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }
+            .first { $0.session.role == .windowApplication && $0.activationState == .foregroundActive }
         var vc: UIViewController = active?.keyWindow?.rootViewController ?? root
         while let p = vc.presentedViewController { vc = p }
         return vc
@@ -358,6 +358,13 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
             r.text = pb.string ?? ""
             r.ok = true
         }
+        return r
+    }
+
+    func clipboardHolds() -> ClipboardHoldsReply {
+        var r = ClipboardHoldsReply()
+        r.text = UIPasteboard.general.hasStrings
+        r.image = UIPasteboard.general.hasImages
         return r
     }
 
@@ -856,21 +863,7 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
     }
 
     func setBarItems(_ c: SetBarItemsCall) {
-        guard let w = windows[c.id] else { return }
-        var items: [UIBarButtonItem] = []
-        for (i, title) in c.titles.enumerated() {
-            let id = c.id
-            let action = UIAction(title: title) { _ in Go.send(Event.barItemClicked(id: id, index: i)) }
-            var image = c.symbols[i].isEmpty ? nil : UIImage(systemName: c.symbols[i])
-            if image == nil, let d = Data(base64Encoded: c.icons[i]), !d.isEmpty {
-                image = UIImage(data: d, scale: 3)?.withRenderingMode(.alwaysTemplate)
-            }
-            let item = UIBarButtonItem(primaryAction: action)
-            item.image = image
-            item.accessibilityLabel = title
-            items.append(item)
-        }
-        Navigation.shared.controller(w).navigationItem.rightBarButtonItems = items.reversed()
+        if let w = windows[c.id] { Navigation.shared.setBarItems(w, c) }
     }
 
     func pluginCall(_ c: PluginCallCall) { PluginHost.call(c) }

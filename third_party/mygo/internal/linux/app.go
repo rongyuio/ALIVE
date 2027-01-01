@@ -314,7 +314,11 @@ func (a appController) Activate() {
 
 func (a appController) Hide() {
 	for _, w := range a.b.windows {
+		if w.closed {
+			continue
+		}
 		gtkWidgetSetVisible(w.win, false)
+		w.clearInitialMinimize()
 	}
 }
 
@@ -323,6 +327,7 @@ func (a appController) Unhide() {
 		if w.closed || w.popover {
 			continue // a flyout shows by showFlyout, where it is placed
 		}
+		w.clearInitialMinimize()
 		gtkWidgetSetVisible(w.win, true)
 	}
 }

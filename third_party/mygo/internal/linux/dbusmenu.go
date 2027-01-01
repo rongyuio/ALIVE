@@ -403,8 +403,10 @@ func (t *tray) menuEvent(id int32, event string) {
 	if it.Type == platform.MenuItemSeparator || it.Submenu != nil || !it.Enabled {
 		return
 	}
-	if t.b.h != nil {
-		t.b.h.MenuItemClicked(it.ID)
+	token := t.token
+	t.token = ""
+	if t.b != nil && t.b.h != nil {
+		withActivationToken(token, func() { t.b.h.MenuItemClicked(it.ID) })
 	}
 }
 

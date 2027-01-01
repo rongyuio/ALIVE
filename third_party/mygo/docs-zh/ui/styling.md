@@ -303,7 +303,12 @@ ui.Effect(func() {
 })
 ```
 
-不接收键盘输入的窗口以 `Theme.InactiveAccent` 绘制强调色（见[窗口](windows.md#活动隐藏和区域)）。
+不接收键盘输入的窗口会将强调色淡化为 `Theme.InactiveAccent`（`LightTheme` 和 `DarkTheme` 默认使用中性灰，`WithAccent` 会保留它，与 AppKit 在非活动窗口中淡化任意强调色一致；见[窗口](windows.md#活动隐藏和区域)）。若要在未聚焦的窗口中也保留品牌强调色，将 `InactiveAccent` 清为零值：
+
+```go
+brand := ui.LightTheme().WithAccent(s.Hex("#0078d4"))
+brand.InactiveAccent = s.Color{}
+```
 
 ### 视图局部的主题
 

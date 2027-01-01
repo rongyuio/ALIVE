@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"bytes"
 	"image/color"
+	"runtime"
 	"testing"
+	"weak"
 
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/style"
@@ -233,19 +236,23 @@ func TestMaskLayersAreKept(t *testing.T) {
 	}
 	var img *scene.Image
 	for _, c := range clips() {
-		img = c.img
+		img = c.img.Value()
+	}
+	if img == nil {
+		t.Fatal("no live mask")
 	}
 	repaint.Set(1)
 	tt.Frame()
 	for _, c := range clips() {
-		if c.img != img {
+		if c.img.Value() != img {
 			t.Error("the mask was made again")
 		}
 	}
 	tt.SetScale(2)
 	wide := false
 	for _, c := range clips() {
-		wide = wide || c.img.W == 200 && c.used == tt.e.paints
+		img := c.img.Value()
+		wide = wide || img != nil && img.W == 200 && c.used == tt.e.paints
 	}
 	if !wide {
 		t.Error("at twice the scale, no mask twice as wide")
@@ -323,9 +330,9 @@ func TestClipPathMaskIsKept(t *testing.T) {
 			p.ClipPath(&tri, func() { p.Fill(r, gRed, 0) })
 		})
 	}, 120, 120)
-	img := func() any {
+	img := func() *scene.Image {
 		for _, c := range tt.e.pathState().clips {
-			return c.img
+			return c.img.Value()
 		}
 		return nil
 	}
@@ -415,5 +422,53 @@ func TestKeptMaskSweepsOncePerPaint(t *testing.T) {
 	}
 	if _, ok := ps.clips[2]; ok {
 		t.Error("previous paint's entry survived the next paint's sweep")
+	}
+}
+
+// The scene keeps its clip mask when repainted. Once the scene drops
+// the mask its pixels can go even if no other shape misses the cache.
+func TestUnusedClipMaskPixels(t *testing.T) {
+	show := true
+	var view Element
+	tt := NewTester(func() {
+		view = Box().Style(style.Width(128), style.Height(96)).Draw(func(p *Painter, r Rect) {
+			var large, small Path
+			if show {
+				large.MoveTo(0, 0).LineTo(128, 0).LineTo(0, 96).Close()
+				p.ClipPath(&large, func() { p.Fill(r, gRed, 0) })
+			}
+			small.MoveTo(0, 0).LineTo(16, 0).LineTo(0, 16).Close()
+			p.ClipPath(&small, func() { p.Fill(r, gBlue, 0) })
+		})
+	}, 128, 96)
+	defer tt.Close()
+	if len(tt.e.prev.Images) != 2 {
+		t.Fatalf("want two clip masks, got %d", len(tt.e.prev.Images))
+	}
+	want := bytes.Clone(tt.Image().Pix)
+	gone := weak.Make(&tt.e.prev.Images[0].Pix[0])
+	kept := tt.e.prev.Images[1]
+	show = false
+	for range 3 {
+		view.Repaint()
+		tt.Frame()
+	}
+	if images := tt.e.prev.Images; len(images) != 1 || images[0] != kept {
+		t.Fatal("the scene did not keep just the small mask")
+	}
+	for range 3 {
+		runtime.GC()
+	}
+	if gone.Value() != nil {
+		t.Error("pixels of a clip no scene uses are still live")
+	}
+	show = true
+	view.Repaint()
+	tt.Frame()
+	if !bytes.Equal(want, tt.Image().Pix) {
+		t.Error("the clip changed on its return")
+	}
+	if images := tt.e.prev.Images; len(images) != 2 || images[1] != kept {
+		t.Error("the small mask was made again")
 	}
 }

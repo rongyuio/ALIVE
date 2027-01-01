@@ -27,7 +27,7 @@ func TestAccessibilityScrollAnswers(t *testing.T) {
 		handled bool
 	}{
 		{"scrollDown", true}, {"scrollUp", false}, {"scrollLeft", false}, {"scrollRight", false},
-		{"press", true}, {"scrollIntoView", true}, {"fly", false},
+		{"press", true}, {"longPress", true}, {"scrollIntoView", true}, {"fly", false},
 	} {
 		var handled bool
 		h.onUI(func() {

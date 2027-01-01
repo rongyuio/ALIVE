@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/internal/gpu"
 	"github.com/egoist/mygo/internal/raster"
@@ -349,6 +350,8 @@ type effectState struct {
 	// (System.TransientUses): it renders again in the next, as renderers
 	// may draw it from its scene later, having freed its texture.
 	fleeting bool
+	// frozenAt is the time what a frozen layer shows is of (freeze).
+	frozenAt time.Time
 }
 
 // maxEffectLayer bounds the side of an effect's layer, in pixels.
@@ -515,7 +518,7 @@ func (e *engine) setSlideLayer(id nodeID, on, freeze bool) {
 		st := e.layer(id)
 		if !st.slide || st.freeze != freeze {
 			st.slide = true
-			st.freeze = freeze
+			st.freeze, st.frozenAt = freeze, time.Time{}
 			st.apart = false
 			e.mark(id, dirtyPaint)
 		}
@@ -666,7 +669,17 @@ func (p *Painter) paintLayer(id nodeID, st *effectState, x, y float32) (inLayer 
 		// it paints the pixels it paints in the window, and nothing
 		// beyond its part of the layer.
 		uses := e.text.TransientUses()
-		sp := &Painter{e: e, s: ls, prev: ls, scale: s, opacity: 1, clip: unbounded, layerOf: id, copying: p.copying, copies: p.copies}
+		sp := &Painter{e: e, s: ls, prev: ls, scale: s, opacity: 1, clip: unbounded, layerOf: id, copying: p.copying, copies: p.copies, now: p.now}
+		if slideOnly && st.freeze {
+			// Rendered again for its fleeting masks, it shows the same
+			// moment: a shape that moves with Now asks for the mask it had,
+			// which then stays, rather than for a new fleeting one in each
+			// frame.
+			if st.frozenAt.IsZero() {
+				st.frozenAt = p.Now()
+			}
+			sp.now = st.frozenAt
+		}
 		content := func() { sp.self(id, x-x0/s, y-y0/s, [3]int32{}, [3]int32{}, false) }
 		if part {
 			sp.clip = Rect{W: float32(w) / s, H: float32(h) / s}

@@ -151,7 +151,7 @@ func (tn *textNode) paintBlurred(p *Painter, l *text.Layout, x, y float32, ts *t
 	ls.MaskAtlas, ls.ColorAtlas, ls.Text = p.s.MaskAtlas, p.s.ColorAtlas, p.s.Text
 	// The words moved to the layer's corner, unposed, so that they paint
 	// the pixels they paint in the window.
-	sp := &Painter{e: e, s: ls, prev: ls, scale: s, opacity: 1, clip: unbounded, copying: p.copying, copies: p.copies}
+	sp := &Painter{e: e, s: ls, prev: ls, scale: s, opacity: 1, clip: unbounded, copying: p.copying, copies: p.copies, now: p.now}
 	content := func() { tn.paintAll(sp, l, x-lx/s, y-ly/s, ts) }
 	if part {
 		sp.clip = Rect{W: float32(w) / s, H: float32(h) / s}

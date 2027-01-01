@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -498,4 +499,187 @@ func TestStopsScrolling(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Rows built as a List restores its place or jumps via ScrollState bind
+// ScrollStates of their own during scrollTracks.sync: they must be kept,
+// applied in the same frame, and keep tracking scroll afterwards (#5015).
+func TestListRowScrollStateAfterRestoreAndJump(t *testing.T) {
+	items := ints(60)
+
+	t.Run("shown again", func(t *testing.T) {
+		states := make([]*ScrollState, len(items))
+		shown, place := NewSignal(true), NewScrollState()
+		tt := NewTester(func() {
+			Show(shown, func() {
+				List(items, self, func(i int, _ ListRow) {
+					states[i] = NewScrollState()
+					states[i].ScrollTo(40, 0)
+					Row().Style(style.Width(style.Fill), style.Overflow(style.ScrollX)).TrackScroll(states[i]).Children(func() {
+						Text(fmt.Sprintf("Row %d", i)).Style(style.Width(600), style.Height(30), style.NoShrink(true))
+					})
+				}).TrackScroll(place).Style(style.Width(200), style.Height(300))
+			})
+		}, 200, 300)
+		defer tt.Close()
+
+		check := func(when string) int {
+			t.Helper()
+			seen, inView := 0, -1
+			for i, s := range states {
+				r, ok := tt.Find(fmt.Sprintf("Row %d", i))
+				if !ok {
+					continue
+				}
+				if inView < 0 && r.Y >= 0 && r.Y+r.H <= 300 {
+					inView = i
+				}
+				seen++
+				_, _, pending := s.Target()
+				if r.X != -40 || s.X() != 40 || s.MaxX() != 400 || pending {
+					t.Errorf("%s: row %d at X=%v; state X=%v MaxX=%v pending=%v, want X=40 MaxX=400 pending=false",
+						when, i, r.X, s.X(), s.MaxX(), pending)
+				}
+			}
+			if seen < 10 || inView < 0 {
+				t.Fatalf("%s: only %d rows visible (inView=%d)", when, seen, inView)
+			}
+			return inView
+		}
+
+		tt.Frame()
+		check("at the top")
+		tt.Scroll(Point{X: 100, Y: 150}, 0, 900)
+		tt.Frame()
+		check("scrolled down")
+
+		shown.Set(false)
+		tt.Frame()
+		shown.Set(true)
+		tt.Frame()
+		target := check("shown again on first frame")
+
+		// Subsequent ScrollTo and wheel scrolling on a restored row work.
+		states[target].ScrollTo(120, 0)
+		tt.Frame()
+		if r, ok := tt.Find(fmt.Sprintf("Row %d", target)); !ok || r.X != -120 || states[target].X() != 120 {
+			t.Fatalf("after ScrollTo on restored row %d: rect=%v (%v) state.X=%v", target, r, ok, states[target].X())
+		}
+		r, _ := tt.Find(fmt.Sprintf("Row %d", target))
+		tt.Scroll(Point{X: 100, Y: r.Y + r.H/2}, 30, 0)
+		tt.Frame()
+		if got := states[target].X(); got != 150 {
+			t.Fatalf("after wheel on restored row %d: state.X=%v, want 150", target, got)
+		}
+
+		// Spare capacity of scrollTracks.states holds no stale pointers.
+		tr := tt.e.tracks.(*scrollTracks)
+		tail := tr.states[len(tr.states):cap(tr.states)]
+		for i, s := range tail {
+			if s != nil {
+				t.Errorf("stale pointer in scrollTracks tail[%d]: %p", i, s)
+			}
+		}
+	})
+
+	t.Run("initial ScrollTo jump", func(t *testing.T) {
+		states := make([]*ScrollState, len(items))
+		place := NewScrollState()
+		place.ScrollTo(0, 900)
+		tt := NewTester(func() {
+			List(items, self, func(i int, _ ListRow) {
+				states[i] = NewScrollState()
+				states[i].ScrollTo(40, 0)
+				Row().Style(style.Width(style.Fill), style.Overflow(style.ScrollX)).TrackScroll(states[i]).Children(func() {
+					Text(fmt.Sprintf("Row %d", i)).Style(style.Width(600), style.Height(30), style.NoShrink(true))
+				})
+			}).TrackScroll(place).Style(style.Width(200), style.Height(300))
+		}, 200, 300)
+		defer tt.Close()
+
+		tt.Frame()
+		seen := 0
+		for i, s := range states {
+			r, ok := tt.Find(fmt.Sprintf("Row %d", i))
+			if !ok {
+				continue
+			}
+			seen++
+			_, _, pending := s.Target()
+			if r.X != -40 || s.X() != 40 || s.MaxX() != 400 || pending {
+				t.Errorf("row %d at X=%v; state X=%v MaxX=%v pending=%v, want X=40 MaxX=400 pending=false",
+					i, r.X, s.X(), s.MaxX(), pending)
+			}
+		}
+		if seen < 10 {
+			t.Fatalf("only %d rows visible", seen)
+		}
+	})
+
+	t.Run("nested lists shown again", func(t *testing.T) {
+		innerItems := ints(40)
+		outerItems := ints(20)
+		innerPlaces := make([]*ScrollState, len(outerItems))
+		leafStates := make([]map[int]*ScrollState, len(outerItems))
+		for i := range outerItems {
+			innerPlaces[i] = NewScrollState()
+			leafStates[i] = map[int]*ScrollState{}
+		}
+		shown, outerPlace := NewSignal(true), NewScrollState()
+		tt := NewTester(func() {
+			Show(shown, func() {
+				List(outerItems, self, func(i int, _ ListRow) {
+					List(innerItems, self, func(j int, _ ListRow) {
+						s := NewScrollState()
+						s.ScrollTo(35, 0)
+						leafStates[i][j] = s
+						Row().Style(style.Width(style.Fill), style.Overflow(style.ScrollX)).TrackScroll(s).Children(func() {
+							Text(fmt.Sprintf("Outer %d Inner %d", i, j)).Style(style.Width(500), style.Height(30), style.NoShrink(true))
+						})
+					}).TrackScroll(innerPlaces[i]).Style(style.Width(200), style.Height(150))
+				}).TrackScroll(outerPlace).Style(style.Width(200), style.Height(300))
+			})
+		}, 200, 300)
+		defer tt.Close()
+
+		tt.Frame()
+		outerPlace.ScrollTo(0, 1500)
+		tt.Frame()
+		// Find a visible outer row and scroll its inner list down too.
+		outerIdx := -1
+		for i := range outerItems {
+			if _, ok := tt.Find(fmt.Sprintf("Outer %d Inner 0", i)); ok {
+				outerIdx = i
+				break
+			}
+		}
+		if outerIdx < 0 {
+			t.Fatal("no outer row visible after scroll")
+		}
+		innerPlaces[outerIdx].ScrollTo(0, 600)
+		tt.Frame()
+
+		shown.Set(false)
+		tt.Frame()
+		clear(leafStates[outerIdx])
+		shown.Set(true)
+		tt.Frame()
+
+		seen := 0
+		for j, s := range leafStates[outerIdx] {
+			r, ok := tt.Find(fmt.Sprintf("Outer %d Inner %d", outerIdx, j))
+			if !ok {
+				continue
+			}
+			seen++
+			_, _, pending := s.Target()
+			if r.X != -35 || s.X() != 35 || s.MaxX() != 300 || pending {
+				t.Errorf("outer %d inner %d at X=%v; state X=%v MaxX=%v pending=%v, want X=35 MaxX=300 pending=false",
+					outerIdx, j, r.X, s.X(), s.MaxX(), pending)
+			}
+		}
+		if seen < 4 {
+			t.Fatalf("only %d inner rows visible for outer %d", seen, outerIdx)
+		}
+	})
 }

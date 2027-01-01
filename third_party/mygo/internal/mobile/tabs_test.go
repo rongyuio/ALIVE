@@ -13,8 +13,9 @@ import (
 // tab's window does while the bar reorders what is in front.
 type quietWindow struct{ platform.WindowHandler }
 
-func (quietWindow) Focused() {}
-func (quietWindow) Blurred() {}
+func (quietWindow) Focused()                                {}
+func (quietWindow) Blurred()                                {}
+func (quietWindow) SurfaceEvent(platform.SurfaceEvent) bool { return false }
 
 // TestPushWindowSendsHideTabs verifies that a pushed window's tab-bar option
 // reaches the native host.

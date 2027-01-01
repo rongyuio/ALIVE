@@ -124,10 +124,10 @@ type Module struct {
 // elsewhere Rust and Zig everywhere package ffi loads libraries, Swift on
 // macOS, and on Linux under go test and go run.
 func (m *Module) supported() bool {
-	return supportedOn(runtime.GOOS, m.Langs, m.SwiftOS, mygo.App.IsPackaged())
+	return supportedOn(runtime.GOOS, m.Langs, m.SwiftOS, mygo.App.IsPackaged)
 }
 
-func supportedOn(goos string, langs, swiftOS []string, packaged bool) bool {
+func supportedOn(goos string, langs, swiftOS []string, isPackaged func() bool) bool {
 	if len(swiftOS) == 0 {
 		swiftOS = []string{"macos"}
 	}
@@ -146,7 +146,7 @@ func supportedOn(goos string, langs, swiftOS []string, packaged bool) bool {
 			case "rust", "zig":
 				return true
 			case "swift":
-				if goos == "darwin" && slices.Contains(swiftOS, "macos") || goos == "linux" && !packaged {
+				if goos == "darwin" && slices.Contains(swiftOS, "macos") || goos == "linux" && !isPackaged() {
 					return true
 				}
 			}

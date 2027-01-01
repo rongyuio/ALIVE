@@ -21,7 +21,7 @@ import (
 // ~/.local/bin (never over a file it did not make), and
 // registers its desktop entry and file types (writeLinuxDesktop) with the
 // paths of the install, as updates do again (update.RefreshDesktopEntry).
-// It installs nothing on a system whose GTK 4 is older than 4.14, the
+// It installs nothing on a system whose GTK 4 is older than 4.6, the
 // first MyGo runs on, or that has GTK 3 and no GTK 4, where the app would
 // not open, and says which GTK is there and what to do.
 // It warns when WebKitGTK is missing, with the command that installs it,
@@ -791,11 +791,11 @@ EOF
 {{- end}}
 
 # check_gtk fails when the system's library cache has a GTK 4 older than
-# 4.14, the first MyGo runs on, or GTK 3 and no GTK 4: the app would not
+# 4.6, the first MyGo runs on, or GTK 3 and no GTK 4: the app would not
 # open, and says so only to a terminal. The version is in the name of the
-# file the library links to, as GTK's build names it: libgtk-4.so.1.1400.2
-# is GTK 4.14.2, and libgtk-4.so.1.1307.0 the development release 4.13.7
-# (its interface age is 0). It passes
+# file the library links to, as GTK's build names it: libgtk-4.so.1.600.9
+# is GTK 4.6.9 (Ubuntu 22.04), and libgtk-4.so.1.1307.0 the development
+# release 4.13.7 (its interface age is 0). It passes
 # when it cannot tell, as without ldconfig (NixOS) or a cache (musl), and
 # with no GTK at all: a server, where the app runs without a window.
 check_gtk() {
@@ -806,7 +806,7 @@ check_gtk() {
 		lib="$(sed -n 's/^[[:space:]]*libgtk-4\.so\.1 (.*) => //p' "$work/libs" | head -n 1)"
 		if [ -z "$lib" ]; then
 			grep -qF libgtk-3.so.0 "$work/libs" || return 0
-			fail "$app_name needs GTK 4.14 or later, and this system has no GTK 4: install it (libgtk-4-1 on Debian and Ubuntu, gtk4 on Fedora and Arch Linux), or upgrade the system where that is older than 4.14, then run this again"
+			fail "$app_name needs GTK 4.6 or later, and this system has no GTK 4: install it (libgtk-4-1 on Debian and Ubuntu, gtk4 on Fedora and Arch Linux), or upgrade the system where that is older than 4.6, then run this again"
 		fi
 		file="$(readlink -f "$lib" 2>/dev/null)" || return 0
 		gtk="${file##*/libgtk-4.so.1.}"
@@ -816,9 +816,9 @@ check_gtk() {
 		*) return 0 ;;
 		esac
 		minor=$((${gtk%.*} / 100))
-		[ "$minor" -lt 14 ] || return 0
+		[ "$minor" -lt 6 ] || return 0
 		micro=$((${gtk%.*} % 100 + ${gtk#*.}))
-		fail "$app_name needs GTK 4.14 or later, and this system has GTK 4.$minor.$micro: upgrade the system to one with GTK 4.14 or later (such as Ubuntu 24.04, Debian 13 or Fedora 40), then run this again"
+		fail "$app_name needs GTK 4.6 or later, and this system has GTK 4.$minor.$micro: upgrade the system to one with GTK 4.6 or later (such as Ubuntu 22.04 or Debian 12), then run this again"
 	done
 	return 0
 }

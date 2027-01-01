@@ -165,13 +165,22 @@ func (c clipboard) Clear() { c.WriteText("") }
 
 func (c clipboard) AvailableFormats() []string {
 	var out []string
-	if _, ok := c.text(); ok {
+	holds := c.holds()
+	if holds.Text {
 		out = append(out, "text/plain")
 	}
-	if len(c.ReadImage()) > 0 {
+	if holds.Image {
 		out = append(out, "image/png")
 	}
 	return out
+}
+
+// holds asks what there is without reading it, which the system would ask
+// the user about, or tell them of.
+func (c clipboard) holds() wire.ClipboardHoldsReply {
+	var r wire.ClipboardHoldsReply
+	c.b.call(&wire.ClipboardHolds{}, &r)
+	return r
 }
 
 func (c clipboard) text() (string, bool) {
@@ -182,10 +191,11 @@ func (c clipboard) text() (string, bool) {
 
 func (c clipboard) Formats() []transfer.Format {
 	var out []transfer.Format
-	if _, ok := c.text(); ok {
+	holds := c.holds()
+	if holds.Text {
 		out = append(out, transfer.Text)
 	}
-	if len(c.ReadImage()) > 0 {
+	if holds.Image {
 		out = append(out, transfer.PNG)
 	}
 	return out
@@ -292,7 +302,7 @@ type theme struct {
 	b *Backend
 }
 
-func (t theme) IsDark() bool { return t.b.dark }
+func (t theme) IsDark() bool { return t.b.theme.Dark }
 
 func (t theme) SetSource(source string) { t.b.call(&wire.SetAppearance{Source: source}, nil) }
 

@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"runtime/debug"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -16,8 +18,8 @@ import (
 
 func init() {
 	ownModule = "this test's types are an app's" // not the framework's world
-	none := ""
-	appModule = &none // only this test package unless a test sets it
+	var none []string
+	appModulesOverride = &none // only this test package unless a test sets it
 }
 
 type inner struct {
@@ -153,10 +155,10 @@ func TestCodeChanged(t *testing.T) {
 // may hold a handle that reaches all of a window's elements, even when the
 // running binary's main module is the framework's own (such as examples/*).
 func TestFrameworkPointers(t *testing.T) {
-	defer func(o string, a *string) { ownModule, appModule = o, a }(ownModule, appModule)
+	defer func(o string, a *[]string) { ownModule, appModulesOverride = o, a }(ownModule, appModulesOverride)
 	ownModule = "github.com/egoist/mygo"
-	mod := "github.com/egoist/mygo"
-	appModule = &mod
+	mods := []string{"example.com/myapp", "github.com/egoist/mygo"}
+	appModulesOverride = &mods
 	a := &inner{Name: "x"}
 	type holder struct {
 		in  *inner
@@ -171,9 +173,82 @@ func TestFrameworkPointers(t *testing.T) {
 	}
 }
 
-func TestMainModulePath(t *testing.T) {
-	if got := mainModulePath(); got != "github.com/egoist/mygo" {
-		t.Fatalf("mainModulePath() = %q, want %q", got, "github.com/egoist/mygo")
+func TestReadAppModules(t *testing.T) {
+	got := readAppModules()
+	if !slices.Contains(got, "github.com/egoist/mygo") {
+		t.Fatalf("readAppModules() = %q, want it to contain %q", got, "github.com/egoist/mygo")
+	}
+}
+
+func TestAppModulesFromBuildInfo(t *testing.T) {
+	if got := appModulesFromBuildInfo(nil); len(got) != 0 {
+		t.Fatalf("appModulesFromBuildInfo(nil) = %q, want empty", got)
+	}
+
+	bi := &debug.BuildInfo{
+		Main: debug.Module{Path: "example.com/app/client", Version: "(devel)"},
+		Deps: []*debug.Module{
+			// Local directory replace (relative path).
+			{
+				Path:    "example.com/app/server",
+				Version: "v0.0.0",
+				Replace: &debug.Module{Path: "../server", Version: "(devel)"},
+			},
+			// Local directory replace (absolute path, dotless module).
+			{
+				Path:    "shared",
+				Version: "v0.0.0",
+				Replace: &debug.Module{Path: "/workspace/shared", Version: "(devel)"},
+			},
+			// go.work workspace module.
+			{
+				Path:    "example.com/app/worker",
+				Version: "(devel)",
+			},
+			// Duplicate of main module path.
+			{
+				Path:    "example.com/app/client",
+				Version: "(devel)",
+			},
+			// Downloaded versioned dependency: excluded.
+			{
+				Path:    "golang.org/x/net",
+				Version: "v0.59.0",
+				Sum:     "h1:abc",
+			},
+			// Vendored versioned dependency (no Sum): excluded.
+			{
+				Path:    "golang.org/x/text",
+				Version: "v0.43.0",
+			},
+			// Versioned module replace (fork): excluded.
+			{
+				Path:    "example.com/thirdparty",
+				Version: "v1.0.0",
+				Replace: &debug.Module{Path: "example.com/fork", Version: "v1.0.1", Sum: "h1:def"},
+			},
+		},
+	}
+
+	want := []string{
+		"example.com/app/client",
+		"example.com/app/server",
+		"shared",
+		"example.com/app/worker",
+	}
+	if got := appModulesFromBuildInfo(bi); !slices.Equal(got, want) {
+		t.Fatalf("appModulesFromBuildInfo() = %q, want %q", got, want)
+	}
+
+	// command-line-arguments main module is omitted, while local deps still count.
+	cmdBI := &debug.BuildInfo{
+		Main: debug.Module{Path: "command-line-arguments", Version: "(devel)"},
+		Deps: []*debug.Module{
+			{Path: "example.com/app/server", Version: "(devel)"},
+		},
+	}
+	if got := appModulesFromBuildInfo(cmdBI); !slices.Equal(got, []string{"example.com/app/server"}) {
+		t.Fatalf("command-line-arguments appModulesFromBuildInfo() = %q, want [example.com/app/server]", got)
 	}
 }
 
@@ -202,9 +277,9 @@ func TestInModule(t *testing.T) {
 // and kept (including slices and maps of them), while pointers to other
 // modules' and the standard library's types stay as the program made them.
 func TestAppModulePointers(t *testing.T) {
-	defer func(a *string) { appModule = a }(appModule)
-	mod := "github.com/egoist/mygo"
-	appModule = &mod
+	defer func(a *[]string) { appModulesOverride = a }(appModulesOverride)
+	mods := []string{"github.com/egoist/mygo"}
+	appModulesOverride = &mods
 
 	type state struct {
 		Value   scene.Color
@@ -268,6 +343,71 @@ func TestAppModulePointers(t *testing.T) {
 	}
 	if len(dst.ExtList) != 1 || dst.ExtList[0] != madeExt {
 		t.Errorf("ExtList changed: %+v", dst.ExtList)
+	}
+	if dst.Std != madeStd || dst.Std.Host != "made.example" {
+		t.Errorf("Std changed: %+v", dst.Std)
+	}
+}
+
+// Pointers to structs in another local module (e.g. a sibling module via
+// go.work or a local directory replace) are followed too, while framework
+// pointers and standard-library pointers stay untouched.
+func TestLocalModulePointers(t *testing.T) {
+	defer func(o string, a *[]string) { ownModule, appModulesOverride = o, a }(ownModule, appModulesOverride)
+	ownModule = "github.com/egoist/mygo"
+	mods := []string{"example.com/app/client", "golang.org/x/net", "github.com/egoist/mygo"}
+	appModulesOverride = &mods
+
+	type state struct {
+		Value   html.Attribute
+		Ptr     *html.Attribute
+		List    []*html.Attribute
+		ByKey   map[string]*html.Attribute
+		FW      *scene.Image
+		Std     *url.URL
+	}
+
+	a1 := html.Attribute{Key: "id", Val: "one"}
+	a2 := html.Attribute{Key: "class", Val: "two"}
+	a3 := html.Attribute{Key: "href", Val: "three"}
+	a4 := html.Attribute{Key: "rel", Val: "four"}
+	src := &state{
+		Value: a1,
+		Ptr:   &a2,
+		List:  []*html.Attribute{&a1, &a3},
+		ByKey: map[string]*html.Attribute{"link": &a4},
+		FW:    &scene.Image{W: 9},
+		Std:   &url.URL{Scheme: "https", Host: "ignored.example"},
+	}
+	data, err := Encode(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	madeFW := &scene.Image{W: 1}
+	madeStd := &url.URL{Scheme: "https", Host: "made.example"}
+	dst := &state{
+		FW:  madeFW,
+		Std: madeStd,
+	}
+	if err := Decode(data, dst); err != nil {
+		t.Fatal(err)
+	}
+
+	if dst.Value != a1 {
+		t.Errorf("Value = %+v, want %+v", dst.Value, a1)
+	}
+	if dst.Ptr == nil || *dst.Ptr != a2 {
+		t.Errorf("Ptr = %+v, want %+v", dst.Ptr, a2)
+	}
+	if len(dst.List) != 2 || dst.List[0] == nil || *dst.List[0] != a1 || dst.List[1] == nil || *dst.List[1] != a3 {
+		t.Errorf("List = %+v, want [%+v %+v]", dst.List, a1, a3)
+	}
+	if len(dst.ByKey) != 1 || dst.ByKey["link"] == nil || *dst.ByKey["link"] != a4 {
+		t.Errorf("ByKey = %+v, want link=%+v", dst.ByKey, a4)
+	}
+	if dst.FW != madeFW || dst.FW.W != 1 {
+		t.Errorf("FW changed: %+v", dst.FW)
 	}
 	if dst.Std != madeStd || dst.Std.Host != "made.example" {
 		t.Errorf("Std changed: %+v", dst.Std)

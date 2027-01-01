@@ -41,7 +41,7 @@ var errUnsupported = platform.Unsupported("mygo: " + runtime.GOOS + " does not s
 type Backend struct {
 	*unsupported.Backend
 
-	t *transport
+	t atomic.Pointer[transport]
 	h platform.AppHandler
 	// keepRunning and keepAwake count the holds of Power.KeepRunning and
 	// Power.KeepAwake, main thread only.
@@ -68,7 +68,7 @@ type Backend struct {
 	notes   map[string]bool
 	// shown lists the windows on screen, the one in front last.
 	shown []*window
-	dark  bool
+	theme wire.ThemeReply
 	badge int
 	pips  map[uintptr]platform.PictureInPictureHandler
 	// pluginEvents hears the events of plugins' native code.
@@ -109,15 +109,25 @@ func New() *Backend {
 		tabs:    map[int]*tabBar{},
 		notes:   map[string]bool{},
 	}
-	if theHost != nil {
-		b.t = newTransport(theHost)
-	}
 	early.Lock()
+	if theHost != nil {
+		b.t.Store(newTransport(theHost))
+	}
 	b.events = early.events
 	early.events = nil
 	current.Store(b)
 	early.Unlock()
 	return b
+}
+
+// adoptHost gives a backend created before the host started Go (for example
+// by a package init asking App.IsPackaged) the host's transport.
+func adoptHost() {
+	early.Lock()
+	defer early.Unlock()
+	if b := current.Load(); b != nil && b.t.Load() == nil && theHost != nil {
+		b.t.Store(newTransport(theHost))
+	}
 }
 
 // current is the backend events go to.
@@ -143,21 +153,20 @@ func goroutineID() uint64 {
 func (b *Backend) Name() string { return runtime.GOOS + "/mobile" }
 
 func (b *Backend) call(m message, reply interface{ Decode(*wire.Reader) }) {
-	if b.t == nil {
+	t := b.t.Load()
+	if t == nil {
 		return // no host: tests of the core, or a build that never started
 	}
-	b.t.call(m, reply)
+	t.call(m, reply)
 }
 
 func (b *Backend) Init(h platform.AppHandler, _ platform.AppOptions) error {
-	if b.t == nil {
+	if b.t.Load() == nil {
 		return errors.New("mygo: the app runs outside its host; build it with mygo build -platform " + runtime.GOOS)
 	}
 	b.h = h
 	b.mainID.Store(goroutineID())
-	var t wire.ThemeReply
-	b.call(&wire.Theme{}, &t)
-	b.dark = t.Dark
+	b.call(&wire.Theme{}, &b.theme)
 	// Started for a background task: no frames until the user opens it.
 	b.background = b.appInfo().Background
 	b.startedHidden = b.background
@@ -169,8 +178,10 @@ func (b *Backend) appInfo() wire.AppInfoReply {
 	b.infoMu.Lock()
 	defer b.infoMu.Unlock()
 	if !b.infoOK {
-		b.call(&wire.AppInfo{}, &b.info)
-		b.infoOK = b.t != nil
+		if t := b.t.Load(); t != nil {
+			t.call(&wire.AppInfo{}, &b.info)
+			b.infoOK = true
+		}
 	}
 	return b.info
 }
@@ -336,6 +347,11 @@ func deliver(msg []byte, onUI bool) []byte {
 		b.wakeLoop()
 		return nil
 	}
+	t := b.t.Load()
+	if t == nil {
+		// The host has not started Go yet, so no loop can answer this.
+		return nil
+	}
 	done := make(chan []byte, 1)
 	b.mu.Lock()
 	if b.stopped {
@@ -345,8 +361,8 @@ func deliver(msg []byte, onUI bool) []byte {
 	b.events = append(b.events, event{msg: msg, done: done})
 	b.mu.Unlock()
 	b.wakeLoop()
-	if onUI && b.t != nil {
-		return b.t.wait(done)
+	if onUI {
+		return t.wait(done)
 	}
 	return <-done
 }

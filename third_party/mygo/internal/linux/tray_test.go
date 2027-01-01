@@ -368,3 +368,129 @@ func TestTrayBusName(t *testing.T) {
 		t.Error("two connections of the same PID and icon have the same name")
 	}
 }
+
+// TestTrayMenuActivationToken checks that a valid, enabled tray menu click
+// consumes the pending ProvideXdgActivationToken once and runs the click
+// handler inside withActivationToken, while non-click events and
+// non-clickable items leave the token intact.
+func TestTrayMenuActivationToken(t *testing.T) {
+	oldDisplay, oldTypeCheck := gdkDisplayGetDefault, gTypeCheckInstanceIsA
+	oldLoaded, oldSetID, oldType := wayland.loaded, wayland.setStartupID, wayland.displayType
+	t.Cleanup(func() {
+		gdkDisplayGetDefault, gTypeCheckInstanceIsA = oldDisplay, oldTypeCheck
+		wayland.loaded, wayland.setStartupID, wayland.displayType = oldLoaded, oldSetID, oldType
+	})
+
+	gdkDisplayGetDefault = func() ptr { return 7 }
+	gTypeCheckInstanceIsA = func(p ptr, typ uintptr) bool { return true }
+	wayland.loaded = true
+	wayland.displayType = func() uintptr { return 99 }
+	var activeToken string
+	var setIDs []string
+	wayland.setStartupID = func(display ptr, id *byte) {
+		activeToken = goStr(ptr(unsafe.Pointer(id)))
+		setIDs = append(setIDs, activeToken)
+	}
+
+	var clicked []int
+	var seenTokens []string
+	var seenTrayToken []string
+	var tr *tray
+	app := &trayTokenTestApp{onClick: func(id int) {
+		clicked = append(clicked, id)
+		seenTokens = append(seenTokens, activeToken)
+		seenTrayToken = append(seenTrayToken, tr.token)
+	}}
+	tr = &tray{b: &Backend{h: app}}
+	tr.menu.set(&platform.Menu{Items: []*platform.MenuItem{
+		{ID: 1, Label: "Show", Enabled: true, Visible: true},
+		{ID: 2, Label: "Other", Enabled: true, Visible: true},
+		{ID: 3, Label: "Disabled", Enabled: false, Visible: true},
+		{ID: 4, Type: platform.MenuItemSeparator, Enabled: true, Visible: true},
+		{ID: 5, Label: "More", Enabled: true, Visible: true, Submenu: &platform.Menu{
+			Items: []*platform.MenuItem{{ID: 6, Label: "Inner", Enabled: true, Visible: true}},
+		}},
+	}})
+
+	reset := func() {
+		activeToken, setIDs, clicked, seenTokens, seenTrayToken = "", nil, nil, nil, nil
+		tr.token = ""
+	}
+
+	t.Run("enabled click uses and clears token", func(t *testing.T) {
+		reset()
+		tr.token = "tok_menu"
+		tr.menuEvent(tr.menu.ids[1], "clicked")
+		if !slices.Equal(clicked, []int{1}) {
+			t.Fatalf("clicked %v, want [1]", clicked)
+		}
+		if !slices.Equal(seenTokens, []string{"tok_menu"}) {
+			t.Errorf("handler saw active token %q, want [\"tok_menu\"]", seenTokens)
+		}
+		if !slices.Equal(seenTrayToken, []string{""}) {
+			t.Errorf("tray kept token during handler: %q", seenTrayToken)
+		}
+		if !slices.Equal(setIDs, []string{"tok_menu", ""}) {
+			t.Errorf("startup ids %q, want [\"tok_menu\" \"\"]", setIDs)
+		}
+		if tr.token != "" {
+			t.Errorf("tray token %q stayed after click", tr.token)
+		}
+	})
+
+	t.Run("click without token still dispatches", func(t *testing.T) {
+		reset()
+		tr.menuEvent(tr.menu.ids[1], "clicked")
+		if !slices.Equal(clicked, []int{1}) {
+			t.Fatalf("clicked %v, want [1]", clicked)
+		}
+		if setIDs != nil {
+			t.Errorf("startup ids set without token: %q", setIDs)
+		}
+	})
+
+	t.Run("ignored events and non-clickable items keep pending token", func(t *testing.T) {
+		reset()
+		tr.token = "tok_keep"
+		tr.menuEvent(tr.menu.ids[1], "hovered")
+		tr.menuEvent(0, "closed")
+		tr.menuEvent(tr.menu.ids[3], "clicked") // disabled
+		tr.menuEvent(tr.menu.ids[4], "clicked") // separator
+		tr.menuEvent(tr.menu.ids[5], "clicked") // submenu
+		tr.menuEvent(9999, "clicked")           // unknown node
+		if len(clicked) != 0 || setIDs != nil || tr.token != "tok_keep" {
+			t.Fatalf("ignored events changed state: clicked=%v setIDs=%q token=%q", clicked, setIDs, tr.token)
+		}
+		tr.menuEvent(tr.menu.ids[6], "clicked")
+		if !slices.Equal(clicked, []int{6}) || !slices.Equal(setIDs, []string{"tok_keep", ""}) || tr.token != "" {
+			t.Errorf("follow-up click: clicked=%v setIDs=%q token=%q", clicked, setIDs, tr.token)
+		}
+	})
+
+	t.Run("token is consumed only once across consecutive clicks", func(t *testing.T) {
+		reset()
+		tr.token = "tok_once"
+		tr.menuEvent(tr.menu.ids[1], "clicked")
+		tr.menuEvent(tr.menu.ids[2], "clicked")
+		if !slices.Equal(clicked, []int{1, 2}) {
+			t.Fatalf("clicked %v, want [1 2]", clicked)
+		}
+		if !slices.Equal(seenTokens, []string{"tok_once", ""}) {
+			t.Errorf("handler saw tokens %q, want [\"tok_once\" \"\"]", seenTokens)
+		}
+		if !slices.Equal(setIDs, []string{"tok_once", ""}) {
+			t.Errorf("startup ids %q, want [\"tok_once\" \"\"]", setIDs)
+		}
+	})
+}
+
+type trayTokenTestApp struct {
+	platform.AppHandler
+	onClick func(id int)
+}
+
+func (a *trayTokenTestApp) MenuItemClicked(id int) {
+	if a.onClick != nil {
+		a.onClick(id)
+	}
+}

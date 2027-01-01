@@ -408,7 +408,7 @@ by `mygo build` with `mygo_noinspector`) leave out its downloader and
 
 ### Linux (`internal/linux`)
 
-- `ffi.go` `dlopen`s GLib, GObject, GIO, GTK 4 (4.14 or later, which
+- `ffi.go` `dlopen`s GLib, GObject, GIO, GTK 4 (4.6 or later, which
   holds GDK), cairo and GdkPixbuf. WebKitGTK 6.0, JavaScriptCore 6.0 and
   libsoup 3, which only windows showing web pages need, load with the
   first such window (`webKit`), or to clear browsing data: an app that
@@ -419,7 +419,18 @@ by `mygo build` with `mygo_noinspector`) leave out its downloader and
   `errBuiltWithoutWebView` and the code that loads and binds them is
   left out. Symbols of later GTK
   versions (`gtkMinor`) and WebKitGTK releases are bound optionally and
-  feature-detected (`gdkMemoryBuilderNew != nil`).
+  feature-detected (`gdkMemoryBuilderNew != nil`). GTK 4.6 (Ubuntu 22.04)
+  and 4.8 (Debian 12) run with what they have: without
+  `GtkGraphicsOffload` and `GdkDmabufTexture` (4.14), the surface widget
+  sits directly in the window and native UI draws in memory, with GTK's
+  default renderer rather than the experimental pre-4.14 Vulkan renderer;
+  without `GtkFileDialog` (4.10), file dialogs use
+  `GtkFileChooserNative`; without fractional scale getters (4.12/4.14),
+  the scale factor falls back to whole integers; and without
+  `GtkAccessibleText` (4.14), the accessibility tree stays off. GTK 4.6
+  lacks `gdk_scroll_event_get_unit` (4.8), so smooth scrolls use the
+  wheel's unit, and `GtkAccessibleInterface`'s child getters (4.10) are
+  not installed.
   `cs` passes a Go string's bytes as they are, such as a path's; `textCS`,
   for text people read, and `gVariantNewString` put U+FFFD where they
   aren't UTF-8, which D-Bus has no strings of.
@@ -804,14 +815,22 @@ What GTK 4 dropped the backend does itself:
 - **Menus.** `GtkMenu` and `GtkMenuBar` are gone: menus are `GMenu`
   models in popovers, items actions.
 
-What it costs, for now: GTK 4.14 or later (Ubuntu 24.04, Debian 13,
-Fedora 40), no fallback to the WebKitGTK 4.0 of older distributions, and,
+What it costs, for now: GTK 4.6 or later (Ubuntu 22.04, Debian 12,
+Fedora), no fallback to the WebKitGTK 4.0 of older distributions, and,
 in native
 UI, no actions of assistive technology but setting a range's value and,
 from GTK 4.22, moving a text's caret and selection: GTK gives objects
 that are not widgets no AT-SPI Action, EditableText nor Selection. Tray
 icons need no GTK: the backend
 serves StatusNotifierItem and dbusmenu over D-Bus itself.
+
+On GTK before 4.14 the backend degrades gracefully: GTK's default
+renderer stays, native UI draws in memory (no `GtkGraphicsOffload` nor
+`GdkDmabufTexture`), and on GTK before 4.10 file dialogs use
+`GtkFileChooserNative` and the accessibility tree is off (it also needs
+GTK 4.14's `GtkAccessibleText`). WebKitGTK 6.0 (`libwebkitgtk-6.0-4`)
+is packaged on Debian 12+, Ubuntu 24.04+, and Ubuntu 22.04 via
+`jammy-updates` (availability varies by distribution and architecture).
 
 ### Windows (`internal/windows`)
 
@@ -1047,8 +1066,9 @@ serves StatusNotifierItem and dbusmenu over D-Bus itself.
   veil's own color, opaque, and once: what shows is the text as GDI draws
   it on the color the shell's menus draw theirs on, its ClearType
   blending with it, rather than the grayscale antialiasing of text drawn
-  over black and over white for unblend to tell its alpha, and the pixels
-  GDI leaves no alpha to take the item's. A window that shows another
+  over black and over white for unblend to tell its alpha. The pixels
+  whose RGB changed take the item's color, opaque, even when GDI leaves
+  the alpha byte untouched. A window that shows another
   menu, as Windows' window menu, stays as it is, and so do its items.
   Elsewhere a menu MyGo draws has WinUI's solid background, the fallback
   of its Acrylic (`#F9F9F9`, dark `#2C2C2C`), its window's own border
@@ -1588,6 +1608,9 @@ document start into the main frame. It installs:
   the event at document start, in a script after the bridge, so the first
   page lays out around the controls before it paints; the core sends it
   again when the room changes and once the DOM of any later page is ready.
+  On macOS the room changes as a window sets out into full screen or back
+  (`windowDidResize:`), before AppKit takes the picture of it that it
+  animates.
 - File drops (`Window.OnFileDrop`, `onFileDrop` in mygo-runtime). Unlike
   Tauri, whose native drop handler takes drops away from the page (on
   Windows, HTML5 drag and drop needs it turned off), MyGo leaves the page's
@@ -3394,7 +3417,10 @@ closes the device after five idle seconds. It opens the device at the rate
 of the voice that starts it, so that a sound of 44.1 kHz is not resampled
 to 48 kHz first, and opens it again when the rate changes, which drops
 what it held; `Player.SetPrimary` says which voice the output follows,
-and `audio.OutputRate` reports the rate it plays at. `audio.SetLatency`
+and `audio.OutputRate` reports the rate it actually plays at. A device that
+refuses a rate is tried at half of it while that is 44.1 kHz or more, then
+at 48 and 44.1 kHz; browsers take at most 96 kHz. Ramps of gain and seeks
+last 5 ms at the rate the output plays at. `audio.SetLatency`
 chooses how
 much the device holds ahead, 40 ms or 250 ms; the output opens it again
 when that changes. It yields once a buffer, or the runtime would keep
@@ -3855,7 +3881,19 @@ closed window is retained.
   reference of the parent it does not hold, up to GTK 4.24); GTK tells
   of an element added or removed as its hidden state changes, which the
   first of an added subtree turns off as it is linked and the first of a
-  removed one turns on as it goes. Text changes are GTK's
+  removed one turns on as it goes. As GTK hears of one it walks its
+  parent's children from the first for its place among them
+  (`get_index_in`, a purego callback a step), so an element going is
+  taken off the list as GTK hears it hidden, and an element coming is
+  linked right after the kept sibling before it — at the head when none
+  precedes — as GTK hears it shown, the fresh siblings of a place linked
+  from the last to the first: every index told is exact, and a list
+  changing whole walks once for each of its elements, not the length of
+  it. When retained siblings change order, or walking to each change
+  would outweigh replaying the kept elements and their subtrees, GTK
+  hears the siblings leave from the head and return in reverse order.
+  Their children leave before them and return after them so clients can
+  rebuild their cached indices. Text changes are GTK's
   `update_contents`, read before and after the text changes, caret and
   selection moves `update_caret_position` and `update_selection_bound`;
   a range of text's place on screen comes from GTK 4.16; the focus is
@@ -4253,7 +4291,9 @@ closed window is retained.
     `readWindowValue` in `ui/tracked.go`) there; package ui's own reads,
     as it makes its widgets, are not reported.
     Development builds' inspector and `Tester` (`Untracked`,
-    `OwnedWrites`) report both with the caller's file and line, and a
+    `OwnedWrites`) report both with the caller's file and line (the
+    app's, too, when it calls a package made of `ui`, as a hook reading
+    through what `ui/markdown` gave it: `appPlace`), and a
     `ui.Watch` or `ui.Effect` whose first run read nothing tracked
     (`Watch.Static`, `Effect.Static`), which nothing will run again
     (`StaticEffects`); bindings of properties are not reported, as a
@@ -5877,7 +5917,13 @@ closed window is retained.
     show, and the window kept the last frame stretched to its new size
     (#1044). So does one asked for after a pause, which would otherwise
     draw from the backend's queue (`drawSoon`) in a pass of its own, and
-    not show either. A display link's tick after a frame presented with
+    not show either. A window on its way into full screen or out of it
+    still draws that frame at once, unless one already drew in the same
+    run loop pass, and is not held as occluded during it (even if
+    `occlusionState` has not reported visible again yet), so that the
+    picture AppKit animates shows the content at its new size rather than
+    the last frame stretched to it. A display
+    link's tick after a frame presented with
     the transaction commits it before drawing, as that frame keeps its
     drawable until then, and the next could wait a second for one. The
     main thread never waits for the display: after each frame presented
@@ -6797,8 +6843,14 @@ make it work, and phones a fourth:
   last: the folder is gone once the uninstall is done. It tries deleting
   each shortcut again for up to 5 s, as Explorer opens a new shortcut a
   few seconds after it appears, not sharing it for deletion, and `Delete`
-  fails meanwhile. `windows.installerInclude` names a script of the
-  app's own that the generated one `!include`s after MUI2.nsh and the
+  fails meanwhile. Both quit the app that runs from the folder first
+  (`nsisCloseApp`): they send its hidden `MyGoApp` window `WM_ENDSESSION`
+  with `ENDSESSION_CLOSEAPP`, as Restart Manager does, since closing its
+  windows leaves an app in the tray running, and end what still runs after
+  10 s. Before that, they send it with a `wParam` of 0, which does nothing,
+  and stop where Windows refuses that: the app runs as administrator, and
+  its files can't be replaced or deleted. `windows.installerInclude`
+  names a script of the app's own that the generated one `!include`s after MUI2.nsh and the
   languages (`nsisHooks`); its `customInit`, `customInstall` and
   `customUnInstall` macros, each inserted only under `!ifmacrodef`, run
   in `.onInit`, at the end of the install section and in the uninstall
@@ -7268,6 +7320,15 @@ rules, which took counter-native back to 8.9 MB after it had grown from
   path reads in part, as CLDR's numbers and dates are; embed what the
   running app reads, not what tools read (`internal/l10n` embeds its
   messages without their descriptions).
+- *What only pages use goes behind `webViewBuilt`*, package mygo's
+  constant (`webview_on.go`, `webview_off.go`), false with the tag
+  `mygo_nowebview` on desktops, whose backends then make no page:
+  serving a page's custom schemes and scheme downloads (`serveScheme`,
+  the frontend's `serveFiles`, `downloadScheme`, and with them `mime`'s
+  tables) and binding the title bar's controls (`bindTitleBarControls`,
+  tsgen's validation). CI checks that a `mygo_nowebview` build of
+  counter-native links none of `serveScheme`, `serveFiles`,
+  `downloadScheme` and `bindTitleBarControls`.
 
 To check a change, build both apps as the benchmarks do, before and
 after, on each platform it touches:

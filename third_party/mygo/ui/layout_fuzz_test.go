@@ -169,9 +169,23 @@ func fzLoad(t *testing.T) []*fzCase {
 	return cases
 }
 
+// fzCSS are the cases whose boxes in testdata/layoutfuzz.json are not
+// pre-1.0's but CSS's, which 1.0 follows there, and why. Recording the
+// cases again (testdata/layoutfuzz-record) gives these pre-1.0's boxes
+// back: keep CSS's.
+var fzCSS = map[uint64]string{
+	// A column stretching a child with an AspectRatio bounds its width by
+	// the child's MinHeight and MaxHeight through the ratio (css-sizing-4
+	// §4.4, ratioWidthBounds): pre-1.0 stretched it across, off its ratio.
+	25:  "MaxHeight(0) at 0.5: 0 wide, not 115",
+	356: "MaxHeight(30) at 0.5, in a wrapping column: 15 wide, not 31",
+	525: "MaxHeight(0) at 0.5 with MinWidth(60): 60 wide, not 95",
+	526: "MaxHeight(0) at 0.5, the window's child: 0 wide, not 500",
+}
+
 // TestLayoutFuzz lays out random trees of boxes, rows, columns and texts
 // of fixed widths, and wants the boxes MyGo laid out before 1.0, recorded
-// in testdata/layoutfuzz.json.
+// in testdata/layoutfuzz.json, but where 1.0 follows CSS (fzCSS).
 func TestLayoutFuzz(t *testing.T) {
 	cases := fzLoad(t)
 	failed, tried := 0, 0

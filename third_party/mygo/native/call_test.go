@@ -98,6 +98,38 @@ func TestLateResult(t *testing.T) {
 	}
 }
 
+func TestSupportedOnLazyPackaged(t *testing.T) {
+	called := 0
+	packaged := func() bool {
+		called++
+		return false
+	}
+	if !supportedOn("android", []string{"kotlin"}, nil, packaged) {
+		t.Error("android kotlin module should be supported")
+	}
+	if !supportedOn("ios", []string{"swift"}, []string{"ios"}, packaged) {
+		t.Error("ios swift module should be supported")
+	}
+	if !supportedOn("darwin", []string{"swift"}, []string{"macos"}, packaged) {
+		t.Error("darwin swift module should be supported")
+	}
+	if !supportedOn("linux", []string{"rust"}, nil, packaged) {
+		t.Error("linux rust module should be supported")
+	}
+	if called != 0 {
+		t.Fatalf("isPackaged called %d times outside linux swift, want 0", called)
+	}
+	if !supportedOn("linux", []string{"swift"}, nil, packaged) {
+		t.Error("unpackaged linux swift module should be supported")
+	}
+	if called != 1 {
+		t.Fatalf("isPackaged called %d times for linux swift, want 1", called)
+	}
+	if supportedOn("linux", []string{"swift"}, nil, func() bool { return true }) {
+		t.Error("packaged linux swift module should not be supported")
+	}
+}
+
 type wrapped struct{ o *Object }
 
 func (w *wrapped) NativeObject() *Object { return w.o }

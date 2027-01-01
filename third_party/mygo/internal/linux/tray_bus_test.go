@@ -535,3 +535,158 @@ func testTrayOnBus(t *testing.T, own string) {
 	gVariantUnref(owned)
 	gVariantUnref(res)
 }
+
+// TestTrayActivationTokenOnBus checks that ProvideXdgActivationToken on the
+// StatusNotifierItem reaches menu item clicks over both dbusmenu.Event and
+// dbusmenu.EventGroup (without leaking to a later Activate), as well as
+// Activate and ContextMenu.
+func TestTrayActivationTokenOnBus(t *testing.T) {
+	if err := load(); err != nil {
+		t.Skip(err)
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	addr := privateBus(t)
+	if err := bindTrays(); err != nil {
+		t.Fatal(err)
+	}
+	bindBusTest(t)
+
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	oldBus, oldSubscribed, oldBackend, oldNew := sessionBus, trayWatcherSubscribed, theBackend, newTray
+	oldDisplay, oldTypeCheck := gdkDisplayGetDefault, gTypeCheckInstanceIsA
+	oldLoaded, oldSetID, oldType := wayland.loaded, wayland.setStartupID, wayland.displayType
+	sessionBus, trayWatcherSubscribed = busConnect(t, addr), false
+	useTrays(t)
+	t.Cleanup(func() {
+		closeConn(sessionBus)
+		sessionBus, trayWatcherSubscribed, theBackend, newTray = oldBus, oldSubscribed, oldBackend, oldNew
+		gdkDisplayGetDefault, gTypeCheckInstanceIsA = oldDisplay, oldTypeCheck
+		wayland.loaded, wayland.setStartupID, wayland.displayType = oldLoaded, oldSetID, oldType
+		busTest.registered, busTest.signals = nil, nil
+	})
+
+	gdkDisplayGetDefault = func() ptr { return 7 }
+	gTypeCheckInstanceIsA = func(p ptr, typ uintptr) bool { return true }
+	wayland.loaded = true
+	wayland.displayType = func() uintptr { return 99 }
+	var activeToken string
+	var setIDs []string
+	wayland.setStartupID = func(display ptr, id *byte) {
+		activeToken = goStr(ptr(unsafe.Pointer(id)))
+		setIDs = append(setIDs, activeToken)
+	}
+
+	var events []string
+	app := &trayTokenTestApp{onClick: func(id int) {
+		events = append(events, fmt.Sprintf("menu:%d:%s", id, activeToken))
+	}}
+	b := &Backend{h: app}
+	theBackend = b
+
+	client := busConnect(t, addr)
+	defer closeConn(client)
+
+	LinkTrays()
+	h := &trayTokenBusHandler{
+		onClick: func() { events = append(events, "activate:"+activeToken) },
+		onRight: func() { events = append(events, "context:"+activeToken) },
+	}
+	pt, err := b.NewTray("token", h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := pt.(*tray)
+	defer tr.Destroy()
+	tr.SetActivatable(true)
+	tr.SetMenu(&platform.Menu{Items: []*platform.MenuItem{
+		{ID: 1, Label: "Show", Enabled: true, Visible: true},
+		{ID: 2, Label: "Disabled", Enabled: false, Visible: true},
+	}})
+	name := tr.busName
+
+	provide := func(tok string) {
+		t.Helper()
+		res, err := call(t, client, name, sniPath, sniInterface, "ProvideXdgActivationToken", tuple(gVariantNewString(cs(tok))))
+		if err != nil {
+			t.Fatalf("ProvideXdgActivationToken(%q): %v", tok, err)
+		}
+		gVariantUnref(res)
+	}
+
+	// 1. ProvideXdgActivationToken followed by dbusmenu.Event("clicked")
+	// applies the token and consumes it so a subsequent Activate without a
+	// token does not inherit it.
+	provide("tok-event")
+	res, err := call(t, client, name, dbusMenuPath, dbusMenuInterface, "Event",
+		tuple(gVariantNewInt32(tr.menu.ids[1]), gVariantNewString(cs("clicked")), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)))
+	if err != nil {
+		t.Fatalf("dbusmenu.Event: %v", err)
+	}
+	gVariantUnref(res)
+	res, err = call(t, client, name, sniPath, sniInterface, "Activate", tuple(gVariantNewInt32(0), gVariantNewInt32(0)))
+	if err != nil {
+		t.Fatalf("Activate after menu click: %v", err)
+	}
+	gVariantUnref(res)
+	if want := []string{"menu:1:tok-event", "activate:"}; !slices.Equal(events, want) {
+		t.Errorf("Event + Activate saw %q, want %q", events, want)
+	}
+	if want := []string{"tok-event", ""}; !slices.Equal(setIDs, want) {
+		t.Errorf("Event + Activate startup ids %q, want %q", setIDs, want)
+	}
+
+	// 2. ProvideXdgActivationToken followed by dbusmenu.EventGroup carrying a
+	// non-click event, a disabled item click, and then the enabled item click.
+	events, setIDs = nil, nil
+	provide("tok-group")
+	group := arrayOf("(isvu)", []ptr{
+		tuple(gVariantNewInt32(0), gVariantNewString(cs("closed")), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)),
+		tuple(gVariantNewInt32(tr.menu.ids[2]), gVariantNewString(cs("clicked")), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)),
+		tuple(gVariantNewInt32(tr.menu.ids[1]), gVariantNewString(cs("clicked")), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)),
+	})
+	res, err = call(t, client, name, dbusMenuPath, dbusMenuInterface, "EventGroup", tuple(group))
+	if err != nil {
+		t.Fatalf("dbusmenu.EventGroup: %v", err)
+	}
+	gVariantUnref(res)
+	if want := []string{"menu:1:tok-group"}; !slices.Equal(events, want) {
+		t.Errorf("EventGroup saw %q, want %q", events, want)
+	}
+	if want := []string{"tok-group", ""}; !slices.Equal(setIDs, want) {
+		t.Errorf("EventGroup startup ids %q, want %q", setIDs, want)
+	}
+
+	// 3. ContextMenu consumes the token too.
+	events, setIDs = nil, nil
+	provide("tok-context")
+	res, err = call(t, client, name, sniPath, sniInterface, "ContextMenu", tuple(gVariantNewInt32(0), gVariantNewInt32(0)))
+	if err != nil {
+		t.Fatalf("ContextMenu: %v", err)
+	}
+	gVariantUnref(res)
+	if want := []string{"context:tok-context"}; !slices.Equal(events, want) {
+		t.Errorf("ContextMenu saw %q, want %q", events, want)
+	}
+	if want := []string{"tok-context", ""}; !slices.Equal(setIDs, want) {
+		t.Errorf("ContextMenu startup ids %q, want %q", setIDs, want)
+	}
+}
+
+type trayTokenBusHandler struct {
+	trayTestHandler
+	onClick func()
+	onRight func()
+}
+
+func (h *trayTokenBusHandler) Clicked() {
+	if h.onClick != nil {
+		h.onClick()
+	}
+}
+
+func (h *trayTokenBusHandler) RightClicked() {
+	if h.onRight != nil {
+		h.onRight()
+	}
+}

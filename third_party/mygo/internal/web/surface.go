@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -78,6 +79,20 @@ type surface struct {
 	// downX and downY place the last press, where a context menu opens.
 	downX, downY float64
 	clicks       platform.ClickCounter
+
+	// fingers are the fingers down on a touchscreen, in the order they
+	// landed; two pinch, and were pinchDist apart last. pinched tells that
+	// they ended the first one's press, which is no pointer until it lands
+	// again.
+	fingers   []finger
+	pinchDist float64
+	pinched   bool
+}
+
+// finger is a finger down, by its pointerId, in DIPs.
+type finger struct {
+	id   int
+	x, y float64
 }
 
 func newSurface(w *window) (*surface, error) {
@@ -119,8 +134,8 @@ func (s *surface) on(target js.Value, event string, passive bool, fn func(e js.V
 	})
 	s.funcs = append(s.funcs, f)
 	target.Call("addEventListener", event, f, map[string]any{"passive": passive})
-	// Listeners on window and document go with the surface.
-	if target.Equal(js.Global()) || target.Equal(js.Global().Get("document")) {
+	// Listeners on window, document and visualViewport go with the surface.
+	if target.Equal(js.Global()) || target.Equal(js.Global().Get("document")) || target.Equal(js.Global().Get("visualViewport")) {
 		s.global = append(s.global, listener{target, event, f})
 	}
 }
@@ -162,6 +177,7 @@ func (s *surface) listen() {
 			s.RequestFrame()
 		}
 	})
+	s.followVisible()
 	s.on(js.Global().Get("document"), "visibilitychange", true, func(js.Value) {
 		if s.Occluded() {
 			s.send(platform.SurfaceEvent{Kind: platform.SurfaceHidden})
@@ -196,13 +212,12 @@ func (s *surface) listen() {
 
 	// The pointer is the primary one of its kind (isPrimary): the mouse,
 	// or the first finger or pen down. The others, as a second finger on
-	// a touchscreen, neither press nor move it, as on Windows and Linux,
-	// where a second finger presses nothing either: it would take the
-	// press of the first, and end it as it lifts. Every finger comes as a
-	// touch of its own besides (touch).
+	// a touchscreen, neither press nor move it: a second finger ends the
+	// press of the first, and both pinch (pinch), as on phones. Every
+	// finger comes as a touch of its own besides (touch).
 	s.on(c, "pointermove", true, func(e js.Value) {
 		s.touch(e, platform.TouchMove)
-		if !primary(e) {
+		if !primary(e) || s.pinching(e) {
 			return
 		}
 		if samples := coalescedPointerEvents(e); samples.Truthy() {
@@ -255,7 +270,7 @@ func (s *surface) listen() {
 	})
 	s.on(c, "pointerup", true, func(e js.Value) {
 		s.touch(e, platform.TouchUp)
-		if !primary(e) {
+		if !primary(e) || s.pinching(e) {
 			return
 		}
 		button := e.Get("button").Int()
@@ -272,7 +287,7 @@ func (s *surface) listen() {
 	// release, and the press commits nothing.
 	s.on(c, "pointercancel", true, func(e js.Value) {
 		s.touch(e, platform.TouchCancel)
-		if !primary(e) {
+		if !primary(e) || s.pinching(e) {
 			return
 		}
 		x, y := s.point(e)
@@ -292,8 +307,10 @@ func (s *surface) listen() {
 	s.on(c, "mousedown", false, func(e js.Value) { e.Call("preventDefault") })
 	s.on(c, "contextmenu", false, func(e js.Value) { e.Call("preventDefault") })
 	s.on(c, "wheel", false, s.wheel)
-	// Safari sends pinches as gesture events instead, whose scale is from
-	// 1 as the pinch began; without preventDefault it zooms the page.
+	// Safari sends a touchpad's pinches as gesture events instead, whose
+	// scale is from 1 as the pinch began; without preventDefault it zooms
+	// the page. On iPhones it sends them of two fingers too, which pinch by
+	// themselves (pinch).
 	pinch := 1.0
 	gesture := func(e js.Value) {
 		e.Call("preventDefault")
@@ -301,7 +318,7 @@ func (s *surface) listen() {
 		if e.Get("type").String() == "gesturestart" {
 			pinch = 1
 		}
-		if scale > 0 && pinch > 0 && scale != pinch {
+		if scale > 0 && pinch > 0 && scale != pinch && len(s.fingers) == 0 {
 			x, y := s.point(e)
 			s.send(platform.SurfaceEvent{Kind: platform.PointerZoom, X: x, Y: y, Scale: scale / pinch, Mods: s.mods(e)})
 		}
@@ -736,6 +753,63 @@ func (s *surface) touch(e js.Value, kind platform.SurfaceEventKind) {
 	}
 	s.send(platform.SurfaceEvent{Kind: kind, ID: uint64(e.Get("pointerId").Int()), X: x, Y: y, Mods: s.mods(e), Pressure: pressure,
 		PressureKnown: pressureKnown, Width: w, Height: h, Time: time})
+	s.pinch(e, kind, x, y)
+}
+
+// pinch follows the fingers down for touch, and zooms by how two of them
+// part, between them, as phones do: browsers make a pinch of a touchpad's
+// fingers alone, but Safari on iPhones.
+func (s *surface) pinch(e js.Value, kind platform.SurfaceEventKind, x, y float64) {
+	id := e.Get("pointerId").Int()
+	i := slices.IndexFunc(s.fingers, func(f finger) bool { return f.id == id })
+	switch kind {
+	case platform.TouchDown:
+		if primary(e) {
+			// The first finger of new touches: no other is down,
+			// whatever ended unseen.
+			s.fingers, s.pinched, i = s.fingers[:0], false, -1
+		}
+		if i < 0 {
+			s.fingers = append(s.fingers, finger{id, x, y})
+		}
+		if len(s.fingers) == 2 && !s.pinched {
+			// Pinching, not pressing: the press ends without a click.
+			s.pinched, s.clicks = true, platform.ClickCounter{}
+			s.send(cancelEvent(platform.PointerTouch, x, y, s.mods(e)))
+			s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Pointer: platform.PointerTouch})
+		}
+	case platform.TouchMove:
+		if i < 0 {
+			return
+		}
+		s.fingers[i].x, s.fingers[i].y = x, y
+		if len(s.fingers) != 2 {
+			return
+		}
+		a, b := s.fingers[0], s.fingers[1]
+		if d := s.spread(); s.pinchDist > 0 && d > 0 && d != s.pinchDist {
+			s.send(platform.SurfaceEvent{Kind: platform.PointerZoom, X: (a.x + b.x) / 2, Y: (a.y + b.y) / 2, Scale: d / s.pinchDist, Mods: s.mods(e), Pointer: platform.PointerTouch})
+		}
+	default:
+		if i >= 0 {
+			s.fingers = slices.Delete(s.fingers, i, i+1)
+		}
+	}
+	s.pinchDist = s.spread() // from where the fingers down are now
+}
+
+// spread is how far apart two fingers are, 0 unless two are down.
+func (s *surface) spread() float64 {
+	if len(s.fingers) != 2 {
+		return 0
+	}
+	return math.Hypot(s.fingers[0].x-s.fingers[1].x, s.fingers[0].y-s.fingers[1].y)
+}
+
+// pinching reports whether e is of a finger whose press a pinch ended.
+func (s *surface) pinching(e js.Value) bool {
+	t := e.Get("pointerType")
+	return s.pinched && t.Type() == js.TypeString && t.String() == "touch"
 }
 
 // cancelEvent returns the event of a pointer the browser took (pointercancel)
@@ -968,6 +1042,46 @@ var codes = map[string]platform.Key{
 	"Minus": platform.KeyMinus, "Equal": platform.KeyEqual, "Comma": platform.KeyComma, "Period": platform.KeyPeriod,
 	"Slash": platform.KeySlash, "Semicolon": platform.KeySemicolon, "Quote": platform.KeyQuote, "BracketLeft": platform.KeyBracketLeft,
 	"BracketRight": platform.KeyBracketRight, "Backslash": platform.KeyBackslash, "Backquote": platform.KeyBackquote, "Space": platform.KeySpace,
+}
+
+// followVisible keeps a window that fills the page in the part of it that
+// shows, over a phone's keyboard: Safari on iPhones, which does not know
+// interactive-widget, leaves the page as high as it was, under the
+// keyboard, and moves what shows of it to the caret.
+func (s *surface) followVisible() {
+	v := js.Global().Get("visualViewport")
+	if s.w.embedded || !v.Truthy() {
+		return
+	}
+	var lastHeight string
+	fit := func(js.Value) {
+		page := js.Global().Get("document").Get("documentElement").Get("clientHeight").Float()
+		top, height := visiblePart(page, v.Get("offsetTop").Float(), v.Get("height").Float(), v.Get("scale").Float())
+		style := s.w.el.Get("style")
+		style.Set("top", top)
+		style.Set("height", height)
+		if height != lastHeight {
+			lastHeight = height
+			if s.w.visible && s.measure() {
+				s.RequestFrame()
+			}
+		}
+	}
+	fit(js.Undefined()) // the keyboard may be up already
+	s.on(v, "resize", true, fit)
+	s.on(v, "scroll", true, fit)
+}
+
+// visiblePart returns the CSS top and height of a window filling a page, of
+// which height from offsetTop on shows, at scale. They are empty, for all
+// of the page, unless something covers it. A page made larger with two
+// fingers shows a part of itself too, which windows do not follow.
+func visiblePart(page, offsetTop, height, scale float64) (string, string) {
+	// The page's height is rounded, that of what shows is not.
+	if scale != 1 || height <= 0 || page-height < 1 {
+		return "", ""
+	}
+	return ftoa(offsetTop) + "px", ftoa(height) + "px"
 }
 
 // focus gives the window the keyboard: its textarea.

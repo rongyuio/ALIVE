@@ -336,6 +336,8 @@ func (e *engine) arrange(id nodeID, w, h float32) {
 		if e.tryArrangeSingleDirty(id, w, h) {
 			return
 		}
+		// Measuring for it may have made rows, and moved the nodes.
+		n = &e.nodes[id]
 	}
 	resized := n.w != w || n.h != h
 	n.w, n.h, n.laid, n.deferred = w, h, true, false

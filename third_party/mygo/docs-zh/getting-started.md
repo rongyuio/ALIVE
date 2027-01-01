@@ -6,15 +6,15 @@ MyGo 应用用 Go 编写，窗口可以显示系统 webview 中的 Web 前端，
 
 安装 [Go](https://go.dev/dl/) 1.27 或更高版本。带 Web 前端的项目还需要 [Bun](https://bun.sh)，由它运行项目的工具；有网页的应用需要系统的 webview：
 
-- 在 Linux 上，GTK 4.14 或更高版本和 WebKitGTK 6.0，例如在 Debian 和 Ubuntu 上 `sudo apt install libwebkitgtk-6.0-4`；
+- 在 Linux 上，GTK 4.6 或更高版本和 WebKitGTK 6.0，例如在 Debian 12+ 和 Ubuntu 22.04+ 上 `sudo apt install libwebkitgtk-6.0-4`（Ubuntu 22.04 需启用 `jammy-updates`，并按发行版与架构确认可用性）；
 - 在 Windows 10 上，[WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，Windows 11 已包含它。
 
-原生 UI 不需要更多东西：Go 负责构建应用，运行时只依赖系统已有的组件（Linux 上是 GTK 4，有驱动时还有 Vulkan）。
+原生 UI 不需要更多东西：Go 负责构建应用，运行时只依赖系统已有的组件（Linux 上是 GTK 4.6 或更高版本，有驱动时还有 Vulkan）。
 
 `mygo` 命令行工具创建、运行和打包应用。它本身是一个 Go 程序，用 Go 就能运行，无需先安装：
 
 ```sh
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.19 init my-app
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.20 init my-app
 ```
 
 带 Web 前端的项目还通过 npm 依赖它，即 `mygo-cli` 包，所以用 Bun 或 npm 也能创建项目：
@@ -26,7 +26,7 @@ bunx mygo-cli init my-app      # or: npx mygo-cli init my-app
 你也可以用 Go 安装 CLI，它会把 `mygo` 放进你的 `PATH`：
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.19
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.20
 mygo init my-app
 ```
 
@@ -71,7 +71,7 @@ my-app/
     └── icon.png     the app icon, a 1024×1024 PNG
 ```
 
-模块把 CLI 作为[工具](https://go.dev/doc/modules/managing-dependencies#tools)：`go tool mygo` 会按 `go.mod` 固定的版本运行它，`go get -tool github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.19` 在更新 MyGo 时会一并更新它。
+模块把 CLI 作为[工具](https://go.dev/doc/modules/managing-dependencies#tools)：`go tool mygo` 会按 `go.mod` 固定的版本运行它，`go get -tool github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.20` 在更新 MyGo 时会一并更新它。
 
 ## 开发
 

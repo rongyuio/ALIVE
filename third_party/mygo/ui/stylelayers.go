@@ -93,7 +93,7 @@ var diffLayoutMask = [sa.MaskWords]uint64{
 		1<<(sa.UAttach-64) | 1<<(sa.UOverflow-64) | 1<<(sa.USnapAlign-64) | 1<<(sa.USnapAlignX-64) | 1<<(sa.USnapAlignY-64) |
 		1<<(sa.UBorderWidth-64) |
 		1<<(sa.UBordersTop-64) | 1<<(sa.UBordersRight-64) | 1<<(sa.UBordersBottom-64) | 1<<(sa.UBordersLeft-64) | 1<<(sa.UBordersFlags-64),
-	2: 1<<(sa.UCollapse-128) | 1<<(sa.UAutoFlow-128) | 1<<(sa.UOrder-128),
+	2: 1<<(sa.UCollapse-128) | 1<<(sa.UAutoFlow-128) | 1<<(sa.UNaturalRatio-128) | 1<<(sa.UOrder-128),
 }
 
 var diffTextLayoutMask = [sa.MaskWords]uint64{
@@ -426,6 +426,27 @@ func (e *engine) mergeLayers(id nodeID) uint32 {
 	case count == 2 && allShared:
 		n.app = t.merged(first, second)
 		return e.composeStyle(id)
+	case allShared:
+		// Three or more shared layers (e.g. static bundles and style.When
+		// layers) intern into one shared slot rather than allocating a
+		// per-element hashOwn slot.
+		m := t.take()
+		*m = *t.get(first)
+		seenFirst := false
+		for _, l := range ls {
+			v := uint32(l)
+			if v == 0 {
+				continue
+			}
+			if !seenFirst {
+				seenFirst = true
+				continue
+			}
+			t.merge(m, t.get(v))
+		}
+		n.app = t.internp(m)
+		t.give()
+		return e.composeStyle(id)
 	}
 	// Ping-pong between two hashOwn slots (as single-layer Dynamic does) so
 	// per-frame updates of bound properties don't churn the table or trigger
@@ -446,10 +467,12 @@ func (e *engine) mergeLayers(id nodeID) uint32 {
 		}
 		slot, nextGen, reused = reusablePingSlot(t, n, x.appPing[pi])
 	}
-	if !reused {
-		slot = t.reserve()
+	var m *cstyle
+	if reused {
+		m = &t.list[slot]
+	} else {
+		m = t.take()
 	}
-	m := &t.list[slot]
 	*m = *t.get(first)
 	seenFirst := false
 	for _, l := range ls {
@@ -471,7 +494,7 @@ func (e *engine) mergeLayers(id nodeID) uint32 {
 	// the merge too, which would then equal itself, never restyled.
 	if n.app != 0 && n.app != first && t.valid(n.app) && t.get(n.app).equal(m) {
 		if !reused {
-			t.unreserve(slot)
+			t.give()
 		}
 		return e.composeStyle(id)
 	}
@@ -485,6 +508,9 @@ func (e *engine) mergeLayers(id nodeID) uint32 {
 		n.app = idOut
 		return e.composeStyle(id)
 	}
+	slot = t.reserve()
+	t.list[slot] = *m
+	t.give()
 	idOut := t.commit(slot, 0)
 	if usePing {
 		t.hashed[slot] = hashOwn
@@ -609,6 +635,16 @@ func (e *engine) compose(base, app uint32, f, d float32) uint32 {
 	}
 	if m.MaxHeight != 0 && s.has(sa.UHeight) && s.Height != style.Auto && !s.Height.IsIntrinsic() {
 		sa.Unset(m.p(), sa.UMaxHeight)
+	}
+	if m.natural && m.Width > 0 && m.Height > 0 && !s.has(sa.UWidth) && !s.has(sa.UHeight) && !s.has(sa.UAspectRatio) &&
+		(s.has(sa.UMinWidth) || s.has(sa.UMaxWidth) || s.has(sa.UMinHeight) || s.has(sa.UMaxHeight)) {
+		// A picture at its own size that the app bounds keeps its shape
+		// within the bounds, as CSS's replaced elements (CSS 2 §10.4):
+		// as wide as it is, within MinWidth and MaxWidth and its height's
+		// bounds through its ratio, as high as its width makes it.
+		w, _ := m.Width.Resolve(inf)
+		h, _ := m.Height.Resolve(inf)
+		m.AspectRatio, m.Height, m.naturalRatio = w/h, 0, true
 	}
 	if m.NoShrink && (s.has(sa.UMinWidth) || s.has(sa.UShrink)) {
 		// And its NoShrink to a least width the app sets, as a

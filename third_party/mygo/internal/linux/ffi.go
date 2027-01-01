@@ -358,7 +358,6 @@ var (
 	gtkWindowIsActive                       func(w ptr) bool
 	gtkWindowIsMaximized                    func(w ptr) bool
 	gtkWindowIsFullscreen                   func(w ptr) bool
-	gtkWindowIsSuspended                    func(w ptr) bool // 4.12
 	gtkWindowGetFocus                       func(w ptr) ptr
 	gtkWindowSetFocus                       func(w, focus ptr)
 	gtkWindowGetToplevels                   func() ptr
@@ -655,7 +654,7 @@ func load() error {
 	// which it must come before: it is loaded first, where it may serve.
 	preloadLayerShell()
 	if libGTK, err = open("libgtk-4.so.1"); err != nil {
-		return fmt.Errorf("%w (install GTK 4.14 or later: libgtk-4-1 on Debian/Ubuntu, gtk4 on Fedora and Arch)", err)
+		return fmt.Errorf("%w (install GTK 4.6 or later: libgtk-4-1 on Debian/Ubuntu, gtk4 on Fedora and Arch)", err)
 	}
 	libGDK = libGTK // GDK is part of libgtk-4
 	if err := checkGTKVersion(); err != nil {
@@ -761,7 +760,7 @@ func load() error {
 	mustBind(t, &gdkDisplayTranslateKey, "gdk_display_translate_key")
 	mustBind(t, &gdkMonitorGetGeometry, "gdk_monitor_get_geometry")
 	mustBind(t, &gdkMonitorGetScaleFactor, "gdk_monitor_get_scale_factor")
-	mustBind(t, &gdkMonitorGetScale, "gdk_monitor_get_scale")
+	bind(t, &gdkMonitorGetScale, "gdk_monitor_get_scale") // 4.14
 	mustBind(t, &gdkMonitorGetRefreshRate, "gdk_monitor_get_refresh_rate")
 	mustBind(t, &gdkMonitorGetModel, "gdk_monitor_get_model")
 	mustBind(t, &gdkMonitorGetConnector, "gdk_monitor_get_connector")
@@ -775,7 +774,7 @@ func load() error {
 	mustBind(t, &gdkSurfaceGetWidth, "gdk_surface_get_width")
 	mustBind(t, &gdkSurfaceGetHeight, "gdk_surface_get_height")
 	mustBind(t, &gdkSurfaceGetScaleFactor, "gdk_surface_get_scale_factor")
-	mustBind(t, &gdkSurfaceGetScale, "gdk_surface_get_scale")
+	bind(t, &gdkSurfaceGetScale, "gdk_surface_get_scale") // 4.12
 	mustBind(t, &gdkSurfaceGetFrameClock, "gdk_surface_get_frame_clock")
 	mustBind(t, &gdkSurfaceSetInputRegion, "gdk_surface_set_input_region")
 	mustBind(t, &gdkSurfaceGetMapped, "gdk_surface_get_mapped")
@@ -820,7 +819,7 @@ func load() error {
 	mustBind(t, &gdkKeyEventGetConsumedMods, "gdk_key_event_get_consumed_modifiers")
 	mustBind(t, &gdkScrollEventGetDeltas, "gdk_scroll_event_get_deltas")
 	mustBind(t, &gdkScrollEventGetDirection, "gdk_scroll_event_get_direction")
-	mustBind(t, &gdkScrollEventGetUnit, "gdk_scroll_event_get_unit")
+	bind(t, &gdkScrollEventGetUnit, "gdk_scroll_event_get_unit") // 4.8
 	mustBind(t, &gdkScrollEventIsStop, "gdk_scroll_event_is_stop")
 	mustBind(t, &gdkCrossingEventGetMode, "gdk_crossing_event_get_mode")
 	mustBind(t, &gdkTouchpadEventGetGesturePhase, "gdk_touchpad_event_get_gesture_phase")
@@ -872,7 +871,6 @@ func load() error {
 	mustBind(t, &gtkWindowIsActive, "gtk_window_is_active")
 	mustBind(t, &gtkWindowIsMaximized, "gtk_window_is_maximized")
 	mustBind(t, &gtkWindowIsFullscreen, "gtk_window_is_fullscreen")
-	mustBind(t, &gtkWindowIsSuspended, "gtk_window_is_suspended")
 	mustBind(t, &gtkWindowGetFocus, "gtk_window_get_focus")
 	mustBind(t, &gtkWindowSetFocus, "gtk_window_set_focus")
 	mustBind(t, &gtkWindowGetToplevels, "gtk_window_get_toplevels")
@@ -961,7 +959,11 @@ func load() error {
 	mustBind(t, &gtkWindowHandleNew, "gtk_window_handle_new")
 	mustBind(t, &gtkWindowHandleSetChild, "gtk_window_handle_set_child")
 	mustBind(t, &gtkCSSProviderNew, "gtk_css_provider_new")
-	mustBind(t, &gtkCSSProviderLoadFromString, "gtk_css_provider_load_from_string")
+	if !bind(t, &gtkCSSProviderLoadFromString, "gtk_css_provider_load_from_string") { // 4.12
+		var loadFromData func(p ptr, data *byte, length int)
+		mustBind(t, &loadFromData, "gtk_css_provider_load_from_data")
+		gtkCSSProviderLoadFromString = func(p ptr, css *byte) { loadFromData(p, css, -1) }
+	}
 	mustBind(t, &gtkStyleContextAddProviderForDisplay, "gtk_style_context_add_provider_for_display")
 	mustBind(t, &gtkStyleContextRemoveProviderForDisplay, "gtk_style_context_remove_provider_for_display")
 	mustBind(t, &gtkSettingsGetDefault, "gtk_settings_get_default")
@@ -1036,13 +1038,13 @@ func load() error {
 	return nil
 }
 
-// gtkMinor is GTK's minor version, 14 or more: functions of later
+// gtkMinor is GTK's minor version, 6 or more: functions of later
 // versions are bound where it has them.
 var gtkMinor uint32
 
-// checkGTKVersion says when libgtk-4 is older than 4.14, the first with
-// what the backend needs (GtkGraphicsOffload, GdkDmabufTexture,
-// fractional scales everywhere).
+// checkGTKVersion says when libgtk-4 is older than 4.6, the first with
+// what the backend needs: GTK 4.6 is Ubuntu 22.04 and GTK 4.8 Debian 12,
+// with what later GTK added bound optionally or worked around.
 func checkGTKVersion() error {
 	var major, minor, micro func() uint32
 	if !bind(libGTK, &major, "gtk_get_major_version") || !bind(libGTK, &minor, "gtk_get_minor_version") ||
@@ -1050,8 +1052,8 @@ func checkGTKVersion() error {
 		return errors.New("libgtk-4.so.1 has no version")
 	}
 	gtkMinor = minor()
-	if major() != 4 || gtkMinor < 14 {
-		return fmt.Errorf("GTK %d.%d.%d is too old: MyGo needs GTK 4.14 or later", major(), gtkMinor, micro())
+	if major() != 4 || gtkMinor < 6 {
+		return fmt.Errorf("GTK %d.%d.%d is too old: MyGo needs GTK 4.6 or later", major(), gtkMinor, micro())
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package dev.mygo
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +13,7 @@ import org.junit.Test
 class AccessibilityTest {
     private fun node(
         id: Long,
+        parent: Long = 0L,
         role: Long = 2L,
         label: String = "",
         x: Double = 0.0,
@@ -25,7 +27,9 @@ class AccessibilityTest {
         states: Long = 1L,
         actions: Long = 3L,
         order: Long = 0L,
-    ) = Node(id, 0L, role, label, "", "", x, y, w, h, vx, vy, vw, vh, states, actions, order)
+        posInSet: Long = 0L,
+        setSize: Long = 0L,
+    ) = Node(id, parent, role, label, "", "", x, y, w, h, vx, vy, vw, vh, states, actions, order, posInSet, setSize)
 
     @Test fun hitTestPicksInnermostVisibleNode() {
         val group = node(id = 1, role = 30, label = "Controls", x = 0.0, y = 0.0, w = 300.0, h = 100.0)
@@ -48,13 +52,87 @@ class AccessibilityTest {
 
     @Test fun actionNamesMapAndroidActionsToGo() {
         assertEquals("press", Node.actionName(AccessibilityNodeInfo.ACTION_CLICK))
+        assertEquals("longPress", Node.actionName(AccessibilityNodeInfo.ACTION_LONG_CLICK))
         assertEquals("focus", Node.actionName(AccessibilityNodeInfo.ACTION_FOCUS))
         assertEquals("increment", Node.actionName(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
         assertEquals("decrement", Node.actionName(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
         assertEquals("scrollIntoView", Node.actionName(Node.ACTION_SHOW_ON_SCREEN_ID))
+        assertEquals("scrollUp", Node.actionName(Node.ACTION_SCROLL_UP_ID))
+        assertEquals("scrollDown", Node.actionName(Node.ACTION_SCROLL_DOWN_ID))
+        assertEquals("scrollLeft", Node.actionName(Node.ACTION_SCROLL_LEFT_ID))
+        assertEquals("scrollRight", Node.actionName(Node.ACTION_SCROLL_RIGHT_ID))
         assertEquals("expand", Node.actionName(AccessibilityNodeInfo.ACTION_EXPAND))
         assertEquals("collapse", Node.actionName(AccessibilityNodeInfo.ACTION_COLLAPSE))
         assertNull(Node.actionName(AccessibilityNodeInfo.ACTION_COPY))
+    }
+
+    @Test fun scrollableNodeActionNamesDistinguishSlidersFromScrollContainers() {
+        val slider = node(id = 1, role = 7, actions = Node.FLAG_INCREMENT or Node.FLAG_DECREMENT)
+        assertFalse(slider.isScrollable)
+        assertEquals("increment", slider.actionName(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        assertEquals("decrement", slider.actionName(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+
+        val list = node(id = 2, role = 11, actions = Node.FLAG_SCROLL_UP or Node.FLAG_SCROLL_DOWN)
+        assertTrue(list.isScrollable)
+        assertEquals("scrollDown", list.actionName(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        assertEquals("scrollUp", list.actionName(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+        assertEquals("scrollDown", list.actionName(Node.ACTION_SCROLL_DOWN_ID))
+        assertEquals("scrollUp", list.actionName(Node.ACTION_SCROLL_UP_ID))
+
+        val hscroll = node(id = 3, role = 12, actions = Node.FLAG_SCROLL_LEFT or Node.FLAG_SCROLL_RIGHT)
+        assertTrue(hscroll.isScrollable)
+        assertEquals("scrollRight", hscroll.actionName(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        assertEquals("scrollLeft", hscroll.actionName(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+
+        val atTop = node(id = 4, role = 11, actions = Node.FLAG_SCROLL_DOWN)
+        assertTrue(atTop.isScrollable)
+        assertEquals("scrollDown", atTop.actionName(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        assertNull(atTop.actionName(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+    }
+
+    @Test fun collectionInfoAndItemInfo() {
+        val list = node(id = 1, role = 11, states = Node.STATE_SELECTABLE, actions = Node.FLAG_SCROLL_DOWN, setSize = 40)
+        val row = node(id = 2, parent = 1, role = 27, label = "Row 3", states = 16L, posInSet = 3, setSize = 40)
+        assertEquals(
+            CollectionSpec(40, 1, false, AccessibilityNodeInfoCompat.CollectionInfoCompat.SELECTION_MODE_SINGLE),
+            list.collectionInfo(listOf(row)),
+        )
+        assertEquals(
+            CollectionItemSpec(rowIndex = 2, rowSpan = 1, columnIndex = 0, columnSpan = 1, heading = false, selected = true),
+            row.collectionItemInfo(list),
+        )
+
+        val tabs = node(id = 10, role = 17, states = Node.STATE_SELECTABLE)
+        val tab = node(id = 11, parent = 10, role = 18, label = "Library", posInSet = 2, setSize = 4)
+        assertEquals(
+            CollectionSpec(1, 4, false, AccessibilityNodeInfoCompat.CollectionInfoCompat.SELECTION_MODE_SINGLE),
+            tabs.collectionInfo(listOf(tab)),
+        )
+        assertEquals(
+            CollectionItemSpec(rowIndex = 0, rowSpan = 1, columnIndex = 1, columnSpan = 1, heading = false, selected = false),
+            tab.collectionItemInfo(tabs),
+        )
+
+        val tree = node(id = 20, role = 25, states = Node.STATE_MULTISELECTABLE, setSize = 12)
+        assertEquals(
+            CollectionSpec(12, 1, true, AccessibilityNodeInfoCompat.CollectionInfoCompat.SELECTION_MODE_MULTIPLE),
+            tree.collectionInfo(emptyList()),
+        )
+
+        // Plain button has neither collection nor collection-item info.
+        val btn = node(id = 30, role = 2, label = "OK")
+        assertNull(btn.collectionInfo(emptyList()))
+        assertNull(btn.collectionItemInfo(list))
+    }
+
+    @Test fun hitTestSkipsStructuralScrollContainersWithChildren() {
+        val list = node(id = 1, role = 11, x = 0.0, y = 0.0, w = 360.0, h = 400.0, actions = Node.FLAG_SCROLL_DOWN, setSize = 20, order = 0)
+        val row = node(id = 2, parent = 1, role = 27, label = "Row 1", x = 0.0, y = 0.0, w = 360.0, h = 48.0, posInSet = 1, setSize = 20, order = 1)
+        val nodes = listOf(list, row)
+
+        assertEquals(2, Node.hitTest(nodes, 40.0, 24.0))
+        // Empty space inside the list container below its rows does not hit the container.
+        assertEquals(View.NO_ID, Node.hitTest(nodes, 40.0, 200.0))
     }
 
     @Test fun classNamesMatchRoles() {
@@ -68,6 +146,10 @@ class AccessibilityTest {
         assertEquals("android.widget.RadioButton", node(id = 8, role = 5).className)
         assertEquals("android.widget.RadioButton", node(id = 9, role = 42).className)
         assertEquals("android.widget.EditText", node(id = 10, role = 9).className)
+        assertEquals("android.widget.ListView", node(id = 11, role = 11).className)
+        assertEquals("android.widget.ScrollView", node(id = 12, role = 12, actions = Node.FLAG_SCROLL_DOWN).className)
+        assertEquals("android.widget.HorizontalScrollView", node(id = 13, role = 12, actions = Node.FLAG_SCROLL_RIGHT).className)
+        assertEquals("android.widget.GridView", node(id = 14, role = 21).className)
     }
 
     @Test fun decodeReadsNodesAndSkipsUnnamedGroups() {
@@ -76,22 +158,24 @@ class AccessibilityTest {
         w.int(1); w.int(0); w.int(0); w.string(""); w.string(""); w.string("")
         w.float(0.0); w.float(0.0); w.float(300.0); w.float(200.0)
         w.float(0.0); w.float(0.0); w.float(300.0); w.float(200.0)
-        w.int(0); w.int(0); w.int(0); w.int(0)
+        w.int(0); w.int(0); w.int(0); w.int(0); w.int(0); w.int(0)
         // Button: kept
         w.int(4); w.int(1); w.int(2); w.string("Play"); w.string(""); w.string("Starts song")
         w.float(10.0); w.float(20.0); w.float(80.0); w.float(40.0)
         w.float(10.0); w.float(30.0); w.float(80.0); w.float(30.0)
-        w.int(1); w.int(3); w.int(0); w.int(5)
+        w.int(1); w.int(3L or Node.FLAG_LONG_PRESS); w.int(0); w.int(5); w.int(3); w.int(40)
 
         val decoded = Node.decode(w.toByteArray())
         assertEquals(1, decoded.size)
         assertEquals(4L, decoded[0].id)
         assertEquals("Play", decoded[0].label)
         assertEquals("Starts song", decoded[0].hint)
-        assertEquals(3L, decoded[0].actions)
+        assertEquals(3L or Node.FLAG_LONG_PRESS, decoded[0].actions)
         assertEquals(30.0, decoded[0].vy, 0.0)
         assertEquals(30.0, decoded[0].vh, 0.0)
         assertEquals(5L, decoded[0].order)
+        assertEquals(3L, decoded[0].posInSet)
+        assertEquals(40L, decoded[0].setSize)
     }
 
     @Test fun hitTestUsesVisibleRectAndPaintOrder() {

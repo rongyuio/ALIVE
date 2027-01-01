@@ -17,10 +17,12 @@ func (nopResizeHandler) Resized() {}
 func TestLaidOutAndWillShowAsked(t *testing.T) {
 	savedVisible, savedMapped, savedResizable := gtkWidgetGetVisible, gtkWidgetGetMapped, gtkWindowGetResizable
 	savedWidth, savedHeight, savedDefaultSize := gtkWidgetGetWidth, gtkWidgetGetHeight, gtkWindowSetDefaultSize
+	savedUnminimize := gtkWindowUnminimize
 	savedXlib := xlib
 	t.Cleanup(func() {
 		gtkWidgetGetVisible, gtkWidgetGetMapped, gtkWindowGetResizable = savedVisible, savedMapped, savedResizable
 		gtkWidgetGetWidth, gtkWidgetGetHeight, gtkWindowSetDefaultSize = savedWidth, savedHeight, savedDefaultSize
+		gtkWindowUnminimize = savedUnminimize
 		xlib = savedXlib
 	})
 
@@ -31,6 +33,7 @@ func TestLaidOutAndWillShowAsked(t *testing.T) {
 	gtkWindowGetResizable = func(ptr) bool { return true }
 	gtkWidgetGetWidth = func(ptr) int32 { return 1280 }
 	gtkWidgetGetHeight = func(ptr) int32 { return 775 }
+	gtkWindowUnminimize = func(ptr) {}
 
 	for _, tc := range []struct {
 		name  string
@@ -385,7 +388,7 @@ func TestX11InitialShowWaitsForFrameExtents(t *testing.T) {
 		gtkWidgetGetVisible, gtkWidgetGetMapped, gtkWindowGetResizable,
 		gtkWidgetGetWidth, gtkWidgetGetHeight, gtkWindowSetDefaultSize,
 		gtkWidgetMeasure, gtkWidgetGetNative, gtkNativeGetSurface,
-		gdkDisplayGetDefault,
+		gdkDisplayGetDefault, gtkWindowUnminimize,
 	}
 	savedXlib := xlib
 	savedAtoms := xatoms
@@ -400,6 +403,7 @@ func TestX11InitialShowWaitsForFrameExtents(t *testing.T) {
 		gtkWidgetGetNative = saved[7].(func(ptr) ptr)
 		gtkNativeGetSurface = saved[8].(func(ptr) ptr)
 		gdkDisplayGetDefault = saved[9].(func() ptr)
+		gtkWindowUnminimize = saved[10].(func(ptr))
 		xlib = savedXlib
 		xatoms = savedAtoms
 	})
@@ -445,6 +449,7 @@ func TestX11InitialShowWaitsForFrameExtents(t *testing.T) {
 	gtkWidgetGetNative = func(ptr) ptr { return 1 }
 	gtkNativeGetSurface = func(ptr) ptr { return 1 }
 	gdkDisplayGetDefault = func() ptr { return 0 } // X scale 1
+	gtkWindowUnminimize = func(ptr) {}
 
 	xlib.ok = true
 	xlib.root = rootWin
@@ -677,6 +682,205 @@ func TestX11InitialShowWaitsForFrameExtents(t *testing.T) {
 		w.laidOut()
 		if w.requested != nil {
 			t.Fatalf("frameless window stalled waiting for _NET_FRAME_EXTENTS: %+v", *w.requested)
+		}
+	})
+}
+
+// Regression test for #5043: GTK 4's gtk_window_minimize sets its internal
+// minimize_initially flag even on an already-mapped window and never clears it
+// on map, unmap or present, so hiding and re-showing a once-minimized window
+// would send xdg_toplevel.set_minimized again. Hiding and showing an unmapped
+// GtkWindow must clear that flag via gtk_window_unminimize while unmapped.
+func TestHideAndShowClearInitialMinimize(t *testing.T) {
+	savedVisible := gtkWidgetGetVisible
+	savedSetVisible := gtkWidgetSetVisible
+	savedPresent := gtkWindowPresent
+	savedMinimize := gtkWindowMinimize
+	savedUnminimize := gtkWindowUnminimize
+	savedNative := gtkWidgetGetNative
+	savedPopdown := gtkPopoverPopdown
+	savedPopup := gtkPopoverPopup
+	savedAutohide := gtkPopoverSetAutohide
+	savedGetAutohide := gtkPopoverGetAutohide
+	t.Cleanup(func() {
+		gtkWidgetGetVisible = savedVisible
+		gtkWidgetSetVisible = savedSetVisible
+		gtkWindowPresent = savedPresent
+		gtkWindowMinimize = savedMinimize
+		gtkWindowUnminimize = savedUnminimize
+		gtkWidgetGetNative = savedNative
+		gtkPopoverPopdown = savedPopdown
+		gtkPopoverPopup = savedPopup
+		gtkPopoverSetAutohide = savedAutohide
+		gtkPopoverGetAutohide = savedGetAutohide
+	})
+
+	type winState struct {
+		visible           bool
+		minimizeInitially bool
+		mappedMinimized   int
+		unminimizeCalls   int
+		popover           bool
+	}
+	states := map[ptr]*winState{}
+	stateOf := func(p ptr) *winState {
+		s := states[p]
+		if s == nil {
+			t.Fatalf("unknown widget ptr %d", p)
+		}
+		return s
+	}
+
+	gtkWidgetGetVisible = func(p ptr) bool { return stateOf(p).visible }
+	gtkWidgetSetVisible = func(p ptr, v bool) {
+		s := stateOf(p)
+		wasVisible := s.visible
+		s.visible = v
+		if !wasVisible && v && s.minimizeInitially {
+			s.mappedMinimized++
+		}
+	}
+	gtkWindowPresent = func(p ptr) {
+		s := stateOf(p)
+		if !s.visible {
+			gtkWidgetSetVisible(p, true)
+		}
+	}
+	gtkWindowMinimize = func(p ptr) {
+		s := stateOf(p)
+		if s.popover {
+			t.Fatal("gtk_window_minimize called on popover")
+		}
+		// Matches GTK 4's gtk_window_minimize: sets minimize_initially even
+		// when the window is already visible/mapped.
+		s.minimizeInitially = true
+	}
+	gtkWindowUnminimize = func(p ptr) {
+		s := stateOf(p)
+		if s.popover {
+			t.Fatal("gtk_window_unminimize called on popover")
+		}
+		if s.visible {
+			t.Fatal("clearInitialMinimize called gtk_window_unminimize while window was visible")
+		}
+		s.unminimizeCalls++
+		s.minimizeInitially = false
+	}
+	gtkWidgetGetNative = func(ptr) ptr { return 0 }
+	gtkPopoverPopdown = func(p ptr) { stateOf(p).visible = false }
+	gtkPopoverPopup = func(p ptr) { stateOf(p).visible = true }
+	gtkPopoverSetAutohide = func(ptr, bool) {}
+	gtkPopoverGetAutohide = func(ptr) bool { return false }
+
+	newWin := func(id ptr, opts platform.WindowOptions, popover bool) (*window, *winState) {
+		s := &winState{visible: true, popover: popover}
+		states[id] = s
+		b := &Backend{windows: map[int]*window{}}
+		w := &window{
+			b:       b,
+			id:      int(id),
+			win:     id,
+			opts:    &opts,
+			popover: popover,
+		}
+		if opts.Flyout != nil {
+			w.flyout = *opts.Flyout
+		}
+		b.windows[w.id] = w
+		return w, s
+	}
+
+	for _, tc := range []struct {
+		name   string
+		reopen func(w *window)
+	}{
+		{"Show", func(w *window) { w.Show() }},
+		{"Focus", func(w *window) { w.Focus() }},
+		{"ShowInactive", func(w *window) { w.ShowInactive() }},
+		{"App.Unhide", func(w *window) { appController{w.b}.Unhide() }},
+	} {
+		t.Run("Minimize_Show_Hide_"+tc.name, func(t *testing.T) {
+			w, s := newWin(1, platform.WindowOptions{Focusable: true}, false)
+			w.Minimize()
+			if !s.minimizeInitially {
+				t.Fatal("expected minimize_initially to be set after Minimize")
+			}
+			// Re-activating while still visible does not call gtk_window_unminimize.
+			w.Show()
+			if s.unminimizeCalls != 0 {
+				t.Fatalf("Show on visible window called gtk_window_unminimize %d times", s.unminimizeCalls)
+			}
+			w.Hide()
+			if s.visible || s.minimizeInitially {
+				t.Fatalf("after Hide: visible=%v minimizeInitially=%v, want false false", s.visible, s.minimizeInitially)
+			}
+			tc.reopen(w)
+			if !s.visible || s.mappedMinimized != 0 {
+				t.Fatalf("after %s: visible=%v mappedMinimized=%d, want true 0", tc.name, s.visible, s.mappedMinimized)
+			}
+		})
+
+		t.Run("Minimize_WhileHidden_"+tc.name, func(t *testing.T) {
+			w, s := newWin(2, platform.WindowOptions{Focusable: true}, false)
+			w.Hide()
+			w.Minimize()
+			if !s.minimizeInitially {
+				t.Fatal("expected minimize_initially to be set")
+			}
+			tc.reopen(w)
+			if !s.visible || s.minimizeInitially || s.mappedMinimized != 0 {
+				t.Fatalf("after %s: visible=%v minimizeInitially=%v mappedMinimized=%d",
+					tc.name, s.visible, s.minimizeInitially, s.mappedMinimized)
+			}
+		})
+	}
+
+	t.Run("App.Hide clears minimize_initially and skips popovers and closed windows", func(t *testing.T) {
+		b := &Backend{windows: map[int]*window{}}
+		topState := &winState{visible: true, minimizeInitially: true}
+		popState := &winState{visible: true, popover: true}
+		closedState := &winState{visible: false, minimizeInitially: true}
+		states[10] = topState
+		states[11] = popState
+		states[12] = closedState
+		b.windows[10] = &window{b: b, id: 10, win: 10, opts: &platform.WindowOptions{Focusable: true}}
+		b.windows[11] = &window{b: b, id: 11, win: 11, opts: &platform.WindowOptions{}, popover: true}
+		b.windows[12] = &window{b: b, id: 12, win: 12, opts: &platform.WindowOptions{}, closed: true}
+
+		appController{b}.Hide()
+		if topState.visible || topState.minimizeInitially {
+			t.Fatalf("toplevel after App.Hide: visible=%v minimizeInitially=%v", topState.visible, topState.minimizeInitially)
+		}
+		if popState.visible || popState.unminimizeCalls != 0 {
+			t.Fatalf("popover after App.Hide: visible=%v unminimizeCalls=%d", popState.visible, popState.unminimizeCalls)
+		}
+		if closedState.unminimizeCalls != 0 {
+			t.Fatalf("closed window after App.Hide: unminimizeCalls=%d", closedState.unminimizeCalls)
+		}
+
+		appController{b}.Unhide()
+		if !topState.visible || topState.mappedMinimized != 0 {
+			t.Fatalf("toplevel after App.Unhide: visible=%v mappedMinimized=%d", topState.visible, topState.mappedMinimized)
+		}
+	})
+
+	t.Run("tray flyout clears minimize_initially while popover does not", func(t *testing.T) {
+		trayWin, trayState := newWin(20, platform.WindowOptions{Flyout: &platform.Flyout{Focusable: true}}, false)
+		trayWin.Minimize()
+		trayWin.Hide()
+		if trayState.visible || trayState.minimizeInitially {
+			t.Fatalf("tray flyout after Hide: visible=%v minimizeInitially=%v", trayState.visible, trayState.minimizeInitially)
+		}
+		trayWin.Show()
+		if !trayState.visible || trayState.mappedMinimized != 0 {
+			t.Fatalf("tray flyout after Show: visible=%v mappedMinimized=%d", trayState.visible, trayState.mappedMinimized)
+		}
+
+		popWin, popState := newWin(21, platform.WindowOptions{Flyout: &platform.Flyout{Focusable: true}}, true)
+		popWin.Hide()
+		popWin.Show()
+		if popState.unminimizeCalls != 0 {
+			t.Fatalf("popover flyout called gtk_window_unminimize %d times", popState.unminimizeCalls)
 		}
 	})
 }

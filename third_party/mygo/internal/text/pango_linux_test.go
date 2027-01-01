@@ -627,3 +627,120 @@ func TestReuseResetsFontRendering(t *testing.T) {
 		t.Errorf("after SetFontRendering(hintMetrics=true), placement positions = %d, want 1", n)
 	}
 }
+
+// Reusing the scratch cairo surface and output buffer across glyph
+// rasterizations must match a fresh surface pixel-for-pixel across sizes
+// (including growing the scratch surface, shrinking back, and glyphs larger
+// than maxScratchGlyph), subpixel phases, hinting modes, and subpixel AA.
+func TestPangoGlyphScratchMatchesFresh(t *testing.T) {
+	const family = "MyGo Test Scratch Glyph"
+	s := New()
+	defer s.CloseEngine()
+	if err := s.RegisterFont(goregular.TTF, family); err != nil {
+		t.Fatal(err)
+	}
+	e := s.engine().(*pangoEngine)
+	defer e.dropGlyphScratch()
+
+	type sample struct {
+		size     float32
+		dx       float32
+		subpixel bool
+		hint     bool
+		ch       rune
+	}
+	samples := []sample{
+		{14, 0.0, false, true, 'H'},
+		{14, 0.25, false, true, 'H'},
+		{14, 0.5, false, true, 'g'},
+		{14, 0.75, false, false, 'e'},
+		{48, 0.25, false, true, 'W'},  // grows scratch surface
+		{12, 0.5, false, true, 'i'},   // smaller after larger (tests dirty row clearing)
+		{16, 0.25, true, true, 'Q'},   // subpixel AA
+		{16, 0.75, false, true, 'Q'},  // back to grayscale
+		{160, 0.25, false, true, 'M'}, // larger than maxScratchGlyph (one-off surface)
+		{14, 0.5, false, true, 'a'},   // back to scratch surface
+	}
+
+	// Capture expected pixels from a clean surface for each sample.
+	type snap struct {
+		left, top, w, h int
+		color, subpixel bool
+		pix             []byte
+	}
+	want := make([]snap, len(samples))
+	for i, c := range samples {
+		if c.subpixel {
+			e.setFontRendering(&fontRendering{antialias: "subpixel", hinting: "slight", subpixels: "rgb"})
+		} else {
+			e.setFontRendering(nil)
+		}
+		f := e.font(Style{Family: family, Size: c.size})
+		lines := e.shape([]rune{c.ch}, Style{Family: family, Size: c.size}, nil, 0, false, false)
+		gid := lines[0].runs[0].glyphs[0].ID
+		e.dropGlyphScratch()
+		b := e.draw(f, gid, 1, c.dx, c.subpixel, c.hint)
+		if b.w == 0 || b.h == 0 {
+			t.Fatalf("sample %d (%c @ %v): empty bitmap", i, c.ch, c.size)
+		}
+		want[i] = snap{b.left, b.top, b.w, b.h, b.color, b.subpixel, bytes.Clone(b.pix)}
+	}
+
+	// Now draw all samples sequentially reusing the scratch surface,
+	// only changing font rendering when subpixel mode switches.
+	e.dropGlyphScratch()
+	lastSub := false
+	e.setFontRendering(nil)
+	for i, c := range samples {
+		if c.subpixel != lastSub {
+			if c.subpixel {
+				e.setFontRendering(&fontRendering{antialias: "subpixel", hinting: "slight", subpixels: "rgb"})
+			} else {
+				e.setFontRendering(nil)
+			}
+			lastSub = c.subpixel
+		}
+		f := e.font(Style{Family: family, Size: c.size})
+		lines := e.shape([]rune{c.ch}, Style{Family: family, Size: c.size}, nil, 0, false, false)
+		gid := lines[0].runs[0].glyphs[0].ID
+		b := e.draw(f, gid, 1, c.dx, c.subpixel, c.hint)
+		w := want[i]
+		if b.left != w.left || b.top != w.top || b.w != w.w || b.h != w.h || b.color != w.color || b.subpixel != w.subpixel || !bytes.Equal(b.pix, w.pix) {
+			t.Errorf("sample %d (%c @ %v dx=%v sub=%v): reused scratch drew different bitmap", i, c.ch, c.size, c.dx, c.subpixel)
+		}
+	}
+	e.releaseShaping()
+	if e.glyphSurf != 0 || e.glyphCR != 0 || e.glyphPix != nil {
+		t.Error("releaseShaping did not release glyph scratch resources")
+	}
+}
+
+// Rasterizing glyphs across subpixel positions (e.g. unhinted sliding text,
+// #4943) must not allocate per glyph in pangoEngine.draw.
+func TestPangoGlyphRasterAllocs(t *testing.T) {
+	if raceEnabled {
+		t.Skip("race detector drops sync.Pool entries in purego.SyscallN")
+	}
+	const family = "MyGo Test Glyph Allocs"
+	s := New()
+	defer s.CloseEngine()
+	if err := s.RegisterFont(goregular.TTF, family); err != nil {
+		t.Fatal(err)
+	}
+	e := s.engine().(*pangoEngine)
+	lines := e.shape([]rune("The quick brown fox 0123456789"), Style{Family: family, Size: 14}, nil, 0, false, false)
+	run := lines[0].runs[0]
+	// Warm the scaled font and scratch surface once.
+	e.draw(run.font, run.glyphs[0].ID, 1, 0, false, true)
+
+	allocs := testing.AllocsPerRun(50, func() {
+		for _, g := range run.glyphs {
+			for q := range 4 {
+				e.draw(run.font, g.ID, 1, float32(q)/4, false, true)
+			}
+		}
+	})
+	if allocs > 0 {
+		t.Errorf("pangoEngine.draw allocated %.1f times across %d glyph draws, want 0", allocs, len(run.glyphs)*4)
+	}
+}

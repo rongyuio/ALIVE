@@ -114,12 +114,22 @@ func (e *engine) drawnScoped(t *Theme) *Theme {
 	return d
 }
 
-// dimmed returns a copy of t with its accent faded to its InactiveAccent.
+// dimmed returns a copy of t with its accent faded to its InactiveAccent,
+// or t itself when InactiveAccent is already Accent.
 func dimmed(t *Theme) *Theme {
-	d := *t
 	a := t.Resolve(t.InactiveAccent)
+	if a == t.Resolve(t.Accent) {
+		return t
+	}
+	d := *t
 	d.Accent, d.AccentHover, d.AccentPressed = a, a, a
 	d.Selection = withAlpha(a, t.Resolve(t.Selection).A)
+	// When the accent's text is on the same lightness side as the inactive
+	// fill (e.g. dark AccentText from a yellow accent on medium gray),
+	// pick text that stands out on a.
+	if txt := t.Resolve(t.AccentText); (colorLuma(a) > 165) == (colorLuma(txt) > 127) {
+		d.AccentText = accentText(a)
+	}
 	return &d
 }
 

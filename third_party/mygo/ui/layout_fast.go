@@ -177,7 +177,9 @@ func (t *styleTable) updateMeta(slot uint32) {
 	} else if s.Height.IsIntrinsic() {
 		f |= lmIntrinsicH
 	}
-	if s.MinWidth != 0 || s.MaxWidth != 0 {
+	if s.MinWidth != 0 || s.MaxWidth != 0 || s.AspectRatio > 0 && (s.MinHeight != 0 || s.MaxHeight != 0) {
+		// The heights' bounds bound the width through the ratio
+		// (ratioWidthBounds).
 		f |= lmHasMinMaxW
 	} else if f&lmFixedW != 0 && w < l+r {
 		w = l + r
@@ -942,8 +944,11 @@ func (e *engine) fastWrapRow(id nodeID, m *layMeta, cw, ch, l, t, nw, nh float32
 				e.arrange(c, w, h)
 			}
 			e.layWIndep, e.layHIndep = prevWI, prevHI
-			kn := &e.nodes[c]
-			e.setTight(c, kn, &e.styles.meta[kn.rstyle&styleSlotMask], true, true)
+			nodes = e.nodes
+			metas = e.styles.meta
+			ext = e.ext
+			kn := &nodes[c]
+			e.setTight(c, kn, &metas[kn.rstyle&styleSlotMask], true, true)
 			if xPos < 0 || py < 0 || xPos+w > nw || py+h > nh || kn.flags&(flagOverflows|flagPosed|flagMoving) != 0 {
 				over = true
 			}
@@ -1041,7 +1046,7 @@ func (e *engine) streamColumn(id nodeID, m *layMeta, align style.Alignment, cw, 
 		if hasGroups {
 			nextC = e.nextKidCommit(c, id)
 		} else {
-			nextC = nodes[c].next
+			nextC = e.nodes[c].next
 		}
 		cn := &e.nodes[c]
 		if !hasGroups && skipInFlow(cn.flags) {
@@ -1078,10 +1083,12 @@ func (e *engine) streamColumn(id nodeID, m *layMeta, align style.Alignment, cw, 
 				w = e.clampWFor(c, cs, v, cw)
 				wIndep = noIntMinMax && (cm.flags&lmFixedW != 0 || prevWI)
 			} else if al == style.Stretch && cw < inf && cm.flags&lmIntrinsicW == 0 && !e.isIcon(c) {
-				w, wIndep = e.clampWFor(c, cs, cw-ml-mr, cw), prevWI && noIntMinMax
+				w, wIndep = e.clampWFor(c, cs, cs.ratioClampW(cw-ml-mr, cw), cw), prevWI && noIntMinMax
 			} else {
 				w = e.fitWidthIn(c, cw-ml-mr, cw, inf)
 			}
+			cn = &e.nodes[c]
+			cm = &e.styles.meta[cn.rstyle&styleSlotMask]
 		}
 		var h float32
 		hIndep := false
@@ -1149,6 +1156,8 @@ func (e *engine) streamColumn(id nodeID, m *layMeta, align style.Alignment, cw, 
 			base = max(base, pad)
 			minMain, maxMain = max(minMain, pad), max(maxMain, pad)
 			h = max(minMain, min(base, maxMain))
+			cn = &e.nodes[c]
+			cm = &e.styles.meta[cn.rstyle&styleSlotMask]
 		}
 		if inFlow > 0 {
 			pos += gap
@@ -1198,6 +1207,7 @@ func (e *engine) streamColumn(id nodeID, m *layMeta, align style.Alignment, cw, 
 		}
 		if trackFlow {
 			kn := &e.nodes[c]
+			cm = &e.styles.meta[kn.rstyle&styleSlotMask]
 			if kn.flags&(flagExiting|flagPosed|flagMoving|flagEntering|flagCollapsing|flagOverflows) != 0 || kn.lifted || cm.extra&lmeStickyOrZ != 0 {
 				trackFlow = false
 			} else if tx := e.ext[c]; tx != nil && (tx.more.draw != nil || tx.more.drawOver != nil || tx.more.fx != nil || tx.more.rules != nil && tx.more.rules.debug) {
@@ -1566,6 +1576,9 @@ func (e *engine) fastRow(id nodeID, m *layMeta, align, justify style.Alignment, 
 				fk.base = pad
 			} else {
 				fk.base, _ = e.contentWidths(c)
+				nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+				cn = &nodes[c]
+				cm = &metas[cn.rstyle&styleSlotMask]
 			}
 		}
 		// Min / max main width.
@@ -1590,6 +1603,9 @@ func (e *engine) fastRow(id nodeID, m *layMeta, align, justify style.Alignment, 
 					mn = pad
 				} else {
 					mn = e.intrinsic(c, false)
+					nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+					cn = &nodes[c]
+					cm = &metas[cn.rstyle&styleSlotMask]
 				}
 				fk.minMain = min(mn, fk.maxMain)
 				if owns {
@@ -1614,6 +1630,9 @@ func (e *engine) fastRow(id nodeID, m *layMeta, align, justify style.Alignment, 
 				minFromContent = true
 			} else {
 				_, mn := e.contentWidths(c)
+				nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+				cn = &nodes[c]
+				cm = &metas[cn.rstyle&styleSlotMask]
 				fk.minMain = max(mn, pad)
 				if owns {
 					fk.minMain = min(fk.minMain, own)
@@ -1933,6 +1952,9 @@ func (e *engine) fastCol(id nodeID, m *layMeta, align, justify style.Alignment, 
 			}
 		} else {
 			fk.cross = e.fitWidth(c, cw, cw)
+			nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+			cn = &nodes[c]
+			cm = &metas[cn.rstyle&styleSlotMask]
 			fk.flags |= fkCrossKnown
 		}
 		// Grow & flex base height.
@@ -1971,6 +1993,9 @@ func (e *engine) fastCol(id nodeID, m *layMeta, align, justify style.Alignment, 
 				fk.base = cn.hh
 			} else {
 				fk.base, _ = e.naturalHeightConst(c, &styles[cn.rstyle&styleSlotMask], cm, fk.cross, ch)
+				nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+				cn = &nodes[c]
+				cm = &metas[cn.rstyle&styleSlotMask]
 			}
 		}
 		// Min / max main height.
@@ -1995,6 +2020,9 @@ func (e *engine) fastCol(id nodeID, m *layMeta, align, justify style.Alignment, 
 					mh = clampH(cs, fk.base, inf)
 				} else {
 					mh = e.heightAt(c, fk.cross, inf)
+					nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+					cn = &nodes[c]
+					cm = &metas[cn.rstyle&styleSlotMask]
 				}
 				fk.minMain = min(mh, fk.maxMain)
 				if owns {
@@ -2011,6 +2039,9 @@ func (e *engine) fastCol(id nodeID, m *layMeta, align, justify style.Alignment, 
 				mh := fk.base
 				if hasBasis || owns {
 					mh = e.heightAt(c, fk.cross, inf)
+					nodes, styles, metas, ext = e.nodes, e.styles.list, e.styles.meta, e.ext
+					cn = &nodes[c]
+					cm = &metas[cn.rstyle&styleSlotMask]
 				}
 				fk.minMain = min(mh, fk.maxMain)
 				if owns {

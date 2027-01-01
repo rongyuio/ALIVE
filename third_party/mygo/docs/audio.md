@@ -281,10 +281,11 @@ system hears the rate the file has, which PipeWire and the other system
 mixers can follow. Players of other rates are resampled as they play.
 Upsampling and downsampling use the same linear-phase polyphase Kaiser-Sinc
 resampler. At normal playback speed, the response is flat through 20 kHz
-at both 44.1 and 48 kHz output, with at least 115 dB of stopband
-attenuation and image rejection. Even as playback speed changes, alias
-suppression stays at 16-bit quality. The resampler allocates no memory
-on the hot path.
+at 44.1 and 48 kHz output (and through 40 kHz for a 192 kHz source at
+96 kHz output), with at least 115 dB of stopband attenuation and image
+rejection; a voice of the output's own rate plays as decoded. Even as
+playback speed changes, alias suppression stays at 16-bit quality. The
+resampler allocates no memory on the hot path.
 
 An app that plays music and effects marks the music primary, so that the
 output takes the music's rate and the effects are mixed into it:
@@ -295,6 +296,12 @@ music.SetPrimary(true).Play()
 
 The output opens again when that rate changes, which drops what it held.
 `audio.OutputRate` says the rate the output plays at.
+
+The output opens at the rate of the voice that starts it. A device that
+refuses that rate is tried at half of it while that is 44.1 kHz or more,
+then at 48 and 44.1 kHz, and browsers take at most 96 kHz; `audio.OutputRate`
+reports the rate it actually opened at. Gain and seek ramps last 5 ms at
+the rate the output plays at.
 
 `audio.SetLatency` sets how far ahead it mixes, as Web Audio's
 `latencyHint`:

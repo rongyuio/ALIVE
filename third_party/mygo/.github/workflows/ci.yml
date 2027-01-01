@@ -285,6 +285,11 @@ jobs:
       - name: Test without the inspector, as production builds
         if: runner.os == 'Linux'
         run: go test -tags mygo_noinspector ./ui .
+      # Without the web engine, package mygo serves no page and binds no
+      # title bar controls; the tests of what pages use skip: on each
+      # desktop, where its tests run.
+      - name: Test without a webview
+        run: go test -count=1 -tags mygo_nowebview .
       # 32-bit targets (386, arm) lay styles out with smaller pointers
       # (internal/styleattr/units32.go): ui starts there, and its styles
       # merge, intern and hash, on 386, which the runner runs as it is.
@@ -430,6 +435,12 @@ jobs:
             echo "a mygo_nowebview build still loads the web engine" >&2
             exit 1
           fi
+          # Nor what only pages use: serving their schemes and the
+          # frontend's files, and binding the title bar's controls.
+          if go tool nm "$RUNNER_TEMP/nowebview" | grep -E 'mygo\.(serveScheme|serveFiles|downloadScheme|bindTitleBarControls)$'; then
+            echo "a mygo_nowebview build still links what only pages use" >&2
+            exit 1
+          fi
       # Native-UI-only Windows apps can leave WebView2 out, with the
       # strings antivirus heuristics flag.
       - name: Build without WebView2
@@ -441,6 +452,10 @@ jobs:
           go build -tags mygo_nowebview -o "$RUNNER_TEMP/nowebview.exe" ./examples/counter-native
           if grep -qaE 'WebView2Loader\.dll|msedgewebview2\.exe|CreateCoreWebView2EnvironmentWithOptions|WEBVIEW2_USER_DATA_FOLDER|internal/webview2' "$RUNNER_TEMP/nowebview.exe"; then
             echo "a mygo_nowebview build still links WebView2" >&2
+            exit 1
+          fi
+          if go tool nm "$RUNNER_TEMP/nowebview.exe" | grep -E 'mygo\.(serveScheme|serveFiles|downloadScheme|bindTitleBarControls)$'; then
+            echo "a mygo_nowebview build still links what only pages use" >&2
             exit 1
           fi
       # Other platforms have no backend, but compile: FreeBSD through
@@ -481,13 +496,15 @@ jobs:
               return 1
             fi
           }
-          jstest ./internal/web ./internal/gpu/gl
+          jstest ./internal/web ./internal/gpu/gl ./plugins/preferences
           # The canvas engine's line breaking, with a canvas of its test's.
           jstest -run 'TestCanvas|TestKeepWords|TestClusterRunHost' ./internal/text
           # The router in the tab's URL and history, with a history of its test's.
           jstest -run 'TestRouterJS|TestRouterBrowser|TestRouterBasePath' ./ui
           # Text laid out again once a font loads, with a page of its test's.
           jstest -run TestBrowserFontLoads ./ui
+          # netimage's default client leaves the dialer unset so browsers use Fetch.
+          jstest -run 'TestDefaultClientTransportDialer|TestCheckBrowserRedirect|TestValidateURL|TestCheckRedirect' ./ui/netimage
       # Main's jobs save GOCACHE for the next runs: only what they used.
       # Pull requests, which save nothing, trim it all the same, for a
       # change of trim.go to run before main's jobs do.

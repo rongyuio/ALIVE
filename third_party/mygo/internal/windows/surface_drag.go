@@ -142,26 +142,25 @@ func initDataSource() {
 				d.err = err
 				return eFail
 			}
-			if f.Tymed&tymedStream != 0 {
-				stream := memStream(b)
-				if stream == 0 {
+			if f.Tymed&tymedHGlobal != 0 {
+				h := dataGlobal(b)
+				if h == 0 {
 					return eFail
 				}
-				// IDataObject::GetData transfers bytes from zero through the
-				// stream's current position. OLE uses that position as the
-				// length when rendering a stream onto the Win32 clipboard.
-				if failed(comCall(stream, 5, 0, 2, 0)) { // IStream::Seek(0, STREAM_SEEK_END)
-					release(stream)
-					return eFail
-				}
-				*(*stgMedium)(native(medium)) = stgMedium{Tymed: tymedStream, Handle: stream}
+				*(*stgMedium)(native(medium)) = stgMedium{Tymed: tymedHGlobal, Handle: h}
 				return sOK
 			}
-			h := dataGlobal(b)
-			if h == 0 {
+			stream := memStream(b)
+			if stream == 0 {
 				return eFail
 			}
-			*(*stgMedium)(native(medium)) = stgMedium{Tymed: tymedHGlobal, Handle: h}
+			// IDataObject::GetData transfers bytes from zero through the
+			// stream's current position.
+			if failed(comCall(stream, 5, 0, 2, 0)) { // IStream::Seek(0, STREAM_SEEK_END)
+				release(stream)
+				return eFail
+			}
+			*(*stgMedium)(native(medium)) = stgMedium{Tymed: tymedStream, Handle: stream}
 			return sOK
 		}),
 		notImpl,
@@ -214,17 +213,21 @@ func initDataSource() {
 			if direction != 1 {
 				return eNotImpl
 			}
+			d := dragObjects[this]
 			var formats []formatEtc
-			for _, f := range dragObjects[this].formats {
+			for _, f := range d.formats {
 				format := nativeFormat(f)
-				if provider := dragObjects[this].providers[f]; provider != nil && f == cfBitmap {
+				if provider := d.providers[f]; provider != nil && f == cfBitmap {
 					format.Tymed = tymedGDI
-				} else if provider != nil {
+				} else if provider != nil && !d.clipboard {
+					// Clipboard formats advertise HGLOBAL alone so OLE records
+					// memory handles (not streams) in Ole Private Data and apps
+					// like WPS Writer paste CF_HTML and text cleanly.
 					format.Tymed |= tymedStream
 				}
 				formats = append(formats, format)
 			}
-			if d := dragObjects[this]; d.fileData != nil {
+			if d.fileData != nil {
 				formats = append(formats, d.contents)
 			}
 			*(*uintptr)(native(out)) = newFormatEnum(formats, 0)

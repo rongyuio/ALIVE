@@ -345,6 +345,8 @@ App Review 可能会拒绝使用私有 API 的应用。MyGo 只在应用设置�
 
 `mygo build` 还会生成 `my-app-setup-1.2.0-amd64.exe`，名称取自应用的 [`slug`](configuration.md#应用)，并像磁盘映像一样包含架构，方便将不同架构的安装程序上传到同一个发布版本。它将应用安装到当前用户的 `%LOCALAPPDATA%\Programs\My App`，无需管理员权限，因此应用可以[自我更新](updates.md)；还会添加开始菜单快捷方式和“设置”中的卸载项，并注册应用的 URL 协议和文件关联。完成页提供运行应用和创建桌面快捷方式的选项，后者默认勾选；静默安装（`/S`）不创建桌面快捷方式。
 
+应用正在运行时，安装程序和卸载程序会让它退出；除非静默运行，否则会先询问用户。应用会像[会话结束](app.md#退出)时一样保存工作，只留在托盘、没有窗口时也是如此；10 秒后仍在运行则会被强行结束。它们无法让以管理员身份运行的应用退出：此时会提示用户自行退出应用，不做任何更改就停止，退出码为 2。
+
 如果用户选择的文件夹里有其他文件，例如 `D:\Tools`，安装程序会为应用新建一个文件夹 `D:\Tools\My App`，因为卸载程序会移除应用的文件夹及其中的所有内容。
 
 快捷方式、“设置 > 应用”条目和安装程序标题默认使用应用的 `name`。如果希望可执行文件和文件夹保留简单名称，可以用 [`windows.displayName`](configuration.md#windows) 单独指定显示名称。例如，应用显示为 `天气助手`，可执行文件仍为 `%LOCALAPPDATA%\Programs\weather` 中的 `weather.exe`：
@@ -474,7 +476,7 @@ export default defineConfig({
 });
 ```
 
-这些包依赖 GTK 4.14 或更高版本，即 MyGo 能运行的最低版本（Debian 包中为 `libgtk-4-1 (>= 4.14)`，PKGBUILD 中为 `gtk4>=1:4.14`，RPM 包中为 GTK 的库加上 `(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)`，即 Fedora 或 openSUSE 的包），以及 WebKitGTK 6.0；`depends` 可以为每种格式（`deb`、`rpm` 和 `arch`）添加更多包，也可以接受一个 Debian 包列表（如 `["libnotify4"]`），由 MyGo 映射到它知道的 Arch Linux 和 RPM 包。
+这些包依赖 GTK 4.6 或更高版本，即 MyGo 能运行的最低版本（Ubuntu 22.04、Debian 12、Fedora；Debian 包中为 `libgtk-4-1 (>= 4.6)`，PKGBUILD 中为 `gtk4>=1:4.6`，RPM 包中为 GTK 的库加上 `(gtk4 >= 4.6 or libgtk-4-1 >= 4.6)`，即 Fedora 或 openSUSE 的包），以及 WebKitGTK 6.0；`depends` 可以为每种格式（`deb`、`rpm` 和 `arch`）添加更多包，也可以接受一个 Debian 包列表（如 `["libnotify4"]`），由 MyGo 映射到它知道的 Arch Linux 和 RPM 包。WebKitGTK 6.0（`libwebkitgtk-6.0-4`）在 Debian 12+、Ubuntu 24.04+ 以及启用 `jammy-updates` 的 Ubuntu 22.04 上可用（按发行版与架构确认）。
 
 应用导入的包可以在自己的 `mygo-plugin.json`（与源码放在一起）里用 `linux` 键声明它需要的 Linux 包：
 
@@ -534,7 +536,7 @@ makepkg -si
 | `arch` | amd64 为 `x86_64`，arm64 为 `aarch64` |
 | `url` | package.json 的 `homepage`，否则为 `updates.github` 的仓库 |
 | `license` | mygo.json 中的 `license`，否则 package.json 中的，否则 `LicenseRef-custom` |
-| `depends` | `gtk4>=1:4.14`；除非 `linux.webview` 为 `false`，否则还有 `webkitgtk-6.0`；然后是 `linux.depends.arch`。当 `linux.depends` 是 Debian 包列表时，则是其中每个 Debian 包对应的、MyGo 知道的 Arch Linux 包，如 `libnotify4` 对应 `libnotify`；对于找不到对应 Arch Linux 包的 Debian 包，构建会发出警告并将其省略 |
+| `depends` | `gtk4>=1:4.6`；除非 `linux.webview` 为 `false`，否则还有 `webkitgtk-6.0`；然后是 `linux.depends.arch`。当 `linux.depends` 是 Debian 包列表时，则是其中每个 Debian 包对应的、MyGo 知道的 Arch Linux 包，如 `libnotify4` 对应 `libnotify`；对于找不到对应 Arch Linux 包的 Debian 包，构建会发出警告并将其省略 |
 | `optdepends` | 应用推荐的包：它的包所推荐的包（冒号后带原因），以及系统密钥环 |
 
 `-upload` 不会带上 PKGBUILD：PKGBUILD 打包的是它旁边的归档，而每个架构都有自己的 PKGBUILD。把它连同图标复制到从发布版本中下载的归档旁边，就能为该发布版本打包。
@@ -559,8 +561,8 @@ sh install.sh --uninstall   # keeps the settings and data of the app
 ```
 
 再次运行会在已安装版本之上安装它找到的版本；指向应用已不再使用的名称的链接（slug 除外）会保留，就像用户自己创建的链接一样，直到 `--uninstall` 移除 `~/.local/bin` 中所有指向应用的链接。
-应用需要 GTK 4.14 或更高版本：系统的库缓存中的 GTK 4 比它旧，或只有 GTK 3 而没有 GTK 4 时，`install.sh` 不安装任何东西，并说明系统中是哪个 GTK 以及该怎么做。无法判断，或完全没有 GTK（如服务器）时，照常安装。
-应用需要 WebKitGTK，而 `install.sh` 不安装它：系统的库缓存中没有它时，脚本会在安装后说明这一点，并给出在 Debian、Ubuntu、Fedora、Arch 和 openSUSE 上安装它的命令，除非 `linux.webview` 为 `false`。
+应用需要 GTK 4.6 或更高版本：系统的库缓存中的 GTK 4 比它旧，或只有 GTK 3 而没有 GTK 4 时，`install.sh` 不安装任何东西，并说明系统中是哪个 GTK 以及该怎么做。无法判断，或完全没有 GTK（如服务器）时，照常安装。
+应用需要 WebKitGTK，而 `install.sh` 不安装它：系统的库缓存中没有它时，脚本会在安装后说明这一点，并给出在 Debian、Ubuntu、Fedora、Arch 和 openSUSE 上安装它的命令，除非 `linux.webview` 为 `false`。在 Ubuntu 22.04 上，`libwebkitgtk-6.0-4` 可通过 `jammy-updates` 获取（按发行版与架构确认）。
 脚本也会检查 `linux.depends` 及应用导入包的 `mygo-plugin.json` 中声明的额外依赖包，并在安装后给出 Debian、Ubuntu、Fedora、Arch 和 openSUSE 上缺失包的安装命令。
 应用自我更新时，会重新注册新版本的桌面条目和文件类型，因此新添加的 URL 协议或文件类型也会生效。希望通过系统包管理器更新应用时，可使用 Debian 或 RPM 包；其他情况可使用 `install.sh`，以便应用在 Linux 上自我更新。
 

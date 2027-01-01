@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -354,4 +355,168 @@ func TestTesterFocusedAmongSameNames(t *testing.T) {
 	if tt.Focused("User-Agent") {
 		t.Error("Focused with the focus gone from the field")
 	}
+}
+
+// Click and RightClick distinguish why a target could not be clicked:
+// scrolled out of view in a ScrollView (whether past the window edge or
+// inside it), clipped, covered, under a scroll bar, zero-sized, or
+// outside the window (#5052).
+func TestClickErrorReportsSpecificCause(t *testing.T) {
+	t.Run("scrolled below window fold", func(t *testing.T) {
+		clicked := false
+		tt := NewTester(func() {
+			ScrollView().Style(style.Width(300), style.Height(200)).Children(func() {
+				Column().Style(style.Gap(4)).Children(func() {
+					for range 40 {
+						Text("row").Style(style.FontSize(11))
+					}
+					Button("Deep action").OnClick(func() { clicked = true })
+				})
+			})
+		}, 320, 220)
+		for _, op := range []struct {
+			name string
+			fn   func(string) error
+		}{
+			{"Click", tt.Click},
+			{"RightClick", tt.RightClick},
+		} {
+			err := op.fn("Deep action")
+			if err == nil {
+				t.Fatalf("%s returned nil for scrolled-out button", op.name)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "scrolled out of view") {
+				t.Errorf("%s error = %q, want 'scrolled out of view'", op.name, msg)
+			}
+			if strings.Contains(msg, "covers it") || strings.Contains(msg, "outside the window") {
+				t.Errorf("%s error = %q, should not blame cover or window bounds", op.name, msg)
+			}
+		}
+		if clicked {
+			t.Fatal("rejected click triggered OnClick")
+		}
+		tt.Scroll(Point{150, 100}, 0, 1000)
+		if err := tt.Click("Deep action"); err != nil {
+			t.Fatalf("Click after Scroll failed: %v", err)
+		}
+		if !clicked {
+			t.Fatal("Click after Scroll did not trigger OnClick")
+		}
+	})
+
+	t.Run("scrolled inside window bounds", func(t *testing.T) {
+		tt := NewTester(func() {
+			ScrollView().Style(style.Width(100), style.Height(40)).Children(func() {
+				Box().Style(style.Width(100), style.Height(60), style.NoShrink(true))
+				Button("below").Style(style.Width(100), style.Height(40), style.NoShrink(true)).OnClick(func() {})
+			})
+		}, 200, 200)
+		err := tt.Click("below")
+		if err == nil || !strings.Contains(err.Error(), "scrolled out of view") || strings.Contains(err.Error(), "covers it") {
+			t.Fatalf("Click error = %v, want scrolled out of view only", err)
+		}
+	})
+
+	t.Run("scrolled horizontally", func(t *testing.T) {
+		tt := NewTester(func() {
+			ScrollView().Style(style.Width(100), style.Height(50), style.Overflow(style.ScrollX)).Children(func() {
+				Row().Children(func() {
+					Box().Style(style.Width(200), style.Height(40), style.NoShrink(true))
+					Button("right").Style(style.Width(80), style.Height(40), style.NoShrink(true)).OnClick(func() {})
+				})
+			})
+		}, 300, 100)
+		err := tt.Click("right")
+		if err == nil || !strings.Contains(err.Error(), "scrolled out of view") {
+			t.Fatalf("Click error = %v, want scrolled out of view", err)
+		}
+	})
+
+	t.Run("clipped horizontally in vertical scrollview", func(t *testing.T) {
+		tt := NewTester(func() {
+			ScrollView().Style(style.Width(100), style.Height(80)).Children(func() {
+				Row().Children(func() {
+					Box().Style(style.Width(150), style.Height(40), style.NoShrink(true))
+					Button("side").Style(style.Width(80), style.Height(40), style.NoShrink(true)).OnClick(func() {})
+				})
+			})
+		}, 300, 120)
+		err := tt.Click("side")
+		if err == nil || !strings.Contains(err.Error(), "clipped out of view") || strings.Contains(err.Error(), "scrolled out of view") {
+			t.Fatalf("Click error = %v, want clipped out of view", err)
+		}
+	})
+
+	t.Run("other causes", func(t *testing.T) {
+		cases := []struct {
+			name string
+			view func()
+			want string
+		}{
+			{
+				name: "clipped",
+				view: func() {
+					Box().Style(style.Width(100), style.Height(40), style.Overflow(style.Clip)).Children(func() {
+						Button("target").Style(abs(0, 60, 100, 40)).OnClick(func() {})
+					})
+				},
+				want: "clipped out of view",
+			},
+			{
+				name: "inset",
+				view: func() {
+					Button("target").Style(abs(0, 60, 100, 40), style.ClipInset(style.Inset{Right: 80, Percent: true})).OnClick(func() {})
+				},
+				want: "clipped out of view",
+			},
+			{
+				name: "empty",
+				view: func() {
+					Box().Label("target").Style(style.Width(0), style.Height(0)).OnClick(func() {})
+				},
+				want: "has no size",
+			},
+			{
+				name: "outside",
+				view: func() {
+					Row().Style(style.Translate(1400, 100)).Children(func() {
+						Button("target").OnClick(func() {})
+					})
+				},
+				want: "outside the window",
+			},
+			{
+				name: "scrollbar",
+				view: func() {
+					Column().Style(style.Align(style.Start)).Children(func() {
+						ScrollView().Style(style.Width(100), style.Height(80), style.NoShrink(true)).KeepScrollbars(true).Children(func() {
+							Box().Label("target").Style(abs(94, 10, 6, 40)).OnClick(func() {})
+							Box().Style(style.Width(100), style.Height(400), style.NoShrink(true))
+						})
+					})
+				},
+				want: "scroll bar covers it",
+			},
+			{
+				name: "covered",
+				view: func() {
+					Box().Style(style.Width(200), style.Height(200)).Children(func() {
+						Button("target").Style(abs(0, 60, 100, 40)).OnClick(func() {})
+						Box().Style(abs(0, 60, 100, 40)).OnClick(func() {})
+					})
+				},
+				want: "another element covers it",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				tt := NewTester(tc.view, 200, 200)
+				err := tt.Click("target")
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("Click error = %v, want substring %q", err, tc.want)
+				}
+			})
+		}
+	})
 }

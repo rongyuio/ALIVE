@@ -55,9 +55,10 @@ func (b *Backend) handle(msg []byte) []byte {
 					w.s.foreground()
 				}
 			}
-			// Light or dark may have changed with no window to hear it: in
-			// a process Android started without one, the app's choice sets
-			// its night mode, which only an Activity is told of.
+			// Theme or accessibility preferences may have changed while
+			// backgrounded or with no window to hear it (e.g. a process
+			// Android started without an Activity, or settings toggled
+			// while suspended).
 			if b.readTheme() {
 				b.themeChanged()
 			}
@@ -377,13 +378,13 @@ func (s *schemeRequest) end() bool {
 	return true
 }
 
-// readTheme asks the host whether the system is dark and reports whether
-// that changed.
+// readTheme asks the host for the current theme and preferences and
+// reports whether anything changed.
 func (b *Backend) readTheme() bool {
 	var t wire.ThemeReply
 	b.call(&wire.Theme{}, &t)
-	changed := t.Dark != b.dark
-	b.dark = t.Dark
+	changed := t != b.theme
+	b.theme = t
 	return changed
 }
 

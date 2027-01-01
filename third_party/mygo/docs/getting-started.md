@@ -11,20 +11,22 @@ Install [Go](https://go.dev/dl/) 1.27 or later. A project with a web
 frontend also needs [Bun](https://bun.sh), which runs its tools, and apps
 with web pages need the system's webview:
 
-- on Linux, GTK 4.14 or later and WebKitGTK 6.0, e.g.
-  `sudo apt install libwebkitgtk-6.0-4` on Debian and Ubuntu;
+- on Linux, GTK 4.6 or later and WebKitGTK 6.0, e.g.
+  `sudo apt install libwebkitgtk-6.0-4` on Debian 12+ and Ubuntu 22.04+
+  (on Ubuntu 22.04, enable `jammy-updates`; check availability for your
+  distribution and architecture);
 - on Windows 10, the
   [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/),
   which Windows 11 includes.
 
 Native UI needs nothing more: Go builds the app, and it runs on what the
-system has (GTK 4 on Linux, and Vulkan where a driver has it).
+system has (GTK 4.6 or later on Linux, and Vulkan where a driver has it).
 
 The `mygo` command line tool creates, runs and packages apps. It is a Go
 program, which Go runs without installing it:
 
 ```sh
-go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.19 init my-app
+go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.20 init my-app
 ```
 
 Projects with a web frontend also depend on it through npm, as the
@@ -37,7 +39,7 @@ bunx mygo-cli init my-app      # or: npx mygo-cli init my-app
 You can also install the CLI with Go, which puts `mygo` on your `PATH`:
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.19
+go install github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.20
 mygo init my-app
 ```
 
@@ -89,7 +91,7 @@ my-app/
 The module has the CLI as a
 [tool](https://go.dev/doc/modules/managing-dependencies#tools): `go tool
 mygo` runs it at the version `go.mod` pins, which
-`go get -tool github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.19` updates with MyGo.
+`go get -tool github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.20` updates with MyGo.
 
 ## Develop
 

@@ -111,7 +111,7 @@ m.Popup(func(panel ui.Element) {
 
 ## 测试
 
-在测试中，`tt.Click` 打开按钮的菜单。对于系统菜单，`tt.Menu`、`tt.ChooseMenuItem` 和 `tt.CloseMenu` 检查和选择菜单项；对于绘制的菜单（`PopoverMenuButton`、`PopoverMenus` 或 `tt.SetSystemMenus(false)`），菜单项是用 `tt.HasText` 找到、用 `tt.Click` 选择的元素。
+在测试中，`tt.Click` 打开按钮的菜单。无论是系统菜单还是绘制的菜单（`PopoverMenuButton`、`PopoverMenus` 或 `tt.SetSystemMenus(false)`），`tt.Menu`、`tt.ChooseMenuItem` 和 `tt.CloseMenu` 都可以列出、按路径选择并关闭菜单项；`tt.SystemMenu` 仅检查系统菜单。在绘制的菜单中，菜单项也是可以用 `tt.HasText` 找到、用 `tt.Click` 选择的元素。
 
 ## 辅助功能
 

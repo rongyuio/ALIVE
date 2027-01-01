@@ -123,6 +123,35 @@ func TestLegacyMessageBoxRejectsActionsItCannotRepresent(t *testing.T) {
 	})
 }
 
+func TestTaskDialogButtonLabels(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"distinct initials", []string{"Save", "Don't Save", "Cancel"}, []string{"&Save", "&Don't Save", "&Cancel"}},
+		{"collisions", []string{"Save", "Set", "Sort"}, []string{"&Save", "S&et", "S&ort"}},
+		{"literal ampersand", []string{"Research && Development", "Review"}, []string{"&Research && Development", "R&eview"}},
+		{"stray ampersand", []string{"Save & Quit", "Cancel"}, []string{"&Save && Quit", "&Cancel"}},
+		{"explicit with stray ampersand", []string{"&Save & Quit"}, []string{"&Save && Quit"}},
+		{"trailing and lone ampersand", []string{"Save &", "&"}, []string{"&Save &&", "&& (&1)"}},
+		{"explicit mnemonic", []string{"&Yes", "No"}, []string{"&Yes", "&No"}},
+		{"explicit reserved before auto", []string{"Set", "&Save"}, []string{"S&et", "&Save"}},
+		{"duplicate explicit", []string{"&Save", "&Sort", "Cancel"}, []string{"&Save", "S&ort", "&Cancel"}},
+		{"multiple explicit", []string{"&Save &Cancel", "&Close"}, []string{"&Save Cancel", "&Close"}},
+		{"localized words", []string{"Guardar", "Cancelar", "Eliminar"}, []string{"&Guardar", "&Cancelar", "&Eliminar"}},
+		{"unicode folds", []string{"Σώσε", "ςάα"}, []string{"&Σώσε", "ς&άα"}},
+		{"eleven repeated labels", []string{"A", "A", "A", "A", "A", "A", "A", "A", "A", "A", "A"},
+			[]string{"&A", "A (&1)", "A (&2)", "A (&3)", "A (&4)", "A (&5)", "A (&6)", "A (&7)", "A (&8)", "A (&9)", "A (&0)"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := taskDialogButtonLabels(test.in); !slices.Equal(got, test.want) {
+				t.Fatalf("taskDialogButtonLabels(%q) = %q, want %q", test.in, got, test.want)
+			}
+		})
+	}
+}
+
 // TestOpenDialogOptions checks the options of open dialogs: a folder
 // picker never forces items of the file system, which freezes it on WSL
 // shares (#2024), even when the dialog has it by default; a file picker

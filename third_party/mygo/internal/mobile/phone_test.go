@@ -756,6 +756,64 @@ func TestThemeChangedInBackground(t *testing.T) {
 	}
 }
 
+// Accessibility preferences (such as Reduce Transparency and Increase
+// Contrast) toggled while the app is in the background are also reported
+// when returning to the foreground.
+func TestPreferencesChangedInBackground(t *testing.T) {
+	b, h, a := startBackendApp(t)
+	var reduceTransparency, increaseContrast atomic.Bool
+	h.answer = func(op uint64, r *wire.Reader) []byte {
+		if op != wire.CallTheme {
+			return nil
+		}
+		var w wire.Writer
+		w.Bool(false)
+		w.Int(0)
+		w.Bool(false)
+		w.Bool(reduceTransparency.Load())
+		w.Bool(increaseContrast.Load())
+		w.Float(1)
+		return w.Buf
+	}
+	bg := func(on bool) {
+		h.onUI(func() {
+			deliver(encodeEvent(func(wr *wire.Writer) {
+				wr.Uvarint(wire.EventBackground)
+				wr.Bool(on)
+			}), true)
+		})
+		settle(h)
+	}
+	// Baseline the host's initial reply (TextScale=1) before toggling.
+	bg(true)
+	bg(false)
+	base := a.themes.Load()
+
+	bg(true)
+	reduceTransparency.Store(true)
+	bg(false)
+	var p platform.Preferences
+	onMain(b, func() { p = b.Theme().Preferences() })
+	if !p.ReduceTransparency || a.themes.Load() != base+1 {
+		t.Fatalf("reduceTransparency=%v, told %d times (want %d)", p.ReduceTransparency, a.themes.Load(), base+1)
+	}
+
+	bg(true)
+	increaseContrast.Store(true)
+	bg(false)
+	onMain(b, func() { p = b.Theme().Preferences() })
+	if !p.HighContrast || a.themes.Load() != base+2 {
+		t.Fatalf("highContrast=%v, told %d times (want %d)", p.HighContrast, a.themes.Load(), base+2)
+	}
+
+	// Coming back with no change tells nothing.
+	bg(true)
+	bg(false)
+	if n := a.themes.Load(); n != base+2 {
+		t.Errorf("told %d times, want %d", n, base+2)
+	}
+}
+
 // A phone's primary pointer is a finger, which does not hover, also with a
 // mouse connected, which is then the most accurate of all and hovers.
 func TestPointerPreferences(t *testing.T) {

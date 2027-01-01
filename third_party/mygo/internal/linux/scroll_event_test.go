@@ -96,6 +96,28 @@ func TestScrollEventSmooth(t *testing.T) {
 	}
 }
 
+// Before GTK 4.8 there is no gdk_scroll_event_get_unit: smooth scrolls
+// fall back to the wheel's unit, as X11's do.
+func TestScrollEventSmoothWithoutUnit(t *testing.T) {
+	scrollSurface(t)
+	gdkScrollEventGetUnit = nil
+	for _, c := range []struct {
+		name    string
+		ev      testScroll
+		DX, DY  float64
+		precise bool
+	}{
+		{"a finger", testScroll{direction: scrollSmooth, dy: 3.25}, 0, 162.5, true},
+		{"a whole horizontal delta", testScroll{direction: scrollSmooth, dx: -4}, -200, 0, false},
+		{"a whole notch", testScroll{direction: scrollSmooth, dy: 1}, 0, 50, false},
+	} {
+		got := sendScroll(c.ev)
+		if got.DX != c.DX || got.DY != c.DY || got.Precise != c.precise {
+			t.Errorf("%s: got %+v, want DX %v DY %v Precise %v", c.name, got, c.DX, c.DY, c.precise)
+		}
+	}
+}
+
 // The fingers' scrolling on a touchpad, on Wayland, begins with its first
 // scroll and ends with the one that stops, as GTK's scroll controller
 // has it; a wheel's has no phase, nor a stop outside a gesture.

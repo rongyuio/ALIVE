@@ -25,6 +25,9 @@ func TestHealing(t *testing.T) {
 		{"see [the docs](https://exa", `<p>see <a href="https://exa">the docs</a></p>` + "\n"},
 		{"see [the docs](", `<p>see <a href="">the docs</a></p>` + "\n"},
 		{"math $$x^2", `<p>math <span class="math display">x^2</span></p>` + "\n"},
+		{"where $$x$", `<p>where <span class="math display">x</span></p>` + "\n"},
+		{"where **$$x$", `<p>where <strong><span class="math display">x</span></strong></p>` + "\n"},
+		{"where $$x$$ and $$y$", `<p>where <span class="math display">x</span> and <span class="math display">y</span></p>` + "\n"},
 		{"A paragraph\n-", "<p>A paragraph</p>\n"},
 		{"A paragraph\n==", "<p>A paragraph</p>\n"},
 		{"A paragraph\n---\n", "<h2>A paragraph</h2>\n"},
@@ -84,6 +87,7 @@ func TestHealingDollarMath(t *testing.T) {
 		{"see [link $x", `<p>see link <span class="math inline">x</span></p>` + "\n"},
 		{"math $$x^2", `<p>math <span class="math display">x^2</span></p>` + "\n"},
 		{"math $$x_i *y", `<p>math <span class="math display">x_i *y</span></p>` + "\n"},
+		{"where $$x$", `<p>where <span class="math display">x</span></p>` + "\n"},
 		// Money and escapes open no math.
 		{"costs $5 and *more", "<p>costs $5 and <em>more</em></p>\n"},
 		{"costs $ 5 and _more", "<p>costs $ 5 and <em>more</em></p>\n"},

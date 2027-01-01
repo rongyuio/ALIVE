@@ -129,12 +129,11 @@ func TestInstallPS1(t *testing.T) {
 				t.Errorf("install.ps1 of %+v has no %q", tc.updates, line)
 			}
 		}
-		// It stops the app's processes, those running from its folder, that
-		// do not quit when asked.
+		// The installer quits the app, which install.ps1 names when it is
+		// still running from its folder.
 		for _, line := range []string{
 			"$_.ExecutablePath.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)",
-			"$running | Stop-Process -Force",
-			"Wait-Exit $running 10\n",
+			"if (@($running | Where-Object { -not $_.HasExited }).Count -gt 0) { throw \"$appName is still running",
 		} {
 			if !strings.Contains(script, line) {
 				t.Errorf("install.ps1 of %+v has no %q", tc.updates, line)
@@ -144,8 +143,8 @@ func TestInstallPS1(t *testing.T) {
 		if !strings.Contains(script, `-Uri "$api&page=$page" | ForEach-Object { $_ })`) {
 			t.Errorf("install.ps1 of %+v does not enumerate the releases", tc.updates)
 		}
-		if strings.Contains(script, "60000") {
-			t.Errorf("install.ps1 of %+v waits a minute for the app to quit", tc.updates)
+		if strings.Contains(script, "Stop-Process") {
+			t.Errorf("install.ps1 of %+v ends the app before the installer can have it quit", tc.updates)
 		}
 		// Windows PowerShell 5.1 reads a script without a BOM in the code
 		// page of the system.

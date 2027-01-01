@@ -345,11 +345,15 @@ opts.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
 }
 ```
 
-Images show their description until `LoadImage` loads them on a background
-goroutine; without `LoadImage`, views load nothing from the network or disk.
-`markdown.FileImages(dir)` loads PNG, JPEG, GIF, and SVG files relative to
-`dir`. A paragraph containing only images displays them at their natural size,
-up to the width of the view, keeping their shape as they shrink:
+Images show their description until `LoadImage` loads them in the background;
+without `LoadImage`, views load nothing from the network or disk. At most a
+few loads run at once, the context passed to `LoadImage` is canceled if no
+mounted view still waits for that URL or `SetImage` replaces it, and loaded
+images stay in a bounded cache. `markdown.FileImages(dir)` loads PNG, JPEG,
+GIF, and SVG files inside `dir` from relative paths, rejecting URLs with a
+scheme, absolute paths, and paths or symbolic links that leave `dir`. A
+paragraph containing only images displays them at their natural size, up to
+the width of the view, keeping their shape as they shrink:
 
 ```go
 opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))
@@ -358,8 +362,9 @@ opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))
 An app that fetches and decodes images itself, with its own authorization,
 size limits or cache, gives them with `SetImage`. Views sharing the options
 show one at once, with or without `LoadImage`; views already showing or
-waiting for that image show it next, and a load still running doesn't
-replace it. A nil image forgets it, so views made after load it again:
+waiting for that image show it next, and a load still running is canceled and
+doesn't replace it. A nil image forgets it, so views made after load it again;
+`ClearImages` forgets every cached image and cancels pending loads:
 
 ```go
 opts.SetImage("https://example.com/chart.png", ui.NewBitmap(decoded))

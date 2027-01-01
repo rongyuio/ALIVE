@@ -180,7 +180,7 @@ func TestLinuxManifestPackages(t *testing.T) {
 		t.Fatalf("no Debian package in %q", written)
 	}
 	control := debMember(t, deb, "control.tar.gz")["control"]
-	if !strings.Contains(control, "\nDepends: libgtk-4-1 (>= 4.14), gst-base\n") {
+	if !strings.Contains(control, "\nDepends: libgtk-4-1 (>= 4.6), gst-base\n") {
 		t.Errorf("the package does not depend on the packages of the app's packages:\n%s", control)
 	}
 	if !strings.Contains(control, "\nRecommends: gst-libav, libsecret-1-0\n") {
@@ -190,7 +190,7 @@ func TestLinuxManifestPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(pkgbuild), "\ndepends=('gtk4>=1:4.14' 'gst-base')\n") {
+	if !strings.Contains(string(pkgbuild), "\ndepends=('gtk4>=1:4.6' 'gst-base')\n") {
 		t.Errorf("the PKGBUILD does not depend on them:\n%s", pkgbuild)
 	}
 	if !strings.Contains(string(pkgbuild), "\noptdepends=('gst-libav: h.264' 'libsecret: store secrets in the system keyring')\n") {

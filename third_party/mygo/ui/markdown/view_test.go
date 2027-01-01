@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"math"
@@ -867,7 +868,7 @@ func TestCodeBlockHookInDynamic(t *testing.T) {
 func TestImages(t *testing.T) {
 	bmp := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 20, 10)))
 	release := make(chan struct{})
-	o := &Options{LoadImage: func(url string) (ui.ImageSource, error) {
+	o := &Options{LoadImage: func(_ context.Context, url string) (ui.ImageSource, error) {
 		<-release
 		return bmp, nil
 	}}
@@ -897,7 +898,7 @@ func TestImages(t *testing.T) {
 func TestImagesKeepTheirAspectRatio(t *testing.T) {
 	wide := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 800, 400)))
 	small := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 40, 30)))
-	o := &Options{LoadImage: func(url string) (ui.ImageSource, error) {
+	o := &Options{LoadImage: func(_ context.Context, url string) (ui.ImageSource, error) {
 		if url == "wide.png" {
 			return wide, nil
 		}

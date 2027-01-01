@@ -56,7 +56,7 @@ func (h *fakeHost) call(msg []byte) []byte {
 	return []byte{}
 }
 
-func (h *fakeHost) post() { h.ui <- func() { h.b.t.drain() } }
+func (h *fakeHost) post() { h.ui <- func() { h.b.t.Load().drain() } }
 
 // onUI runs f on the host's UI thread and waits for it.
 func (h *fakeHost) onUI(f func()) {
@@ -485,5 +485,73 @@ func TestMainThreadAskedAsInitRuns(t *testing.T) {
 	}
 	if wait.For(t, "a goroutine main starts to ask", off) {
 		t.Error("a goroutine main starts passes for the main thread")
+	}
+}
+
+// TestBackendMadeBeforeTheHost checks that a backend created before the host
+// starts Go (for example by a package init calling App.IsPackaged) neither
+// hangs waited events on the UI thread nor lacks a transport once Go starts
+// (#4295).
+func TestBackendMadeBeforeTheHost(t *testing.T) {
+	old := current.Load()
+	t.Cleanup(func() { current.Store(old); theHost = nil })
+	theHost = nil
+	b := New()
+	answered := make(chan []byte, 1)
+	go func() {
+		answered <- deliver(encodeEvent(func(w *wire.Writer) {
+			w.Uvarint(wire.EventBackground)
+			w.Bool(false)
+		}), true)
+	}()
+	if reply := wait.For(t, "the waited event to return before the host starts Go", answered); reply != nil {
+		t.Errorf("an event sent before the host started Go was answered %v", reply)
+	}
+	deliver(encodeEvent(func(w *wire.Writer) {
+		w.Uvarint(wire.EventOpenURLs)
+		w.Strings([]string{"myapp://launch"})
+	}), true)
+	b.mu.Lock()
+	kept := len(b.events)
+	b.mu.Unlock()
+	if kept != 1 {
+		t.Errorf("%d events kept for the loop, want the one needing no answer", kept)
+	}
+	h := newFakeHost(t)
+	h.b = b
+	theHost = h
+	adoptHost()
+	if b.t.Load() == nil {
+		t.Fatal("the backend made before the host has no transport once Go starts")
+	}
+	a := &app{b: b, ready: make(chan struct{})}
+	inited := make(chan error, 1)
+	go func() {
+		if err := b.Init(a, platform.AppOptions{}); err != nil {
+			inited <- err
+			return
+		}
+		inited <- nil
+		b.Run()
+	}()
+	if err := wait.For(t, "the app to be initialized", inited); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Quit)
+	wait.For(t, "the app to be ready", a.ready)
+	wait.Until(t, "the early URL event to be delivered", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return slices.Equal(a.urls, []string{"myapp://launch"})
+	})
+	var bgReply []byte
+	h.onUI(func() {
+		bgReply = deliver(encodeEvent(func(w *wire.Writer) {
+			w.Uvarint(wire.EventBackground)
+			w.Bool(false)
+		}), true)
+	})
+	if bgReply == nil {
+		t.Error("waited event after adoptHost got nil reply")
 	}
 }

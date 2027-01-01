@@ -88,6 +88,38 @@ func TestNewCatalog(t *testing.T) {
 	}
 }
 
+// TestCatalogScript checks that a locale usually written in another script
+// than its language gets the texts in its script before its language's.
+func TestCatalogScript(t *testing.T) {
+	c, err := NewCatalog(files(map[string]string{
+		"en.json":      `{"color": "Color", "onlyEnglish": "English"}`,
+		"zh.json":      `{"color": "颜色", "file": "文件", "onlyHans": "简体"}`,
+		"zh-Hant.json": `{"color": "顏色"}`,
+		"zh-HK.json":   `{"file": "檔案"}`,
+		"sr.json":      `{"color": "Боја"}`,
+		"sr-Latn.json": `{"color": "Boja"}`,
+	}), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ locale, key, want string }{
+		{"zh-TW", "color", "顏色"}, // not zh's, in the other script
+		{"zh-HK", "file", "檔案"},  // its own first
+		{"zh-CN", "color", "颜色"},
+		{"zh", "color", "颜色"},
+		{"sr-ME", "color", "Boja"},
+		{"sr-RS", "color", "Боја"},
+		{"zh-HK", "color", "顏色"}, // zh-HK lacks it: zh-Hant's
+		{"zh-TW", "file", "文件"},  // zh-Hant lacks it: zh's, as before
+		{"zh-TW", "onlyHans", "简体"},
+		{"zh-TW", "onlyEnglish", "English"},
+	} {
+		if got := c.Format(x.locale, x.key, nil); got != x.want {
+			t.Errorf("Format(%q, %q) = %q, want %q", x.locale, x.key, got, x.want)
+		}
+	}
+}
+
 func TestCatalogFormat(t *testing.T) {
 	c, err := NewCatalog(files(appFiles), "en")
 	if err != nil {

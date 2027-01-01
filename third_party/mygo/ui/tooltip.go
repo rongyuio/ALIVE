@@ -512,9 +512,10 @@ func (t *tipState) update() {
 	if pointer && !t.inMenuLayer(want) && (t.muted || t.menuOpen()) {
 		want, link = 0, -1
 	}
-	// Nothing changed, unless a tip waits that is no longer wanted, as
-	// the pointer left its element before the delay was over.
-	if want == t.shown && link == t.link && t.waiting == 0 || want != 0 && want == t.waiting && link == t.waitLink {
+	// Nothing changed, unless a tip waits that is no longer wanted (as
+	// the pointer left its element before the delay was over) or should
+	// now show at once (as the keyboard focus came to it).
+	if want == t.shown && link == t.link && t.waiting == 0 || pointer && want != 0 && want == t.waiting && link == t.waitLink {
 		return
 	}
 	shown := t.shown

@@ -238,7 +238,9 @@ later, for an app whose first screen shows its own logo.
 Import `github.com/egoist/mygo/plugins/backgroundaudio` to opt an app into
 background playback and system media controls. The plugin adds iOS's audio
 background mode and media frameworks. On Android it adds a media playback
-foreground service and its required permissions.
+foreground service and its required permissions, and on Android 13 and later
+requests `POST_NOTIFICATIONS` the first time playback metadata is published
+while an Activity is visible so the media notification appears in the shade.
 
 With an `*audio.Player`, connect the player once and publish the current track
 when playback starts:

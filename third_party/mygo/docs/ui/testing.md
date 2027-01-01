@@ -45,10 +45,16 @@ order, that takes clicks (a button, a row with `OnClick`, a field, or
 what is inside one, as a button's text) and that a click at its center
 reaches, nothing covering it; else the first that takes no clicks and
 that nothing taking clicks covers. A button labeled "Save" is clicked
-rather than a toast saying "Save" above the view. When every match is
-covered (by a dialog's backdrop, a popup), `Click` returns an error and
-sends nothing; `ClickAt`, `RightClickAt`, `MoveTo`, `Press` and `Release`
-send input at explicit `ui.Point` coordinates, whatever is there.
+rather than a toast saying "Save" above the view. When every match is covered (by a dialog's backdrop, a popup or a scroll
+bar), clipped or scrolled out of view, or outside the window, `Click`
+and `RightClick` return an error naming the cause and send nothing — they
+do not scroll an element into view on their own, so tests catch controls
+that are off-screen. To click a control below the fold of a `ScrollView`
+or `List`, scroll it into view first (`tt.Scroll(pt, dx, dy)` on the
+container, or `el.ScrollIntoView(ui.ScrollIntoViewOptions{})` followed
+by `tt.Frame()`), then call `tt.Click`. `ClickAt`, `RightClickAt`,
+`MoveTo`, `Press` and `Release` send input at explicit `ui.Point`
+coordinates, whatever is there.
 
 ## What a tester does
 
@@ -90,11 +96,13 @@ send input at explicit `ui.Point` coordinates, whatever is there.
   `tt.FailOpenURL(err)`, which make writes of the clipboard and opened
   URLs fail with `err` (for `WriteClipboardThen` and `OpenURLThen`).
 - **Menus.** `tt.RightClick` opens a context menu; `tt.Menu()` lists the
-  labels of the showing system menu (`"-"` for separators),
-  `tt.SystemMenu()` returns it, `tt.ChooseMenuItem("Move to", "Archive")`
-  activates an item, and `tt.CloseMenu()` dismisses it.
-  `tt.SetSystemMenus(false)` switches to menus drawn in the window, as in
-  browsers.
+  labels of the showing menu — the system's, or one drawn in the window
+  (`PopoverMenu`, `PopoverMenuButton`, `PopoverMenus`, or
+  `tt.SetSystemMenus(false)`) — with `"-"` for separators;
+  `tt.SystemMenu()` returns the system menu alone,
+  `tt.ChooseMenuItem("Move to", "Archive")` activates an item by path,
+  and `tt.CloseMenu()` dismisses it. `tt.SetSystemMenus(false)` switches
+  to menus drawn in the window, as in browsers.
 - **The window.** `tt.Resize(w, h)`, `tt.SetScale(s)`, `tt.SetDark(dark)`,
   `tt.SetPreferences(pr)`, `tt.SetReduceMotion(on)`, `tt.SetLocale(tag)`,
   `tt.SetFocused(on)` (window gaining or losing keyboard focus),

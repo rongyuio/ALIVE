@@ -122,6 +122,8 @@ type Backend struct {
 	URLSchemes map[string]string
 	// LoginItem is the command that starts the app at login: "id name arg".
 	LoginItem string
+	// LoginSlug is the Linux desktop entry slug passed to SetOpenAtLogin.
+	LoginSlug string
 	// DockMenu is the menu of the Dock icon.
 	DockMenu *platform.Menu
 	// Active is what App.IsActive answers; SetActive changes it.
@@ -1440,20 +1442,22 @@ func (a app) UnregisterURLScheme(scheme, id, name string) error {
 	return nil
 }
 
-func (a app) SetOpenAtLogin(open bool, id, name, arg string) error {
+func (a app) SetOpenAtLogin(open bool, id, slug, name, arg string) error {
 	a.b.mu.Lock()
 	defer a.b.mu.Unlock()
 	a.b.LoginItem = ""
+	a.b.LoginSlug = ""
 	if open {
 		a.b.LoginItem = id + " " + name + " " + arg
+		a.b.LoginSlug = slug
 	}
 	return nil
 }
 
-func (a app) OpenAtLogin(id, name, arg string) bool {
+func (a app) OpenAtLogin(id, slug, name, arg string) bool {
 	a.b.mu.Lock()
 	defer a.b.mu.Unlock()
-	return a.b.LoginItem == id+" "+name+" "+arg
+	return a.b.LoginItem == id+" "+name+" "+arg && a.b.LoginSlug == slug
 }
 
 func (app) OpenedAtLogin() bool { return false }

@@ -17,12 +17,17 @@ ui.TabPanels(tab, generalPane, appearancePane, advancedPane)
 
 ## 禁用标签页和设置样式
 
-`ui.Tabs` 返回 `*ui.ChoiceElement`（内嵌 `ui.Element`）。它的 `Choice(i)` 返回标签页 `i` 的元素，用来禁用它或设置它的样式：
+`ui.Tabs` 返回 `*ui.ChoiceElement`（内嵌 `ui.Element`）。它的 `Choice(i)` 返回标签页 `i` 的元素，用来禁用它、设置样式，或在标签旁追加内容：
 
 ```go
-tabs := ui.Tabs(tab, "General", "Appearance", "Advanced")
+tabs := ui.Tabs(tab, "Body", "Headers", "Cookies")
+tabs.Choice(1).Style(s.Gap(4)).Children(func() {
+	ui.Text("12").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+})
 tabs.Choice(2).Disabled(locked)
 ```
+
+由于 `Element.Children` 会追加到已有子元素之后，且每个标签页都是带有显式 `Label` 的横向容器，额外的子元素（计数、状态圆点、图标）会紧跟在标签旁，同时保持辅助功能名称不变。在 `tabs` 上设置 `s.Height(...)`（必要时配合各 `Choice(i)` 的 `s.Padding(...)`）可统一整条标签栏的高度；调用 `Choice(i).Draw(nil)` 可清除默认的强调色下划线，改用 `Checked` 的边框或背景样式。
 
 要按自己的设计绘制标签页，`ui.TabsBase(selected)` 提供无外观的标签页：`List` 是它们所在的行，其中的 `Tab()` 创建每个标签页，具有 `Tabs` 的按键和角色；选中的标签页为 `Checked`，供样式使用：
 
@@ -63,7 +68,14 @@ tabs.List.Style(s.Direction(s.Horizontal), s.Gap(4)).Children(func() {
 
 ### 标签页放不下时
 
-在列表上设置 `s.Overflow(s.ScrollX)` 可滚动放不下的标签页，标签页被拖到列表边缘附近时列表也会滚动。指针位于列表上方时，滚动条显示在标签页之上，并接收落在其轨道上的按下操作，默认是底部 12 DIP：在那里按下会滚动一页，拖动会移动滚动条，而用户本意是操作标签页。请给列表设置细滚动条，就像代码编辑器的标签栏那样，或用 `Scrollbars(false)` 不显示滚动条，此时触控板以及按住 Shift 滚动滚轮仍可滚动：
+在 `tabs`（或 `TabsBase` 的 `tabs.List`）上设置 `s.Wrap(true)` 可让标签页换行显示，每行保持标签高度并保留选中标签页的下划线。在 `Column` 中（默认沿交叉轴拉伸子元素），只需 `s.Wrap(true)` 即可按列宽换行；在 `Row` 中，还需给出宽度或 `s.Grow(1), s.MinWidth(0), s.NoShrink(false)`，避免它保持不换行时的自然宽度：
+
+```go
+tabs := ui.Tabs(tab, sectionNames...)
+tabs.Style(s.Wrap(true))
+```
+
+如果需要横向滚动而非换行，在列表上设置 `s.Overflow(s.ScrollX)` 可滚动放不下的标签页，标签页被拖到列表边缘附近时列表也会滚动。指针位于列表上方时，滚动条显示在标签页之上，并接收落在其轨道上的按下操作，默认是底部 12 DIP：在那里按下会滚动一页，拖动会移动滚动条，而用户本意是操作标签页。请给列表设置细滚动条，就像代码编辑器的标签栏那样，或用 `Scrollbars(false)` 不显示滚动条，此时触控板以及按住 Shift 滚动滚轮仍可滚动：
 
 ```go
 tabs.List.Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX)).

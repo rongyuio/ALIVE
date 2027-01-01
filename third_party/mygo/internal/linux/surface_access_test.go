@@ -3,9 +3,11 @@
 package linux
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"testing"
+	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -15,6 +17,9 @@ import (
 func TestGTKAccessibleEnums(t *testing.T) {
 	if err := load(); err != nil {
 		t.Skip(err)
+	}
+	if gtkMinor < 14 {
+		t.Skipf("accessibility bridge requires GTK 4.14 or later (have 4.%d)", gtkMinor)
 	}
 	var classRef func(t ptr) ptr
 	var enumValue func(class ptr, v int32) *struct {
@@ -303,5 +308,606 @@ func TestSpanAndRuns(t *testing.T) {
 	}
 	if n := utf16Len([]rune("a😀b")); n != 4 {
 		t.Errorf("utf16Len: %d", n)
+	}
+}
+
+func stubGTK[T any](t *testing.T, p *T, fake T) {
+	real := *p
+	*p = fake
+	t.Cleanup(func() { *p = real })
+}
+
+type fakeGTK struct {
+	t        *testing.T
+	tree     *accessTree
+	steps    int
+	log      []string
+	realized map[*accessNode]bool
+	cache    map[*accessNode][]*accessNode
+	next     int
+}
+
+func newFakeGTK(t *testing.T) *fakeGTK {
+	f := &fakeGTK{t: t, tree: &accessTree{s: &surface{w: &window{}}}, realized: map[*accessNode]bool{},
+		cache: map[*accessNode][]*accessNode{}}
+	stubGTK(t, &gObjectNewWithProperties, func(t ptr, n uint32, names, values ptr) ptr {
+		f.next++
+		return ptr(0x10000 + f.next)
+	})
+	stubGTK(t, &gtkATContextCreate, func(role int32, accessible, display ptr) ptr {
+		f.next++
+		return ptr(0x40000 + f.next)
+	})
+	stubGTK(t, &gtkWidgetGetDisplay, func(w ptr) ptr { return 0 })
+	stubGTK(t, &gtkAccessibleSetParent, func(self, parent, next ptr) {
+		an := accessObjects[self]
+		if an == nil {
+			t.Fatalf("gtk_accessible_set_accessible_parent of %x, which is no element", self)
+		}
+		f.realized[an] = true
+		f.log = append(f.log, "parent "+itoa(int(an.n.ID)))
+	})
+	stubGTK(t, &gtkAccessibleUpdateStates, func(self ptr, n int32, which *int32, values *gValue) {
+		keys, vals := unsafe.Slice(which, n), unsafe.Slice(values, n)
+		for i := range keys {
+			if keys[i] != stateHidden {
+				continue
+			}
+			an := accessObjects[self]
+			if an == nil {
+				t.Fatalf("state of %x, which is no element", self)
+			}
+			if !f.realized[an] {
+				continue
+			}
+			index := f.walk(an)
+			if vals[i].data[0]&1 != 0 {
+				f.log = append(f.log, "hidden "+itoa(int(an.n.ID)))
+				f.take(an.parent, index, an)
+				delete(f.cache, an)
+			} else {
+				f.log = append(f.log, "shown "+itoa(int(an.n.ID)))
+				f.give(an.parent, index, an)
+			}
+		}
+	})
+	stubGTK(t, &gtkAccessibleUpdateProps, func(self ptr, n int32, which *int32, values *gValue) {})
+	stubGTK(t, &gtkAccessibleUpdateRels, func(self ptr, n int32, which *int32, values *gValue) {})
+	stubGTK(t, &gtkAccessibleResetState, func(self ptr, which int32) {})
+	stubGTK(t, &gtkAccessibleResetProp, func(self ptr, which int32) {})
+	stubGTK(t, &gtkAccessibleResetRel, func(self ptr, which int32) {})
+	stubGTK(t, &gtkAccessibleAnnounce, func(self ptr, message *byte, priority int32) {})
+	stubGTK(t, &gtkAccessibleUpdatePlatformState, nil)
+	stubGTK(t, &gStrdup, func(s *byte) ptr { return 0x90000 })
+	stubGTK(t, &gFree, func(p ptr) {})
+	stubGTK(t, &gListAppend, func(list, data ptr) ptr { return list })
+	stubGTK(t, &gListFree, func(list ptr) {})
+	stubGTK(t, &gObjectRunDispose, func(obj ptr) {})
+	stubGTK(t, &gObjectUnref, func(obj ptr) {})
+	t.Cleanup(func() {
+		for _, an := range f.tree.nodes {
+			an.release()
+		}
+	})
+	return f
+}
+
+func (f *fakeGTK) walk(an *accessNode) int {
+	var p *accessNode
+	switch parent := an.parent; {
+	case parent == nil:
+		if len(f.tree.top) > 0 {
+			p = f.tree.top[0]
+		}
+	case len(parent.children) > 0:
+		p = parent.children[0]
+	}
+	f.steps++
+	index := 0
+	for p != nil && p != an {
+		if index++; index > len(f.tree.nodes) {
+			f.t.Errorf("GTK's get_index_in walks element %d's siblings in a cycle", an.n.ID)
+			return -1
+		}
+		p = p.next
+		f.steps++
+	}
+	if p == nil {
+		f.t.Errorf("GTK's get_index_in finds element %d in no list (g_critical)", an.n.ID)
+		return -1
+	}
+	return index
+}
+
+func (f *fakeGTK) take(parent *accessNode, index int, an *accessNode) {
+	list := f.cache[parent]
+	if index < 0 || index >= len(list) || list[index] != an {
+		f.t.Errorf("GTK removes element %d at %d of its parent's children %v", an.n.ID, index, idsOf(list))
+		return
+	}
+	f.cache[parent] = slices.Delete(list, index, index+1)
+}
+
+func (f *fakeGTK) give(parent *accessNode, index int, an *accessNode) {
+	list := f.cache[parent]
+	if index < 0 || index > len(list) {
+		f.t.Errorf("GTK adds element %d at %d of its parent's children %v", an.n.ID, index, idsOf(list))
+		return
+	}
+	f.cache[parent] = slices.Insert(list, index, an)
+}
+
+func idsOf(list []*accessNode) []uint64 {
+	ids := make([]uint64, len(list))
+	for i, an := range list {
+		ids[i] = an.n.ID
+	}
+	return ids
+}
+
+func idOf(an *accessNode) uint64 {
+	if an == nil {
+		return 0
+	}
+	return an.n.ID
+}
+
+type accessSpec struct {
+	id    uint64
+	label string
+	kids  []accessSpec
+}
+
+func group(id uint64, kids ...accessSpec) accessSpec { return accessSpec{id: id, kids: kids} }
+
+func accessTreeOf(top ...accessSpec) *platform.AccessTree {
+	tree := &platform.AccessTree{}
+	var add func(s accessSpec, parent int)
+	add = func(s accessSpec, parent int) {
+		i := len(tree.Nodes)
+		tree.Nodes = append(tree.Nodes, platform.AccessNode{ID: s.id, Parent: parent,
+			Role: platform.RoleGroup, Label: s.label})
+		for _, k := range s.kids {
+			add(k, i)
+		}
+	}
+	for _, s := range top {
+		add(s, -1)
+	}
+	return tree
+}
+
+func flat(first uint64, n int) *platform.AccessTree {
+	tree := &platform.AccessTree{Nodes: make([]platform.AccessNode, n)}
+	for i := range tree.Nodes {
+		tree.Nodes[i] = platform.AccessNode{ID: first + uint64(i), Parent: -1, Role: platform.RoleGroup}
+	}
+	return tree
+}
+
+func flatOf(ids []uint64) *platform.AccessTree {
+	tree := &platform.AccessTree{Nodes: make([]platform.AccessNode, len(ids))}
+	for i, id := range ids {
+		tree.Nodes[i] = platform.AccessNode{ID: id, Parent: -1, Role: platform.RoleGroup}
+	}
+	return tree
+}
+
+func (f *fakeGTK) checkTree(tree *platform.AccessTree) {
+	t := f.t
+	elems := map[uint64]*accessNode{}
+	maps.Copy(elems, f.tree.nodes)
+	if len(elems) != len(tree.Nodes) {
+		t.Errorf("%d elements, want %d", len(elems), len(tree.Nodes))
+	}
+	check := func(where string, sib []*accessNode, want []uint64) {
+		got := make([]uint64, len(sib))
+		for i, an := range sib {
+			got[i] = an.n.ID
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: siblings %v, want %v", where, got, want)
+			return
+		}
+		if len(sib) == 0 {
+			return
+		}
+		var chain []uint64
+		for an := sib[0]; an != nil; an = an.next {
+			chain = append(chain, an.n.ID)
+			if len(chain) > len(sib) {
+				t.Errorf("%s: the siblings walk in a cycle: %v", where, chain)
+				return
+			}
+		}
+		if !slices.Equal(chain, want) {
+			t.Errorf("%s: the chain walked %v, want %v", where, chain, want)
+		}
+	}
+	var top []uint64
+	kids := map[uint64][]uint64{}
+	for i := range tree.Nodes {
+		n := &tree.Nodes[i]
+		if n.Parent < 0 {
+			top = append(top, n.ID)
+		} else {
+			id := tree.Nodes[n.Parent].ID
+			kids[id] = append(kids[id], n.ID)
+		}
+	}
+	check("the top", f.tree.top, top)
+	for i := range tree.Nodes {
+		n := &tree.Nodes[i]
+		an := elems[n.ID]
+		if an == nil {
+			t.Errorf("no element of node %d", n.ID)
+			continue
+		}
+		var parent *accessNode
+		if n.Parent >= 0 {
+			parent = elems[tree.Nodes[n.Parent].ID]
+		}
+		if an.parent != parent {
+			t.Errorf("element %d's parent is %d, want %d", n.ID, idOf(an.parent), idOf(parent))
+		}
+		check("element "+itoa(int(n.ID)), an.children, kids[n.ID])
+	}
+}
+
+func (f *fakeGTK) stepsAtMost(want int, what string) {
+	f.t.Helper()
+	if f.steps > want {
+		f.t.Errorf("%s: %d sibling steps, want at most %d", what, f.steps, want)
+	}
+}
+
+func (f *fakeGTK) checkCache() {
+	check := func(name string, parent *accessNode, want []*accessNode) {
+		if parent != nil && parent.fresh {
+			f.cache[parent] = slices.Clone(want)
+		}
+		if got := idsOf(f.cache[parent]); !slices.Equal(got, idsOf(want)) {
+			f.t.Errorf("a client keeps %s's children %v, want %v", name, got, idsOf(want))
+		}
+	}
+	check("the top", nil, f.tree.top)
+	for _, an := range f.tree.nodes {
+		check("element "+itoa(int(an.n.ID)), an, an.children)
+	}
+}
+
+func TestAccessUpdateMount(t *testing.T) {
+	f := newFakeGTK(t)
+	tree := flat(1, 1000)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(3*1000, "mounting 1000 rows")
+}
+
+func TestAccessUpdateReplace(t *testing.T) {
+	f := newFakeGTK(t)
+	f.tree.update(flat(1, 1000))
+	f.steps = 0
+	tree := flat(5000, 1000)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(3*1000, "replacing 1000 rows")
+}
+
+func TestAccessUpdateMovedGroups(t *testing.T) {
+	f := newFakeGTK(t)
+	for _, tree := range []*platform.AccessTree{
+		accessTreeOf(group(1, group(3)), group(2, group(4))),
+		accessTreeOf(group(2, group(4)), group(1, group(3))),
+		accessTreeOf(group(2), group(1, group(3))),
+	} {
+		f.tree.update(tree)
+		f.checkTree(tree)
+		f.checkCache()
+	}
+}
+
+func TestAccessUpdateTail(t *testing.T) {
+	f := newFakeGTK(t)
+	const n = 2000
+	f.tree.update(flat(1, n))
+	ids := make([]uint64, n)
+	for i := range ids {
+		ids[i] = uint64(i + 1)
+		if i >= n/2 {
+			ids[i] += n
+		}
+	}
+	f.steps = 0
+	tree := flatOf(ids)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(2*n, "replacing the last half")
+}
+
+func TestAccessUpdatePartial(t *testing.T) {
+	span := func(from, to uint64) (ids []uint64) {
+		for id := from; id <= to; id++ {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		name string
+		keep []uint64
+		add  []uint64
+	}{
+		{"head leaving", span(11, 20), nil},
+		{"middle leaving", append(span(1, 5), span(16, 20)...), nil},
+		{"end leaving", span(1, 10), nil},
+		{"rows coming", span(11, 20), span(21, 40)},
+		{"mixed", []uint64{2, 4, 6, 16}, []uint64{31, 32}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeGTK(t)
+			f.tree.update(flat(1, 20))
+			f.steps = 0
+			tree := &platform.AccessTree{}
+			for _, id := range slices.Concat(c.keep, c.add) {
+				tree.Nodes = append(tree.Nodes, platform.AccessNode{ID: id, Parent: -1, Role: platform.RoleGroup})
+			}
+			max := len(c.add) * (len(c.keep) + 1)
+			staying := 0
+			for id := uint64(1); id <= 20; id++ {
+				if slices.Contains(c.keep, id) {
+					staying++
+				} else {
+					max += staying + 1
+				}
+			}
+			f.tree.update(tree)
+			f.checkTree(tree)
+			f.checkCache()
+			f.stepsAtMost(max, c.name)
+		})
+	}
+}
+
+func TestAccessUpdateReorder(t *testing.T) {
+	order := func(ids ...int) []uint64 {
+		list := []uint64{}
+		for _, id := range ids {
+			list = append(list, uint64(id))
+		}
+		return list
+	}
+	for _, c := range []struct {
+		name string
+		want []uint64
+	}{
+		{"reversed", order(12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)},
+		{"rotated", order(5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4)},
+		{"swapped", order(2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 12, 11)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeGTK(t)
+			f.tree.update(flat(1, 12))
+			f.steps = 0
+			tree := &platform.AccessTree{}
+			for _, id := range c.want {
+				tree.Nodes = append(tree.Nodes, platform.AccessNode{ID: id, Parent: -1, Role: platform.RoleGroup})
+			}
+			f.tree.update(tree)
+			f.checkTree(tree)
+			f.checkCache()
+			f.stepsAtMost(2*len(c.want), c.name)
+		})
+	}
+}
+
+func TestAccessUpdateReorderInsertDelete(t *testing.T) {
+	f := newFakeGTK(t)
+	f.tree.update(flat(1, 3))
+	first := f.tree.nodes[1]
+	for _, ids := range [][]uint64{{2, 4, 1, 3}, {2, 4, 3}} {
+		tree := flatOf(ids)
+		f.tree.update(tree)
+		f.checkTree(tree)
+		f.checkCache()
+		if len(ids) == 4 && f.tree.nodes[1] != first {
+			t.Fatal("reordering replaced the first element")
+		}
+	}
+}
+
+func TestAccessUpdateNested(t *testing.T) {
+	f := newFakeGTK(t)
+	f.tree.update(accessTreeOf(group(1, group(2, group(3)), group(4))))
+	f.checkTree(accessTreeOf(group(1, group(2, group(3)), group(4))))
+	f.checkCache()
+	f.steps, f.log = 0, nil
+	tree := accessTreeOf(group(1, group(5, group(6)), group(4)))
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(2, "a subtree replaced")
+	want := []string{"hidden 2", "parent 5", "shown 5", "parent 6", "parent 1", "parent 4"}
+	if !slices.Equal(f.log, want) {
+		t.Errorf("GTK heard %v, want %v", f.log, want)
+	}
+}
+
+func TestAccessUpdateEmpty(t *testing.T) {
+	f := newFakeGTK(t)
+	f.tree.update(&platform.AccessTree{})
+	f.tree.update(flat(1, 100))
+	f.checkTree(flat(1, 100))
+	f.checkCache()
+	f.stepsAtMost(100, "100 rows from nothing")
+	f.steps = 0
+	f.tree.update(&platform.AccessTree{})
+	if len(f.tree.top) != 0 || len(f.tree.nodes) != 0 {
+		t.Errorf("elements %d, top %d left", len(f.tree.nodes), len(f.tree.top))
+	}
+	f.checkCache()
+	f.stepsAtMost(100, "100 rows to nothing")
+	if len(accessObjects) != 0 {
+		t.Errorf("%d elements stand, want none", len(accessObjects))
+	}
+}
+
+func TestAccessUpdateReparent(t *testing.T) {
+	f := newFakeGTK(t)
+	f.tree.update(accessTreeOf(group(1, group(2)), group(3)))
+	f.checkCache()
+	f.steps, f.log = 0, nil
+	tree := accessTreeOf(group(1), group(3, group(2)))
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(2, "an element reparented")
+	want := []string{"hidden 2", "parent 2", "shown 2", "parent 1", "parent 3"}
+	if !slices.Equal(f.log, want) {
+		t.Errorf("GTK heard %v, want %v", f.log, want)
+	}
+}
+
+func TestAccessUpdateInterleaved(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		was  []uint64
+		now  []uint64
+		max  int
+	}{
+		{"between", []uint64{1, 3}, []uint64{1, 2, 3, 4}, 5},
+		{"around", []uint64{1, 4}, []uint64{0, 1, 2, 3, 4, 5}, 8},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeGTK(t)
+			f.tree.update(flatOf(c.was))
+			f.steps = 0
+			tree := flatOf(c.now)
+			f.tree.update(tree)
+			f.checkTree(tree)
+			f.checkCache()
+			f.stepsAtMost(c.max, c.name)
+		})
+	}
+}
+
+func TestAccessUpdateKeptHeader(t *testing.T) {
+	f := newFakeGTK(t)
+	f.tree.update(flat(1, 1))
+	f.steps, f.log = 0, nil
+	tree := flat(1, 1001)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(2*1000, "a header staying over 1000 rows anew")
+	if slices.Contains(f.log, "hidden 1") {
+		t.Fatal("adding 1000 rows hid the kept header")
+	}
+	f.steps, f.log = 0, nil
+	next := make([]uint64, 1001)
+	next[0] = 1
+	for i := 1; i < len(next); i++ {
+		next[i] = uint64(5000 + i)
+	}
+	tree = flatOf(next)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(4*1000, "a header staying while 1000 rows replace")
+	if slices.Contains(f.log, "hidden 1") {
+		t.Fatal("replacing 1000 rows hid the kept header")
+	}
+}
+
+func TestAccessUpdateNestedAppend(t *testing.T) {
+	f := newFakeGTK(t)
+	makeRow := func(id uint64) accessSpec {
+		kids := make([]accessSpec, 5)
+		for i := range kids {
+			kids[i] = group(id<<32 | uint64(i+1))
+		}
+		return group(id, kids...)
+	}
+	rows := make([]accessSpec, 100)
+	for i := range rows {
+		rows[i] = makeRow(uint64(i + 1))
+	}
+	f.tree.update(accessTreeOf(rows...))
+	f.checkCache()
+	f.steps, f.log = 0, nil
+	for i := 101; i <= 103; i++ {
+		rows = append(rows, makeRow(uint64(i)))
+	}
+	tree := accessTreeOf(rows...)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(3*101, "appending 3 nested rows to 100 kept rows")
+	if slices.Contains(f.log, "hidden 1") {
+		t.Fatal("appending 3 rows replayed 100 kept rows and their children")
+	}
+}
+
+func TestAccessUpdateTailNested(t *testing.T) {
+	f := newFakeGTK(t)
+	makeRow := func(id uint64) accessSpec {
+		return group(id, group(id<<32|1), group(id<<32|2))
+	}
+	const n = 2000
+	rows := make([]accessSpec, n)
+	for i := range rows {
+		rows[i] = makeRow(uint64(i + 1))
+	}
+	f.tree.update(accessTreeOf(rows...))
+	f.checkCache()
+	f.steps = 0
+	for i := n / 2; i < n; i++ {
+		rows[i] = makeRow(uint64(i + 1 + n))
+	}
+	tree := accessTreeOf(rows...)
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(4*n, "replacing the last half of 2000 nested rows")
+}
+
+func TestAccessUpdateRemade(t *testing.T) {
+	f := newFakeGTK(t)
+	first := &platform.AccessTree{Nodes: []platform.AccessNode{
+		{ID: 1, Parent: -1, Role: platform.RoleGroup},
+		{ID: 2, Parent: -1, Role: platform.RoleGroup},
+	}}
+	f.tree.update(first)
+	f.checkTree(first)
+	f.checkCache()
+	f.steps, f.log = 0, nil
+	tree := &platform.AccessTree{Nodes: []platform.AccessNode{
+		{ID: 1, Parent: -1, Role: platform.RoleButton},
+		{ID: 2, Parent: -1, Role: platform.RoleSlider},
+	}}
+	f.tree.update(tree)
+	f.checkTree(tree)
+	f.checkCache()
+	f.stepsAtMost(4, "elements made anew")
+	want := []string{"hidden 1", "hidden 2", "parent 2", "shown 2", "parent 1", "shown 1"}
+	if !slices.Equal(f.log, want) {
+		t.Errorf("GTK heard %v, want %v", f.log, want)
+	}
+}
+
+func TestAccessUpdateProtocol(t *testing.T) {
+	f := newFakeGTK(t)
+	tree := accessTreeOf(group(1, group(2, group(3, accessSpec{id: 4, label: "a"}))), group(5))
+	f.tree.update(tree)
+	f.checkTree(tree)
+	want := []string{
+		"parent 5", "shown 5",
+		"parent 1", "shown 1",
+		"parent 2", "parent 3", "parent 4",
+	}
+	if !slices.Equal(f.log, want) {
+		t.Errorf("GTK heard %v, want %v", f.log, want)
 	}
 }

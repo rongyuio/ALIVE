@@ -84,6 +84,56 @@ func checkTransferDataStream(t *testing.T, format uint16, clipboard bool, payloa
 	}
 }
 
+func TestTransferDataPrefersHGlobal(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	dropOnce.Do(initDropTarget)
+
+	for _, clipboard := range []bool{false, true} {
+		data := transfer.New(transfer.NewItem(
+			transfer.Bytes(transfer.HTML, []byte("<b>hi</b>")),
+			transfer.Bytes(transfer.Text, []byte("hi")),
+		))
+		object := newTransferData(data, "", clipboard, false)
+		defer release(object)
+
+		var enum uintptr
+		if hr := comCall(object, dataEnumFormatEtc, 1, uintptr(unsafe.Pointer(&enum))); hr != sOK {
+			t.Fatalf("clipboard=%t: EnumFormatEtc: %#x", clipboard, hr)
+		}
+		wantEnum := uint32(tymedHGlobal | tymedStream)
+		if clipboard {
+			wantEnum = tymedHGlobal
+		}
+		for {
+			var fe formatEtc
+			if comCall(enum, 3, 1, uintptr(unsafe.Pointer(&fe)), 0) != sOK {
+				break
+			}
+			if fe.Format == uint16(cfHTML) || fe.Format == cfUnicodeText {
+				if fe.Tymed != wantEnum {
+					release(enum)
+					t.Fatalf("clipboard=%t: format %d enumerated tymed=%d, want %d", clipboard, fe.Format, fe.Tymed, wantEnum)
+				}
+			}
+		}
+		release(enum)
+
+		for _, id := range []uint16{uint16(cfHTML), cfUnicodeText} {
+			f := formatEtc{Format: id, Aspect: dvaspectContent, Index: -1, Tymed: tymedHGlobal | tymedStream}
+			var m stgMedium
+			if hr := comCall(object, dataGetData, uintptr(unsafe.Pointer(&f)), uintptr(unsafe.Pointer(&m))); hr != sOK {
+				t.Fatalf("clipboard=%t: GetData(%d): %#x", clipboard, id, hr)
+			}
+			gotTymed := m.Tymed
+			procReleaseStgMedium.Call(uintptr(unsafe.Pointer(&m)))
+			if gotTymed != tymedHGlobal {
+				t.Fatalf("clipboard=%t: GetData(%d, HGLOBAL|ISTREAM) returned tymed=%d, want %d", clipboard, id, gotTymed, tymedHGlobal)
+			}
+		}
+	}
+}
+
 type failHDropObject struct {
 	vtbl *[12]uintptr
 }

@@ -98,10 +98,11 @@ mygo.KeepState(a)
 It also brings the app back as the system ended it in the background, and across
 reloads or discarded background tabs in browsers (in the tab's `sessionStorage`,
 which any script of the same origin can read). It keeps
-data: functions, channels, interfaces and pointers to other modules' types stay
-as the program makes them, and a field whose type the change altered stays as
-made. `App.OnSaveState` and `App.RestoredState` are there for more control. All
-of it works under `mygo dev` on desktops too.
+data: functions, channels, interfaces and pointers to external modules' types
+stay as the program makes them (pointers to the app's own module and local
+modules from `go.work` or `replace` are followed), and a field whose type the
+change altered stays as made. `App.OnSaveState` and `App.RestoredState` are
+there for more control. All of it works under `mygo dev` on desktops too.
 
 The development app is "<name> Dev" with the identifier
 "<identifier>.dev", as on the desktop, so it installs beside the release.

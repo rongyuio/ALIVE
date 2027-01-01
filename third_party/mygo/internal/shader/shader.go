@@ -234,6 +234,14 @@ const (
 // A uniform variable whose name starts with __ can be declared only in the internal region, which is the
 // lines between [InternalRegionBegin] and [InternalRegionEnd]. A source can have at most one internal region.
 func Compile(src []byte, vertexEntry, fragmentEntry string, textureCount int) (*shaderir.Program, error) {
+	s, err := compile(src, vertexEntry, fragmentEntry, textureCount)
+	if err != nil {
+		return nil, err
+	}
+	return &s.ir, nil
+}
+
+func compile(src []byte, vertexEntry, fragmentEntry string, textureCount int) (*compileState, error) {
 	fs := token.NewFileSet()
 	f, err := parser.ParseFile(fs, "", src, parser.AllErrors)
 	if err != nil {
@@ -263,7 +271,7 @@ func Compile(src []byte, vertexEntry, fragmentEntry string, textureCount int) (*
 
 	// TODO: Make a call graph and reorder the elements.
 
-	return &s.ir, nil
+	return s, nil
 }
 
 func (s *compileState) addError(pos token.Pos, str string) {

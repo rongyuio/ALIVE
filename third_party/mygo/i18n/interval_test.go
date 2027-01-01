@@ -26,6 +26,12 @@ func TestFormatDateRange(t *testing.T) {
 		{"de", day(1, 5, 0, 0), day(1, 9, 0, 0), medium, "5.–9. Jan. 2026"},
 		{"fr", day(1, 5, 0, 0), day(2, 9, 0, 0), DateOptions{Skeleton: "yMMMMd"}, "5 janvier\u2009–\u20099 février 2026"},
 		{"ja", day(1, 5, 0, 0), day(1, 9, 0, 0), medium, "2026/01/05～2026/01/09"},
+		{"en", day(1, 15, 0, 0), day(2, 15, 0, 0), DateOptions{Skeleton: "yQQQ"}, "Q1 2026"},
+		{"en", day(1, 15, 0, 0), day(2, 15, 0, 0), DateOptions{Skeleton: "yQQQQ"}, "1st quarter 2026"},
+		{"en", day(1, 15, 0, 0), day(4, 15, 0, 0), DateOptions{Skeleton: "yQQQ"}, "Q1 2026\u2009–\u2009Q2 2026"},
+		{"en", day(1, 15, 0, 0), day(1, 15, 0, 0).AddDate(1, 0, 0), DateOptions{Skeleton: "yQQQ"}, "Q1 2026\u2009–\u2009Q1 2027"},
+		{"en", day(1, 15, 0, 0), day(1, 15, 0, 0).AddDate(1, 0, 0), DateOptions{Skeleton: "QQQ"}, "Q1"},
+		{"zh-Hans", day(1, 15, 0, 0), day(3, 31, 0, 0), DateOptions{Skeleton: "yQQQ"}, "2026年第1季度"},
 	} {
 		if got := FormatDateRange(c.locale, c.start, c.end, c.o); got != c.want {
 			t.Errorf("FormatDateRange(%q, %v, %v, %+v) = %q, want %q", c.locale, c.start, c.end, c.o, got, c.want)

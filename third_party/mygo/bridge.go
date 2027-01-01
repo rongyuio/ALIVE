@@ -99,9 +99,9 @@ const preferencesScriptIndex = 1
 // the bridge, the preferences of the page, the console script while it
 // has OnConsoleMessage listeners and the preload script.
 // It binds the controls of a title bar the first time a window has a page
-// (bindTitleBarControls).
+// (bindTitleBarControls), in builds that have pages (webViewBuilt).
 func (w *Window) pageScripts() []platform.UserScript {
-	if !w.content {
+	if webViewBuilt && !w.content {
 		bindTitleBarControls()
 	}
 	scripts := []platform.UserScript{{Source: w.bridgeScript()}, {Source: preferencesScript()}}

@@ -513,3 +513,141 @@ func TestActiveRepaintRestsStyleBurstWithoutTreeChange(t *testing.T) {
 		t.Errorf("style burst did not rest while bar repainted: %d slots (busiest %d)", len(h.e.styles.list), busiest)
 	}
 }
+
+// TestActiveRepaintShrinksTableCapNearLive reproduces issue #5094: a window
+// shows a page with many live styles, visits a larger page that grows the
+// style table's backing slices to ~3-4x that size, then returns to the
+// smaller page while a seek bar keeps repainting. Once the tree settles,
+// the backing capacity must shrink near the live slot count rather than
+// staying at the larger page's capacity.
+func TestActiveRepaintShrinksTableCapNearLive(t *testing.T) {
+	now := time.Now()
+	big := NewSignal(false)
+	var bar Element
+	h := newHeldHost(t, false, func(*heldHost) {
+		Column().Children(func() {
+			bar = Box().DrawOver(func(*Painter, Rect) {})
+			for i := range 1500 {
+				Box().Style(style.Width(float32(i)+0.5), style.Height(1))
+			}
+			Show(func() bool { return big.Get() }, func() {
+				for i := range 3500 {
+					Box().Style(style.Width(float32(i)+2000.5), style.Height(2))
+				}
+			})
+		})
+	})
+	h.clock = func() time.Time { return now }
+	h.conn.Post = func(func()) {}
+	t.Cleanup(h.detach)
+
+	h.frame()
+	firstCap := cap(h.e.styles.list)
+
+	big.Set(true)
+	now = now.Add(50 * time.Millisecond)
+	h.frame()
+	peakCap := cap(h.e.styles.list)
+	if peakCap < 2*firstCap {
+		t.Fatalf("large page did not grow style table enough: firstCap=%d peakCap=%d", firstCap, peakCap)
+	}
+
+	// Return to the first page and keep repainting the bar past frameIdle.
+	big.Set(false)
+	now = now.Add(50 * time.Millisecond)
+	h.frame()
+	for range 10 {
+		now = now.Add(250 * time.Millisecond)
+		bar.Repaint()
+		h.frame()
+	}
+	now = now.Add(250 * time.Millisecond)
+	h.idle()
+
+	tb := &h.e.styles
+	live := len(tb.list) - len(tb.free)
+	t.Logf("firstCap=%d peakCap=%d afterRest len=%d live=%d cap=%d", firstCap, peakCap, len(tb.list), live, cap(tb.list))
+	if cap(tb.list) > 2*live {
+		t.Errorf("after active rest, style table cap is %d for %d live slots (peakCap %d); want <= %d", cap(tb.list), live, peakCap, 2*live)
+	}
+}
+
+// TestActiveRepaintReleasesLeftPagesTextLayouts reproduces the shaped-text
+// cache retention from issue #5094: after visiting pages and returning to
+// the first page while a small bar keeps repainting (fewer than 240 frames),
+// active rest must evict the left pages' layouts from text.System's cache
+// while keeping text laid out every frame by custom drawing.
+func TestActiveRepaintReleasesLeftPagesTextLayouts(t *testing.T) {
+	sys := text.New()
+	now := time.Now()
+	page := NewSignal(0)
+	var bar, sample Element
+	h := newHeldHost(t, false, func(*heldHost) {
+		c := Current()
+		Column().Children(func() {
+			bar = Box().DrawOver(func(p *Painter, r Rect) {
+				p.Text(c.ShapeText("01:23", style.Of(), 0), r.X, r.Y, style.RGB(255, 255, 255))
+			})
+			Dynamic(func() {
+				g := page.Get()
+				for i := range 80 {
+					el := Text(fmt.Sprintf("page-%d-track-%d-title", g, i))
+					if g == 3 && i == 10 {
+						sample = el
+					}
+				}
+			})
+		})
+	})
+	h.clock = func() time.Time { return now }
+	h.e.text = sys
+	h.conn.Post = func(func()) {}
+	t.Cleanup(h.detach)
+
+	h.frame()
+	var oldParams text.Params
+	for p := 1; p <= 5; p++ {
+		now = now.Add(100 * time.Millisecond)
+		page.Set(p)
+		h.frame()
+		if p == 3 {
+			oldParams = h.e.tcache[sample.id].l.Params
+		}
+	}
+	now = now.Add(100 * time.Millisecond)
+	page.Set(0)
+	h.frame()
+
+	// Repaint the bar 10 times (well under EndFrame's 240-frame expiry) past frameIdle.
+	for range 10 {
+		now = now.Add(250 * time.Millisecond)
+		bar.Repaint()
+		h.frame()
+	}
+	now = now.Add(250 * time.Millisecond)
+	h.idle()
+
+	// Querying a left page's text with its exact Params must now be a cache miss,
+	// proving its cached layout was evicted at rest.
+	madeBefore := sys.LayoutsMade()
+	sys.Layout(oldParams)
+	if sys.LayoutsMade() == madeBefore {
+		t.Error("left page's text layout stayed in text.System cache after active rest")
+	}
+
+	// Custom Draw text painted every frame must NOT be evicted into a reshape loop.
+	madeSteady := sys.LayoutsMade()
+	for range 10 {
+		now = now.Add(250 * time.Millisecond)
+		bar.Repaint()
+		h.frame()
+	}
+	now = now.Add(250 * time.Millisecond)
+	h.idle()
+	now = now.Add(250 * time.Millisecond)
+	bar.Repaint()
+	h.frame()
+	if got := sys.LayoutsMade() - madeSteady; got != 0 {
+		t.Errorf("steady custom-draw text was reshaped %d times across active rest, want 0", got)
+	}
+}

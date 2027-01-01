@@ -14,7 +14,7 @@ import (
 // user interacted with them, so it resumes on the first input too.
 
 const (
-	jsFrames = 1024 // per chunk: 21 ms
+	jsFrames = 1024 // per chunk: 21 ms at 48 kHz
 	jsChunks = 3    // queued in the worklet to begin with, and at least
 )
 
@@ -149,7 +149,14 @@ var jsOpen bool
 
 type jsDevice struct{}
 
+// jsMaxRate is the highest sampleRate Web Audio's AudioContext takes: 96 kHz.
+const jsMaxRate = 96000
+
 func openDevice(ahead time.Duration, rate int) (device, int, int, error) {
+	if rate > jsMaxRate {
+		// The output falls back to a lower rate that the AudioContext can take.
+		return nil, 0, 0, fmt.Errorf("audio: Web Audio takes at most %d Hz, not %d", jsMaxRate, rate)
+	}
 	if err := jsSetup(ahead, rate); err != nil {
 		return nil, 0, 0, err
 	}

@@ -1562,3 +1562,85 @@ func TestParseDeclsImportantUnicode(t *testing.T) {
 		}
 	}
 }
+
+func TestDashOffsetAtDashEnd(t *testing.T) {
+	img := draw(t, `<svg viewBox="0 0 20 10"><path d="M5 5H15" stroke="#000" stroke-width="4" stroke-dasharray="10 10" stroke-dashoffset="10" stroke-linecap="round"/></svg>`, 20, 10)
+	if a := at(img, 5, 5).A; a != 0 {
+		t.Errorf("alpha at the path's start = %d, want the gap", a)
+	}
+}
+
+func TestImportantCascade(t *testing.T) {
+	want := color.RGBA{0, 0, 255, 255}
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{
+			"lower_specificity_beats_higher_specificity",
+			`<svg viewBox="0 0 1 1"><style>rect { fill: #00f !important; } .a { fill: #f00; }</style><rect class="a" width="1" height="1"/></svg>`,
+		},
+		{
+			"stylesheet_beats_inline_normal",
+			`<svg viewBox="0 0 1 1"><style>.a { fill: #00f !important; }</style><rect class="a" style="fill: #f00" width="1" height="1"/></svg>`,
+		},
+		{
+			"inline_beats_later_inline_normal",
+			`<svg viewBox="0 0 1 1"><rect style="fill: #00f !important; fill: #f00" width="1" height="1"/></svg>`,
+		},
+		{
+			"inline_important_beats_stylesheet_important",
+			`<svg viewBox="0 0 1 1"><style>.a { fill: #f00 !important; }</style><rect class="a" style="fill: #00f !important" width="1" height="1"/></svg>`,
+		},
+		{
+			"higher_specificity_important_beats_later_lower_important",
+			`<svg viewBox="0 0 1 1"><style>#a { fill: #00f !important; } .a { fill: #f00 !important; }</style><rect id="a" class="a" width="1" height="1"/></svg>`,
+		},
+		{
+			"later_same_specificity_important_wins",
+			`<svg viewBox="0 0 1 1"><style>.a { fill: #f00 !important; } .b { fill: #00f !important; }</style><rect class="a b" width="1" height="1"/></svg>`,
+		},
+		{
+			"custom_property_important",
+			`<svg viewBox="0 0 1 1"><style>:root { --c: #00f !important; --c: #f00; } rect { fill: var(--c); }</style><rect width="1" height="1"/></svg>`,
+		},
+		{
+			"important_beats_keyframe_forwards",
+			`<svg viewBox="0 0 1 1"><style>rect { fill: #00f !important; animation: f 1s forwards; } @keyframes f { to { fill: #f00; } }</style><rect width="1" height="1"/></svg>`,
+		},
+		{
+			"keyframe_important_does_not_beat_author_important",
+			`<svg viewBox="0 0 1 1"><style>rect { fill: #00f !important; animation: f 1s forwards; } @keyframes f { to { fill: #f00 !important; } }</style><rect width="1" height="1"/></svg>`,
+		},
+		{
+			"keyframe_important_is_ignored",
+			`<svg viewBox="0 0 1 1"><style>rect { fill: #00f; animation: f 1s forwards; } @keyframes f { to { fill: #f00 !important; } }</style><rect width="1" height="1"/></svg>`,
+		},
+		{
+			"whitespace_after_bang",
+			`<svg viewBox="0 0 1 1"><style>rect { fill: #00f ! important; } .a { fill: #f00; }</style><rect class="a" width="1" height="1"/></svg>`,
+		},
+		{
+			"important_animation_beats_later_normal_animation",
+			`<svg viewBox="0 0 1 1"><style>@keyframes f { to { fill: #00f; } } rect { fill: #f00; animation: f 1s forwards !important; animation: none; }</style><rect width="1" height="1"/></svg>`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img := draw(t, tc.src, 1, 1)
+			if got := at(img, 0, 0); got != want {
+				t.Errorf("pixel (0,0) = %v, want %v", got, want)
+			}
+		})
+	}
+	t.Run("parse_basic_inline_important", func(t *testing.T) {
+		d, err := ParseBasic([]byte(`<svg viewBox="0 0 1 1"><rect style="fill: #00f !important; fill: #f00" width="1" height="1"/></svg>`))
+		if err != nil {
+			t.Fatalf("ParseBasic: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+		d.Draw(img, Options{Current: red})
+		if got := at(img, 0, 0); got != want {
+			t.Errorf("pixel (0,0) = %v, want %v", got, want)
+		}
+	})
+}

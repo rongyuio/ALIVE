@@ -574,14 +574,15 @@ func TestDocumentQuit(t *testing.T) {
 
 	// The OS ends the session: kept right away, without asking or waiting,
 	// even with AskOnQuit and a listener before that tried to cancel.
-	a.Set("ask again")
+	s := ask.New()
+	s.Set("ask again")
 	asked = answer("Cancel")
 	e := &QuitEvent{SessionEnding: true}
 	e.PreventDefault()
-	before := a.backedUpAt()
+	before := s.backedUpAt()
 	onMain(func() { documentsBeforeQuit(e) })
-	if len(asked.all()) != 0 || a.backedUpAt() == before || docQuit.running {
-		t.Errorf("at the session's end: asked %q, backed up %v (was %v), waiting %v", asked.all(), a.backedUpAt(), before, docQuit.running)
+	if len(asked.all()) != 0 || s.backedUpAt() == before || docQuit.running {
+		t.Errorf("at the session's end: asked %q, backed up %v (was %v), waiting %v", asked.all(), s.backedUpAt(), before, docQuit.running)
 	}
 }
 

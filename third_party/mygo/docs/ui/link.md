@@ -16,6 +16,11 @@ ui.Link("Privacy policy", "https://example.com/privacy")
 The label is a string, or a signal, a memo or a function giving one, which
 the link follows.
 
+Strings without a URL scheme (outside a router) and script schemes such as
+`javascript:` are ignored. When a URL comes from untrusted content such as
+a message or an API response, check `ui.SafeToOpen(url)` first so only
+`http:`, `https:` and `mailto:` addresses open.
+
 ## Paths in a router
 
 In a page of a [router](navigation.md), a path without a scheme, as

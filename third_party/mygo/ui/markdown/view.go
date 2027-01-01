@@ -15,11 +15,11 @@
 package markdown
 
 import (
+	"context"
 	"hash/maphash"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unsafe"
@@ -119,10 +119,13 @@ type Options struct {
 	// without it. A row or a cell of a table scrolls the table into view.
 	// The document is the view's: read it, never change it.
 	AnchorBlock func(d *parser.Document, name string) int
-	// LoadImage loads the image at url, on a goroutine of its own, for the
-	// views to show; until it has, they show its description. Without
-	// it, images show as their descriptions. FileImages loads files.
-	LoadImage func(url string) (ui.ImageSource, error)
+	// LoadImage loads the image at url for the views to show; until it has,
+	// they show its description. At most a few loads run at once, and ctx
+	// is canceled when no view still waits for url or SetImage replaces it.
+	// Loaded images are kept in a bounded cache; ClearImages empties it.
+	// Without LoadImage, images show as their descriptions. FileImages
+	// loads files.
+	LoadImage func(ctx context.Context, url string) (ui.ImageSource, error)
 
 	// CodeBlock, when set, makes code blocks in place of DefaultCodeBlock,
 	// which it can call to wrap it; Code makes the code blocks of the
@@ -177,7 +180,7 @@ type Options struct {
 	// CopyData, and as Markdown with CopyMarkdown.
 	ShareSelection bool
 
-	images sync.Map // url → *imageEntry
+	images imageCache
 }
 
 // InlineObject is math within text, as Options.InlineMath makes it, or a
@@ -319,6 +322,9 @@ type viewState struct {
 	stopTick func()
 	// pass counts the syncs, which mark the rows they keep.
 	pass int
+	// imgLeases tracks active image leases held by this view so unmount and
+	// document replacement detach queued loads before canceling in-flight ones.
+	imgLeases map[*imageLease]struct{}
 	// tableAppend is true only while syncing a single appended suffix.
 	tableAppend bool
 	// Bytes before tableStable are fully opaque in both passes.
@@ -486,6 +492,14 @@ func build(c *ui.Context, src func() string, streaming func() bool, o *Options) 
 			if name != "" {
 				st.scrollToAnchor(name)
 			}
+		})
+	}
+	if o.LoadImage != nil {
+		// Owned after root's blocks so Owner.Dispose (last-first) detaches
+		// queued images in one batch before canceling in-flight loads.
+		alive := ui.NewSignal(true)
+		ui.Watch(alive.Get, func(_, _ bool) {
+			ui.OnCleanup(st.leaveAllImages)
 		})
 	}
 	return &ViewElement{Element: root, revealed: st.revealed, st: st}
@@ -667,10 +681,11 @@ type blockRow struct {
 	// A list's markers' width.
 	width *ui.Signal[float32]
 	// The text of HTML and math blocks.
-	text *ui.Signal[string]
-	code *codeState
-	tab  *tableState
-	imgs *ui.Signal[[]imageRef]
+	text      *ui.Signal[string]
+	code      *codeState
+	tab       *tableState
+	imgs      *ui.Signal[[]imageRef]
+	imgLeases []*imageLease
 	// el is the element showing the block, once made, which anchors
 	// scroll to; backEl is a footnote's return link while shown.
 	el     ui.Element
@@ -885,10 +900,17 @@ func (k *kidList) add(row *blockRow) {
 
 // setKids makes kids r's rows, letting go of those it no longer has.
 func (st *viewState) setKids(r *blockRow, kids *kidList) {
+	var removed []*blockRow
 	for k, row := range r.kidMap {
 		if row.pass != st.pass {
 			delete(r.kidMap, k)
+			if len(st.imgLeases) > 0 {
+				removed = append(removed, row)
+			}
 		}
+	}
+	if len(removed) > 0 {
+		st.releaseRowImages(removed)
 	}
 	publishKids(r, kids)
 }

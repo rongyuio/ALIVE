@@ -25,12 +25,24 @@ a compact view switcher in a toolbar, use a
 ## Disabling and styling tabs
 
 `ui.Tabs` returns a `*ui.ChoiceElement` (embedding `ui.Element`). Its
-`Choice(i)` returns tab `i`'s element to disable or style it:
+`Choice(i)` returns tab `i`'s element to disable it, style it, or append
+content beside its label:
 
 ```go
-tabs := ui.Tabs(tab, "General", "Appearance", "Advanced")
+tabs := ui.Tabs(tab, "Body", "Headers", "Cookies")
+tabs.Choice(1).Style(s.Gap(4)).Children(func() {
+	ui.Text("12").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+})
 tabs.Choice(2).Disabled(locked)
 ```
+
+Because `Element.Children` appends after existing children and each tab
+is a horizontal box with an explicit `Label`, extra children (a count, a
+status dot, an icon) sit beside the label without changing its accessible
+name. Set `s.Height(...)` on `tabs` (with `s.Padding(...)` on each
+`Choice(i)` as needed) to size the whole tab bar, or clear the default
+accent underline with `Choice(i).Draw(nil)` to style the `Checked` state
+with a border or background instead.
 
 For tabs of your own design, `ui.TabsBase(selected)` gives tabs without a
 look: `List` is their row, in which `Tab()` makes each tab, with the keys
@@ -88,13 +100,25 @@ dragged. A disabled tab stays where it is, as it takes no clicks.
 
 ### More tabs than fit
 
-`s.Overflow(s.ScrollX)` on the list scrolls tabs that do not fit, and a
-tab dragged near its edge scrolls it. Its scroll bar shows over the tabs
-while the pointer is over the list, and takes the presses on its track,
-the bottom 12 DIPs by default: a press there scrolls a page, and a drag
-moves the bar, where the user meant the tab. Give the list a thin bar, as
-code editors' tab bars have, or none with `Scrollbars(false)`, which the
-touchpad and Shift with the wheel still scroll:
+Set `s.Wrap(true)` on `tabs` (or `tabs.List` for `TabsBase`) to wrap tabs
+onto multiple lines, keeping each line's tab height and the chosen tab's
+underline. Inside a `Column` (which stretches children to its width),
+`s.Wrap(true)` alone wraps to the column's width; inside a `Row`, also
+give the list a width or `s.Grow(1), s.MinWidth(0), s.NoShrink(false)` so
+it wraps instead of keeping its unwrapped width:
+
+```go
+tabs := ui.Tabs(tab, sectionNames...)
+tabs.Style(s.Wrap(true))
+```
+
+To scroll instead of wrapping, `s.Overflow(s.ScrollX)` on the list scrolls
+tabs that do not fit, and a tab dragged near its edge scrolls it. Its scroll
+bar shows over the tabs while the pointer is over the list, and takes the
+presses on its track, the bottom 12 DIPs by default: a press there scrolls a
+page, and a drag moves the bar, where the user meant the tab. Give the list a
+thin bar, as code editors' tab bars have, or none with `Scrollbars(false)`,
+which the touchpad and Shift with the wheel still scroll:
 
 ```go
 tabs.List.Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX)).
